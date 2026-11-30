@@ -20,11 +20,14 @@
   `<uid>/incoming/<uuid>`에 직접 업로드 → `/api/attachments`에 JSON으로 위치만 전달, 원본 열기는 서명 URL로 리다이렉트
   (`src/lib/supabaseBrowser.ts`). 로컬 모드 업로드/열기 재검증 완료, **클라우드 경로는 배포 후 실제 테스트 필요**
 
+- 2026-11-30: **Vercel 배포 완료 → https://mysw.vercel.app** (Vercel 팀 `junhk0903s-projects`, main push 시 자동 배포)
+  - 환경변수 3개 설정됨. 값 원본은 로컬 `.env.vercel.local` (gitignore, 지우지 말 것 — `MYSW_SECRET` 원본)
+  - 이 저장소의 git 커밋 이메일을 GitHub noreply(`202598123+jeonjunhyeok0903@users.noreply.github.com`)로 설정함.
+    다른 이메일로 커밋하면 Vercel이 "commit email could not be matched" 로 배포를 막음
+  - Supabase URL Configuration: Site URL = `https://mysw.vercel.app`, Redirect = `https://mysw.vercel.app/auth/callback`
+
 ## 남은 일 (순서대로)
-1. Vercel: 사용자가 GitHub로 가입 중 → `mysw` Import
-2. Vercel 환경변수: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`(위 값), `MYSW_SECRET`(무작위 40자, 바꾸지 말 것) → Deploy
-3. Supabase → Authentication → URL Configuration: Site URL = Vercel 주소, Redirect URL = `<주소>/auth/callback`
-4. 배포 주소에서 이메일 로그인 → 설정에 Gemini 키(aistudio.google.com/apikey) → 학습/카드/퀴즈/첨부 테스트
+1. 배포 주소에서 이메일 로그인 → 설정에 Gemini 키(aistudio.google.com/apikey) → 학습/카드/퀴즈/첨부 테스트
 5. 아직 미검증: Gemini 백엔드 실제 호출, 클라우드 로그인·저장, 클라우드 첨부(5MB 넘는 PDF 포함)
 
 ## 주의
