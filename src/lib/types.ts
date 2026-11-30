@@ -27,6 +27,8 @@ export type ChatMessage = {
   content: string;
   sources?: Source[];
   attachments?: AttachmentInfo[];
+  /** claude.ai(Claude Pro)에서 받은 답을 붙여넣어 가져온 메시지 */
+  via?: "claude.ai";
   createdAt: string;
 };
 

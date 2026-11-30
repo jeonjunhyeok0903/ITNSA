@@ -1,5 +1,6 @@
 import { requireCtx } from "@/lib/context";
-import { nowIso } from "@/lib/db";
+import { newId, nowIso } from "@/lib/db";
+import type { ChatMessage } from "@/lib/types";
 import { fail, json } from "@/lib/http";
 import { hideAnswers } from "@/lib/quiz";
 import { removeFile } from "@/lib/attachments";
@@ -19,6 +20,35 @@ export async function GET(_req: Request, { params }: Ctx) {
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
       .map(hideAnswers);
     return json({ session, flashcards, quizzes });
+  } catch (err) {
+    return fail(err);
+  }
+}
+
+/**
+ * POST { question, answer } → claude.ai(Claude Pro)에서 물어보고 받은 답을 이 학습 기록에 추가.
+ * API 키 없이 Claude를 쓰는 방법 — 추가된 내용은 플래시카드·퀴즈의 재료가 된다.
+ */
+export async function POST(req: Request, { params }: Ctx) {
+  try {
+    const ctx = await requireCtx();
+    const { id } = await params;
+    const body = (await req.json()) as { question?: string; answer?: string };
+    const question = (body.question ?? "").trim().slice(0, 4000);
+    const answer = (body.answer ?? "").trim().slice(0, 100_000);
+    if (!answer) return json({ error: "Claude 답변을 붙여넣어 주세요." }, 400);
+    const now = nowIso();
+    const added: ChatMessage[] = [
+      { id: newId(), role: "user", content: question || "(Claude에게 물어본 내용)", via: "claude.ai", createdAt: now },
+      { id: newId(), role: "assistant", content: answer, via: "claude.ai", createdAt: now },
+    ];
+    await ctx.db.write((db) => {
+      const s = db.sessions.find((x) => x.id === id);
+      if (!s) throw new Error("학습 세션을 찾을 수 없습니다.");
+      s.messages.push(...added);
+      s.updatedAt = now;
+    });
+    return json({ messages: added });
   } catch (err) {
     return fail(err);
   }

@@ -15,6 +15,14 @@ const STARTERS = [
 
 const ACCEPT = ".pdf,.docx,.txt,.md,.csv,.json,.log,.conf,.cfg,.py,.js,.ts,.html,.xml,.yaml,.yml,.sql,.sh,image/png,image/jpeg,image/gif,image/webp";
 
+/** 질문이 채워진 claude.ai 새 대화 주소 (Claude Pro 구독으로 바로 물어보기) */
+function claudePrompt(topic: string, question: string) {
+  return `[공부 주제: ${topic}]\n${question}\n\n한국어로, 초보자도 이해하기 쉽게 예시를 들어 설명해줘.`.slice(0, 1800);
+}
+function claudeUrl(topic: string, question: string) {
+  return `https://claude.ai/new?q=${encodeURIComponent(claudePrompt(topic, question))}`;
+}
+
 type Pending = { key: string; name: string; status: "uploading" | "ready" | "error"; info?: AttachmentInfo; error?: string };
 
 export default function StudyChat({
@@ -34,6 +42,8 @@ export default function StudyChat({
   const [dragging, setDragging] = useState(false);
   const [streaming, setStreaming] = useState<{ text: string; status: string; sources: Source[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // claude.ai(Claude Pro)로 물어보고 답을 붙여넣어 가져오기 (API 키 없이 Claude 쓰기)
+  const [claude, setClaude] = useState<{ question: string; answer: string; saving: boolean } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -164,6 +174,38 @@ export default function StudyChat({
     }
   }
 
+  /** claude.ai 새 대화를 질문이 채워진 채로 연다 */
+  function askClaude() {
+    const lastQ = [...messages].reverse().find((m) => m.role === "user")?.content;
+    const question = input.trim() || lastQ || `${topic}의 핵심 개념을 설명해줘`;
+    window.open(claudeUrl(topic, question), "_blank", "noopener");
+    // 질문이 자동으로 안 채워지는 기기를 위해 클립보드에도 복사 (Claude 입력창에 붙여넣기만 하면 됨)
+    navigator.clipboard?.writeText(claudePrompt(topic, question)).catch(() => {});
+    setClaude({ question, answer: "", saving: false });
+    setInput("");
+  }
+
+  async function saveClaudeAnswer() {
+    if (!claude?.answer.trim()) return;
+    setClaude({ ...claude, saving: true });
+    setError(null);
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ question: claude.question, answer: claude.answer }),
+      });
+      const data = (await res.json()) as { messages?: ChatMessage[]; error?: string };
+      if (!res.ok || !data.messages) throw new Error(data.error || "저장 실패");
+      setMessages((m) => [...m, ...data.messages!]);
+      setClaude(null);
+      onAssistantMessage?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      setClaude((c) => c && { ...c, saving: false });
+    }
+  }
+
   return (
     <div
       className="relative flex h-full min-h-0 flex-col"
@@ -229,6 +271,41 @@ export default function StudyChat({
 
       {/* 입력창 (Figma: Composer) */}
       <div className="px-3 pb-3 sm:px-6 sm:pb-5">
+        {claude && (
+          <div className="card mx-auto mb-2 flex max-w-[680px] flex-col gap-2 p-3.5">
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold">Claude에서 받은 답 붙여넣기</p>
+                <p className="mt-0.5 text-xs text-muted">
+                  새 탭의 Claude에서 질문을 보내고, 답변 아래 <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요. 이 기록에 저장돼 카드·퀴즈 재료가 돼요.
+                </p>
+                <p className="mt-1 truncate text-xs text-muted">질문: {claude.question}</p>
+              </div>
+              <button type="button" className="text-xs text-muted underline" onClick={() => setClaude(null)}>
+                닫기
+              </button>
+            </div>
+            <textarea
+              className="input min-h-[96px] text-sm"
+              placeholder="Claude 답변을 여기에 붙여넣기"
+              value={claude.answer}
+              onChange={(e) => setClaude({ ...claude, answer: e.target.value })}
+              autoFocus
+            />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                className="text-xs text-accent underline underline-offset-2"
+                onClick={() => window.open(claudeUrl(topic, claude.question), "_blank", "noopener")}
+              >
+                Claude 다시 열기
+              </button>
+              <button type="button" className="btn btn-primary btn-sm ml-auto" disabled={claude.saving || !claude.answer.trim()} onClick={saveClaudeAnswer}>
+                {claude.saving ? "저장 중…" : "기록에 추가"}
+              </button>
+            </div>
+          </div>
+        )}
         <form
           className="card elevated mx-auto flex max-w-[680px] flex-col gap-2.5 px-3.5 py-3"
           onSubmit={(e) => {
@@ -292,6 +369,15 @@ export default function StudyChat({
               <Icon name="paperclip" size={16} />
               파일 첨부
             </button>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[13px] font-medium text-muted transition-colors hover:text-ink disabled:opacity-40"
+              onClick={askClaude}
+              disabled={!!streaming}
+              title="claude.ai(Claude Pro)에서 물어보고 답을 가져와요 · API 키 필요 없음"
+            >
+              Claude로 물어보기
+            </button>
             <span className="ml-auto" />
             {streaming ? (
               <button
@@ -336,6 +422,7 @@ function Bubble({ message }: { message: ChatMessage }) {
   }
   return (
     <div className="flex flex-col gap-3">
+      {message.via === "claude.ai" && <span className="self-start rounded-full bg-surface-2 px-2 py-0.5 text-xs text-muted">Claude Pro에서 가져옴</span>}
       <Markdown>{message.content}</Markdown>
       {message.sources && message.sources.length > 0 && <Sources sources={message.sources} />}
     </div>
