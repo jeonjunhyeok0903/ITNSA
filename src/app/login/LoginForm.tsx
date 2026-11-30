@@ -34,7 +34,9 @@ export default function LoginForm({ mode, linkError }: { mode: "email" | "passwo
         <p>
           <b>{value}</b> 받은편지함에서 MySW 로그인 링크를 눌러 주세요. 메일이 안 보이면 스팸함도 확인해 주세요.
         </p>
-        <p className="text-xs text-muted">이 브라우저에서 링크를 열어야 로그인돼요.</p>
+        <p className="text-xs text-muted">
+          링크는 한 번만 쓸 수 있어요. 링크가 열린 브라우저에서 로그인되니, 다른 브라우저에서 열렸다면 그 브라우저에서 MySW를 쓰면 돼요.
+        </p>
       </div>
     );
 
