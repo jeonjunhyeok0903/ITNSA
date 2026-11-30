@@ -30,10 +30,19 @@
   설정 화면에서 비밀번호를 정하고 다른 기기는 "비밀번호로 로그인하기"로 들어가는 방식 추가
   - 메일 템플릿 수정(숫자 코드 등)은 custom SMTP가 있어야 가능
 
+- 2026-12-01: **클라우드 Gemini 학습·카드·퀴즈 동작 확인** (개인 Gmail로 만든 키)
+  - 학교 Workspace 계정 키는 "free tier is not available" 403 → 개인 Gmail 키 필요
+  - `gemini-flash-latest` 별칭은 404 → 키로 쓸 수 있는 모델을 `models.list`로 조회해 자동 선택 (`src/lib/gemini.ts` candidateModels)
+  - 정식 Flash(3.5~3.8)는 자주 503/무응답 → 순서: 최신 Flash → 최신 Flash-Lite → 나머지, 첫 응답 20초 타임아웃,
+    실패 모델은 5분간 뒤로 (cooldown). 웹 검색(googleSearch)은 무료 키에서 자주 429 → 검색 없이 재시도
+  - 설정 API `POST /api/settings {test:"gemini"}` 로 후보 모델별 연결 상태 확인 가능 (키는 응답에 안 나옴)
+- 2026-12-01: 설정에 Claude 모델 선택(Opus/Sonnet/Haiku 5.5), 학습 화면에 "Claude로 물어보기"
+  (claude.ai를 질문이 채워진 채로 열고, 답을 붙여넣어 기록에 저장 — Pro 구독을 API 없이 쓰는 방법)
+
 ## 남은 일 (순서대로)
-1. 설정에 Gemini 키(aistudio.google.com/apikey) → 학습/카드/퀴즈/첨부(5MB 넘는 PDF 포함) 실제 테스트
-2. (선택) 사용자 늘면 Supabase에 custom SMTP(Resend 등) 연결해 메일 한도 해제
-3. 아직 미검증: Gemini 백엔드 실제 호출, 클라우드 저장, 클라우드 첨부(5MB 넘는 PDF 포함)
+1. 실제 사용하며 확인: 클라우드 첨부(5MB 넘는 PDF 포함), Claude API 키로 각 모델 호출
+2. (선택) 설정 화면에 "Gemini 연결 확인" 버튼 UI (API는 있음), "현재 사용 중" 모델명을 실제 고른 모델로 표시
+3. (선택) 사용자 늘면 Supabase에 custom SMTP(Resend 등) 연결해 메일 한도 해제
 
 ## 주의
 - 사용자의 키/토큰은 채팅으로 받지 말고 앱 설정 화면에 직접 입력하게 할 것
