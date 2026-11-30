@@ -1,0 +1,201 @@
+"use client";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { api } from "@/lib/api";
+
+type ProviderChoice = "auto" | "ollama" | "gemini" | "claude";
+type Current = {
+  mode: "local" | "cloud";
+  email: string | null;
+  provider: ProviderChoice;
+  anthropicKey: string;
+  geminiKey: string;
+  notionToken: string;
+  notionPageId: string;
+  ai: { provider: string; model: string; ready: boolean; detail: string };
+  notion: boolean;
+};
+
+const LABEL: Record<string, string> = { ollama: "내 PC AI", gemini: "Gemini", claude: "Claude" };
+
+export default function SettingsPage() {
+  const router = useRouter();
+  const [cur, setCur] = useState<Current | null>(null);
+  const [provider, setProvider] = useState<ProviderChoice>("auto");
+  const [geminiKey, setGeminiKey] = useState("");
+  const [anthropicKey, setAnthropicKey] = useState("");
+  const [notionToken, setNotionToken] = useState("");
+  const [notionPageId, setNotionPageId] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const load = (c: Current) => {
+    setCur(c);
+    setProvider(c.provider);
+    setNotionPageId(c.notionPageId);
+  };
+  useEffect(() => {
+    api<Current>("/api/settings").then(load).catch((e) => setMsg({ ok: false, text: String(e.message ?? e) }));
+  }, []);
+
+  async function save() {
+    setSaving(true);
+    setMsg(null);
+    try {
+      const body: Record<string, string> = { provider, notionPageId };
+      if (geminiKey.trim()) body.geminiKey = geminiKey;
+      if (anthropicKey.trim()) body.anthropicKey = anthropicKey;
+      if (notionToken.trim()) body.notionToken = notionToken;
+      const c = await api<Current>("/api/settings", { method: "POST", body });
+      load(c);
+      setGeminiKey("");
+      setAnthropicKey("");
+      setNotionToken("");
+      router.refresh();
+      // 노션 값이 다 있으면 바로 연결 확인
+      if (c.notion && (notionToken.trim() || notionPageId !== cur?.notionPageId)) {
+        const r = await fetch("/api/settings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ test: "notion" }),
+        }).then((x) => x.json() as Promise<{ ok: boolean; message: string }>);
+        setMsg({ ok: r.ok, text: r.message });
+      } else setMsg({ ok: c.ai.ready, text: c.ai.ready ? "저장했어요." : "저장했어요. 선택한 AI의 키를 아직 넣지 않았어요." });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function logout() {
+    await api("/api/auth", { method: "POST", body: { action: "logout" } }).catch(() => {});
+    window.location.href = "/login";
+  }
+
+  if (!cur) return <main className="mx-auto max-w-[640px] px-4 py-12 text-sm text-muted">불러오는 중…</main>;
+
+  const choices: [ProviderChoice, string, string][] = [
+    ...(cur.mode === "local" ? ([["ollama", "내 PC (무료)", "Ollama · 그래픽카드 사용"]] as [ProviderChoice, string, string][]) : []),
+    ["gemini", "Gemini (무료)", "구글 무료 키 · 추천"],
+    ["claude", "Claude API", "유료 · 가장 정확"],
+    ["auto", "자동", "키가 있는 AI를 사용"],
+  ];
+
+  return (
+    <main className="mx-auto flex w-full max-w-[640px] flex-col gap-6 px-4 py-8 sm:px-6 lg:py-12">
+      <div>
+        <h1 className="text-[26px] font-bold tracking-tight">설정</h1>
+        <p className="mt-1 text-sm text-muted">
+          {cur.mode === "cloud"
+            ? "입력한 키는 암호화돼서 내 계정에만 저장돼요. 다른 사람은 볼 수 없어요."
+            : "여기 입력한 값은 이 컴퓨터의 data/settings.json에만 저장돼요."}
+        </p>
+      </div>
+
+      {cur.mode === "cloud" && (
+        <section className="card flex items-center gap-3 p-5">
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted">로그인한 계정</p>
+            <p className="truncate text-[15px] font-medium">{cur.email}</p>
+          </div>
+          <button className="btn btn-sm" onClick={logout}>
+            로그아웃
+          </button>
+        </section>
+      )}
+
+      <section className="card flex flex-col gap-4 p-5">
+        <h2 className="text-base font-bold">AI</h2>
+        <div className={`grid gap-2 ${choices.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
+          {choices.map(([v, title, desc]) => (
+            <label
+              key={v}
+              className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 ${provider === v ? "border-accent bg-accent-soft" : "border-line"}`}
+            >
+              <input type="radio" name="provider" className="sr-only" checked={provider === v} onChange={() => setProvider(v)} />
+              <span className="text-sm font-medium">{title}</span>
+              <span className="text-xs text-muted">{desc}</span>
+            </label>
+          ))}
+        </div>
+
+        <Field label="Gemini API 키" hint={cur.geminiKey ? `저장됨 ${cur.geminiKey}` : "무료 · AIza로 시작"}>
+          <input
+            type="password"
+            className="input"
+            autoComplete="off"
+            placeholder={cur.geminiKey ? "바꾸려면 새 키를 붙여넣으세요" : "AIza…"}
+            value={geminiKey}
+            onChange={(e) => setGeminiKey(e.target.value)}
+          />
+          <span className="text-xs text-muted">
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2">
+              Google AI Studio
+            </a>
+            에서 구글 계정으로 로그인 → Create API key → 복사해서 붙여넣기
+          </span>
+        </Field>
+
+        <Field label="Claude API 키" hint={cur.anthropicKey ? `저장됨 ${cur.anthropicKey}` : "선택 · 유료 · sk-ant-로 시작"}>
+          <input
+            type="password"
+            className="input"
+            autoComplete="off"
+            placeholder={cur.anthropicKey ? "바꾸려면 새 키를 붙여넣으세요" : "sk-ant-…"}
+            value={anthropicKey}
+            onChange={(e) => setAnthropicKey(e.target.value)}
+          />
+        </Field>
+
+        <p className="text-xs text-muted">
+          현재 사용 중: {LABEL[cur.ai.provider] ?? cur.ai.provider} · {cur.ai.model} ·{" "}
+          <span className={cur.ai.ready ? "text-good" : "text-warn"}>{cur.ai.ready ? "준비됨" : "키 필요"}</span>
+        </p>
+      </section>
+
+      <section className="card flex flex-col gap-4 p-5">
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-bold">노션 자동 전송</h2>
+          <span className={`rounded-full px-2 py-0.5 text-xs ${cur.notion ? "bg-good-soft text-good" : "bg-surface-2 text-muted"}`}>
+            {cur.notion ? "설정됨" : "선택 사항"}
+          </span>
+        </div>
+        <p className="text-sm text-muted">
+          설정 없이도 기록 화면의 <b className="text-ink">노션용으로 복사</b>로 붙여넣을 수 있어요. 버튼 하나로 자동으로 보내고 싶을 때만 아래를 채우세요.
+        </p>
+        <Field label="노션 내부 통합 시크릿" hint={cur.notionToken ? `저장됨 ${cur.notionToken}` : "ntn_로 시작"}>
+          <input
+            type="password"
+            className="input"
+            autoComplete="off"
+            placeholder={cur.notionToken ? "바꾸려면 새 시크릿을 붙여넣으세요" : "ntn_…"}
+            value={notionToken}
+            onChange={(e) => setNotionToken(e.target.value)}
+          />
+        </Field>
+        <Field label="기록을 모을 노션 페이지" hint="페이지 링크 또는 ID">
+          <input className="input" value={notionPageId} onChange={(e) => setNotionPageId(e.target.value)} placeholder="https://www.notion.so/…" />
+        </Field>
+      </section>
+
+      {msg && <div className={`rounded-xl px-4 py-3 text-sm ${msg.ok ? "bg-good-soft text-good" : "bg-bad-soft text-bad"}`}>{msg.text}</div>}
+
+      <button className="btn btn-primary self-end px-6" disabled={saving} onClick={save}>
+        {saving ? "저장하는 중…" : "저장"}
+      </button>
+    </main>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1.5">
+      <span className="flex items-baseline gap-2 text-[13px] font-medium">
+        {label}
+        {hint && <span className="text-xs font-normal text-muted">{hint}</span>}
+      </span>
+      {children}
+    </label>
+  );
+}

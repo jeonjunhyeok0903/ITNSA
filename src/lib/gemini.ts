@@ -1,0 +1,139 @@
+import "server-only";
+import { ApiError, GoogleGenAI, type Content, type Part } from "@google/genai";
+import { z } from "zod";
+import type { AiConfig, Backend, StudyEvent } from "./ai-types";
+import type { Attachment, Source } from "./types";
+
+/**
+ * Google Gemini API 백엔드 — https://aistudio.google.com/apikey 에서 무료 키 발급.
+ * 무료 등급은 분당/하루 요청 수 제한이 있다.
+ */
+export const DEFAULT_GEMINI_MODEL = process.env.MYSW_GEMINI_MODEL || "gemini-flash-latest";
+
+export function isGeminiKey(key: string) {
+  return /^AIza[0-9A-Za-z_-]{30,}$/.test(key.trim());
+}
+
+const clients = new Map<string, GoogleGenAI>();
+function client(key: string) {
+  let c = clients.get(key);
+  if (!c) {
+    c = new GoogleGenAI({ apiKey: key });
+    clients.set(key, c);
+  }
+  return c;
+}
+
+function friendly(err: unknown): Error {
+  if (err instanceof ApiError) {
+    if (err.status === 400 && /api key/i.test(err.message)) return new Error("Gemini API 키가 올바르지 않습니다. 설정에서 다시 확인해 주세요.");
+    if (err.status === 429) return new Error("Gemini 무료 사용량 한도에 걸렸어요. 1분쯤 뒤에 다시 시도하거나, 하루 한도라면 내일 다시 써 주세요.");
+    if (err.status === 403) return new Error("이 Gemini 키로는 이 모델을 쓸 수 없어요. 설정의 모델 이름을 확인해 주세요.");
+    if (err.status === 404) return new Error("Gemini 모델을 찾을 수 없어요. 설정의 모델 이름을 확인해 주세요.");
+    return new Error(`Gemini 오류 (${err.status}): ${err.message}`);
+  }
+  return err instanceof Error ? err : new Error(String(err));
+}
+
+/** 첨부 파일 → Gemini 입력. PDF·이미지는 원본을 직접 읽힌다 (요청당 약 20MB 한도) */
+async function filePart(a: Attachment, readFile: (a: Attachment) => Promise<Buffer>): Promise<Part[]> {
+  if ((a.kind === "image" || a.kind === "pdf") && a.size <= 15 * 1024 * 1024) {
+    const data = (await readFile(a)).toString("base64");
+    const mimeType = a.kind === "pdf" ? "application/pdf" : a.mime || "image/png";
+    return [{ text: `[첨부 파일: ${a.name}]` }, { inlineData: { mimeType, data } }];
+  }
+  return [{ text: `[첨부 파일: ${a.name}]\n${(a.text ?? "").slice(0, 300_000) || "(내용 없음)"}` }];
+}
+
+const isSearchError = (err: unknown) => err instanceof ApiError && err.status === 400 && /search|grounding|tool/i.test(err.message);
+
+export function geminiBackend(cfg: AiConfig): Backend {
+  const model = cfg.geminiModel || DEFAULT_GEMINI_MODEL;
+  const ai = () => client(cfg.geminiKey);
+  return {
+    name: "gemini",
+    model,
+    transcriptChars: 150_000,
+    hasWebSearch: true,
+    readsFiles: true,
+
+    async structured<S extends z.ZodType>(opts: { schema: S; system: string; prompt: string }) {
+      let lastError = "";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await ai().models.generateContent({
+            model,
+            contents: attempt === 0 ? opts.prompt : `${opts.prompt}\n\n(이전 출력이 형식에 맞지 않았습니다: ${lastError})`,
+            config: {
+              systemInstruction: opts.system,
+              responseMimeType: "application/json",
+              responseJsonSchema: z.toJSONSchema(opts.schema),
+              temperature: 0.4,
+            },
+          });
+          const parsed = opts.schema.safeParse(JSON.parse(res.text ?? ""));
+          if (parsed.success) return parsed.data as z.infer<S>;
+          lastError = parsed.error.issues.map((i) => i.message).join(", ").slice(0, 200);
+        } catch (err) {
+          if (err instanceof SyntaxError) lastError = "JSON 파싱 실패";
+          else throw friendly(err);
+        }
+      }
+      throw new Error("AI 응답을 해석하지 못했습니다. 다시 시도해 주세요.");
+    },
+
+    async *stream({ system, messages, attachments, readFile, signal }): AsyncGenerator<StudyEvent> {
+      const contents: Content[] = [];
+      for (const m of messages) {
+        const parts: Part[] = [];
+        if (m.role === "user") {
+          for (const info of m.attachments ?? []) {
+            const a = attachments.get(info.id);
+            if (a) parts.push(...(await filePart(a, readFile)));
+          }
+        }
+        parts.push({ text: m.content });
+        contents.push({ role: m.role === "assistant" ? "model" : "user", parts });
+      }
+
+      const sources = new Map<string, Source>();
+      const run = async function* (withSearch: boolean): AsyncGenerator<StudyEvent> {
+        const stream = await ai().models.generateContentStream({
+          model,
+          contents,
+          config: {
+            systemInstruction: system,
+            abortSignal: signal,
+            ...(withSearch ? { tools: [{ googleSearch: {} }] } : {}),
+          },
+        });
+        for await (const chunk of stream) {
+          const text = chunk.text;
+          if (text) yield { type: "text", text };
+          for (const g of chunk.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []) {
+            if (g.web?.uri && !sources.has(g.web.uri)) sources.set(g.web.uri, { url: g.web.uri, title: g.web.title || g.web.uri });
+          }
+        }
+      };
+
+      let started = false;
+      try {
+        for await (const ev of run(true)) {
+          started = true;
+          yield ev;
+        }
+      } catch (err) {
+        // 검색 도구를 못 쓰는 모델/등급이면 검색 없이 다시
+        if (!started && isSearchError(err)) {
+          yield { type: "status", text: "웹 검색 없이 답변하는 중…" };
+          try {
+            yield* run(false);
+          } catch (e) {
+            throw friendly(e);
+          }
+        } else throw friendly(err);
+      }
+      if (sources.size) yield { type: "sources", sources: [...sources.values()].slice(0, 8) };
+    },
+  };
+}

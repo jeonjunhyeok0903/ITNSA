@@ -1,0 +1,13 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# 비밀 값
+.env
+.env.local
+.env.*.local
+
+# 학습 데이터 (개인 기록)
+data/

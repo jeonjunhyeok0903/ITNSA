@@ -1,0 +1,73 @@
+# MySW 웹 배포 가이드 (다른 사람도 쓰게 하기)
+
+배포하면 누구나 **이메일로 로그인**해서 각자 기록을 따로 쓰고, AI는 **각자 자기 무료 Gemini 키**를 설정에 넣어서 씁니다.
+운영자(나)에게 드는 비용: **0원** (Vercel · Supabase · Gemini 모두 무료 등급)
+
+```
+사용자 휴대폰/PC ──▶ Vercel (MySW 웹앱) ──▶ Supabase (로그인 · DB · 첨부 파일)
+                                         └─▶ Gemini API (사용자 본인 키)
+```
+
+## 0. 준비물 (가입은 모두 무료)
+
+| 서비스 | 용도 | 링크 |
+|---|---|---|
+| Git | 코드를 GitHub에 올리기 | `winget install Git.Git` |
+| GitHub | 코드 저장소 | https://github.com/signup |
+| Supabase | 로그인 · DB · 파일 저장 | https://supabase.com |
+| Vercel | 웹앱 서버 | https://vercel.com (GitHub 계정으로 가입) |
+
+## 1. Supabase 프로젝트 만들기
+
+1. Supabase → **New project** → 이름 `mysw`, 지역 **Northeast Asia (Seoul)**, DB 비밀번호는 아무거나(어딘가 적어두기)
+2. 왼쪽 **SQL Editor** → 이 저장소의 `supabase/schema.sql` 내용을 전부 붙여넣고 **Run**
+3. **Project Settings → API** 에서 두 값을 복사해 둡니다
+   - `Project URL` → `NEXT_PUBLIC_SUPABASE_URL`
+   - `anon public` 키 (또는 publishable 키) → `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+
+## 2. GitHub에 코드 올리기
+
+```powershell
+cd "C:\Users\sysop\Desktop\개인 프로젝트\MySW"
+git init
+git add .
+git commit -m "MySW"
+```
+
+GitHub에서 **New repository** (`mysw`, Private 추천) → 안내에 나오는 `git remote add origin ...` / `git push -u origin main` 실행
+
+> `.env.local`, `data/` 폴더(개인 기록·키)는 `.gitignore`에 있어서 올라가지 않습니다.
+
+## 3. Vercel에 배포
+
+1. Vercel → **Add New → Project** → GitHub의 `mysw` 저장소 **Import**
+2. **Environment Variables** 에 추가
+
+| 이름 | 값 |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | 1단계에서 복사한 URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 1단계에서 복사한 키 |
+| `MYSW_SECRET` | 아무 긴 무작위 문자열 (예: 비밀번호 생성기로 40자). **한 번 정하면 바꾸지 마세요** — 바꾸면 사용자들이 키를 다시 입력해야 함 |
+
+3. **Deploy** → 몇 분 뒤 `https://mysw-xxxx.vercel.app` 같은 주소가 생깁니다
+
+## 4. 로그인 링크 주소 등록 (중요)
+
+Supabase → **Authentication → URL Configuration**
+- **Site URL**: Vercel 주소 (예: `https://mysw-xxxx.vercel.app`)
+- **Redirect URLs**: `https://mysw-xxxx.vercel.app/auth/callback` 추가
+
+이걸 안 하면 이메일의 로그인 링크를 눌러도 로그인이 안 됩니다.
+
+## 5. 사용하기
+
+1. 배포 주소 접속 → 이메일 입력 → 메일의 **로그인 링크** 클릭
+2. **설정** → [Google AI Studio](https://aistudio.google.com/apikey)에서 만든 **Gemini API 키** 붙여넣기 → 저장
+3. 휴대폰: 배포 주소를 열고 **홈 화면에 추가** (아이폰: 공유 → 홈 화면에 추가 / 안드로이드: ⋮ → 앱 설치)
+
+## 알아두기
+
+- **로그인 메일 한도**: Supabase 기본 메일 발송은 시간당 몇 통으로 제한돼요. 사용자가 많아지면 Supabase → Authentication → SMTP Settings 에서 Resend 같은 무료 메일 서비스를 연결하세요.
+- **Gemini 무료 한도**: 사용자마다 자기 키를 쓰므로 한도도 각자 따로입니다. 무료 등급은 입력 내용이 구글 서비스 개선에 쓰일 수 있어요.
+- **내 PC AI(Ollama)** 는 클라우드에서 쓸 수 없어요 (설정에서 자동으로 숨겨짐). 내 PC 버전은 지금처럼 `MySW 시작.cmd`로 계속 쓸 수 있습니다.
+- **업데이트**: 코드를 고친 뒤 `git add . ; git commit -m "..." ; git push` 하면 Vercel이 자동으로 다시 배포합니다.

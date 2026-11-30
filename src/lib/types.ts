@@ -1,0 +1,103 @@
+export type Source = { url: string; title: string };
+
+export type AttachmentKind = "pdf" | "docx" | "text" | "image";
+
+/** 학습 화면에 첨부한 파일. 원본은 data/uploads, 추출한 글은 text에 저장 */
+export type Attachment = {
+  id: string;
+  sessionId: string;
+  name: string;
+  mime: string;
+  size: number;
+  kind: AttachmentKind;
+  /** 추출한 본문 (이미지는 없음) */
+  text?: string;
+  pages?: number;
+  /** 원본 파일 이름 (data/uploads 안) */
+  storedAs: string;
+  createdAt: string;
+};
+
+/** 화면에 보여줄 때 쓰는 가벼운 정보 */
+export type AttachmentInfo = Pick<Attachment, "id" | "name" | "kind" | "size" | "pages">;
+
+export type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  sources?: Source[];
+  attachments?: AttachmentInfo[];
+  createdAt: string;
+};
+
+export type StudySession = {
+  id: string;
+  date: string; // YYYY-MM-DD (학습한 날짜, 로컬 기준)
+  topic: string;
+  messages: ChatMessage[];
+  summary?: { text: string; keyPoints: string[]; updatedAt: string };
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type Flashcard = {
+  id: string;
+  sessionId: string;
+  date: string;
+  front: string;
+  back: string;
+  /** Leitner 상자 1~5. 높을수록 잘 아는 카드 */
+  box: number;
+  /** 다음 복습 날짜 YYYY-MM-DD */
+  nextReview: string;
+  reviewCount: number;
+  source: "ai" | "manual" | "quiz";
+  createdAt: string;
+};
+
+export type Verdict = "correct" | "partial" | "incorrect";
+
+export type QuizQuestion = {
+  id: string;
+  question: string;
+  /** 채점 기준(핵심 포인트) — 채점 전에는 화면에 보여주지 않음 */
+  rubric: string[];
+  modelAnswer: string;
+  userAnswer?: string;
+  grading?: {
+    score: number; // 0~100
+    verdict: Verdict;
+    feedback: string; // 잘한 점
+    whyWrong: string; // 틀린 이유 / 부족한 점
+    missingPoints: string[];
+  };
+};
+
+export type Quiz = {
+  id: string;
+  sessionId: string;
+  date: string;
+  questions: QuizQuestion[];
+  overallFeedback?: string;
+  score?: number; // 평균 점수
+  gradedAt?: string;
+  createdAt: string;
+};
+
+export type NotionExport = { date: string; pageId: string; url: string; exportedAt: string };
+
+export type DB = {
+  sessions: StudySession[];
+  flashcards: Flashcard[];
+  quizzes: Quiz[];
+  notionExports: NotionExport[];
+  attachments: Attachment[];
+};
+
+/** /api/study 스트림이 보내는 NDJSON 이벤트 */
+export type StudyStreamEvent =
+  | { type: "text"; text: string }
+  | { type: "status"; text: string }
+  | { type: "sources"; sources: Source[] }
+  | { type: "done"; message: ChatMessage }
+  | { type: "error"; error: string };

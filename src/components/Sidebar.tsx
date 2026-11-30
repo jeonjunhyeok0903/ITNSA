@@ -1,0 +1,108 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import Icon, { type IconName } from "./Icon";
+
+type Props = {
+  sessions: { id: string; topic: string }[];
+  ai: { provider: string; model: string; ready: boolean };
+};
+
+const PROVIDER_LABEL: Record<string, string> = { ollama: "내 PC AI", gemini: "Gemini", claude: "Claude" };
+
+const NAV: { href: string; label: string; icon: IconName }[] = [
+  { href: "/", label: "학습", icon: "home" },
+  { href: "/review", label: "복습", icon: "review" },
+  { href: "/history", label: "기록", icon: "calendar" },
+  { href: "/settings", label: "설정", icon: "settings" },
+];
+
+function isActive(pathname: string, href: string) {
+  return href === "/" ? pathname === "/" || pathname.startsWith("/s/") : pathname.startsWith(href);
+}
+
+/** 데스크톱 왼쪽 사이드바 */
+export function Sidebar({ sessions, ai }: Props) {
+  const pathname = usePathname();
+  return (
+    <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-6 border-r border-line bg-surface px-4 py-5 lg:flex">
+      <Link href="/" className="flex items-center gap-2.5 px-2">
+        <span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-[13px] font-bold text-accent-fg">M</span>
+        <span className="text-base font-bold tracking-tight">MySW</span>
+      </Link>
+
+      <nav className="flex flex-col gap-0.5">
+        {NAV.map((n) => {
+          const on = isActive(pathname, n.href);
+          return (
+            <Link
+              key={n.href}
+              href={n.href}
+              className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
+                on ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-ink"
+              }`}
+            >
+              <Icon name={n.icon} />
+              {n.label}
+            </Link>
+          );
+        })}
+      </nav>
+
+      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+        <p className="px-2.5 pb-1 text-xs text-muted">오늘의 학습</p>
+        {sessions.length === 0 && <p className="px-2.5 text-xs text-muted/70">아직 없어요</p>}
+        {sessions.map((s) => {
+          const on = pathname === `/s/${s.id}`;
+          return (
+            <Link
+              key={s.id}
+              href={`/s/${s.id}`}
+              className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium ${
+                on ? "bg-surface-2 text-ink" : "text-muted hover:bg-surface-2 hover:text-ink"
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${on ? "bg-accent" : "bg-line"}`} />
+              <span className="truncate">{s.topic}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <AiStatus ai={ai} />
+    </aside>
+  );
+}
+
+function AiStatus({ ai }: { ai: Props["ai"] }) {
+  return (
+    <Link href="/settings" className="flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2.5 text-xs text-muted hover:text-ink" title={ai.model}>
+      <span className={`h-2 w-2 shrink-0 rounded-full ${ai.ready ? "bg-good" : "bg-warn"}`} />
+      <span className="truncate">
+        {PROVIDER_LABEL[ai.provider] ?? ai.provider} · {ai.ready ? ai.model : "키 설정 필요"}
+      </span>
+    </Link>
+  );
+}
+
+/** 모바일 아래쪽 탭 바 */
+export function MobileNav() {
+  const pathname = usePathname();
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-30 flex h-14 border-t border-line bg-surface/95 backdrop-blur lg:hidden">
+      {NAV.map((n) => {
+        const on = isActive(pathname, n.href);
+        return (
+          <Link
+            key={n.href}
+            href={n.href}
+            className={`flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${on ? "text-accent" : "text-muted"}`}
+          >
+            <Icon name={n.icon} size={20} />
+            {n.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}

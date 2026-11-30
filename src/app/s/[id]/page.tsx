@@ -1,0 +1,21 @@
+import { notFound, redirect } from "next/navigation";
+import { getCtx } from "@/lib/context";
+import { hideAnswers } from "@/lib/quiz";
+import Workspace from "./Workspace";
+
+export const dynamic = "force-dynamic";
+
+export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
+  const ctx = await getCtx();
+  if (!ctx) redirect("/login");
+  const { id } = await params;
+  const db = await ctx.db.read();
+  const session = db.sessions.find((s) => s.id === id);
+  if (!session) notFound();
+  const cards = db.flashcards.filter((c) => c.sessionId === id);
+  const quizzes = db.quizzes
+    .filter((q) => q.sessionId === id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .map(hideAnswers);
+  return <Workspace key={session.id} session={session} initialCards={cards} initialQuizzes={quizzes} />;
+}
