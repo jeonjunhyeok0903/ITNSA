@@ -33,7 +33,15 @@ function friendly(err: unknown): Error {
   if (err instanceof ApiError) {
     if ((err.status === 400 || err.status === 401) && /api.?key|credential|unauth/i.test(err.message)) return new Error("Gemini API 키가 올바르지 않습니다. 설정에서 다시 확인해 주세요.");
     if (err.status === 429) return new Error("Gemini 무료 사용량 한도에 걸렸어요. 1분쯤 뒤에 다시 시도하거나, 하루 한도라면 내일 다시 써 주세요.");
-    if (err.status === 403) return new Error("이 Gemini 키로는 이 모델을 쓸 수 없어요. 설정의 모델 이름을 확인해 주세요.");
+    if (err.status === 403) {
+      // 원인이 여러 가지라(키 제한, API 미사용 설정, 모델 권한) Gemini 원문을 같이 보여 준다
+      const detail = err.message.replace(/AIza[0-9A-Za-z_-]+|AQ\.[0-9A-Za-z._-]+/g, "(키)").slice(0, 300);
+      if (/SERVICE_DISABLED|has not been used|is disabled/i.test(err.message))
+        return new Error(`이 키의 구글 프로젝트에서 Gemini API가 꺼져 있어요. Google AI Studio에서 새 키를 만들어 넣어 주세요. (${detail})`);
+      if (/API_KEY_SERVICE_BLOCKED|referer|restricted|not authorized/i.test(err.message))
+        return new Error(`이 키는 사용 제한이 걸려 있어 Gemini를 부를 수 없어요. Google AI Studio에서 새 키를 만들어 넣어 주세요. (${detail})`);
+      return new Error(`Gemini가 요청을 거절했어요 (403): ${detail}`);
+    }
     if (err.status === 404) return new Error("Gemini 모델을 찾을 수 없어요. 설정의 모델 이름을 확인해 주세요.");
     return new Error(`Gemini 오류 (${err.status}): ${err.message}`);
   }
