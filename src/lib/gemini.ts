@@ -32,7 +32,13 @@ function client(key: string) {
 function friendly(err: unknown): Error {
   if (err instanceof ApiError) {
     if ((err.status === 400 || err.status === 401) && /api.?key|credential|unauth/i.test(err.message)) return new Error("Gemini API 키가 올바르지 않습니다. 설정에서 다시 확인해 주세요.");
-    if (err.status === 429) return new Error("Gemini 무료 사용량 한도에 걸렸어요. 1분쯤 뒤에 다시 시도하거나, 하루 한도라면 내일 다시 써 주세요.");
+    if (err.status === 429) {
+      const quota = err.message.match(/quotaId["\\:\s]+([A-Za-z0-9_-]+)/)?.[1] ?? "";
+      const model = err.message.match(/model["\\:\s]+([a-z0-9.-]+)/)?.[1] ?? "";
+      if (/limit:\s*0\b/.test(err.message))
+        return new Error(`이 Gemini 모델(${model || "?"})은 무료로 쓸 수 없는 모델이에요. (${quota})`);
+      return new Error(`Gemini 무료 사용량 한도에 걸렸어요. 1분쯤 뒤에 다시 시도하거나, 하루 한도라면 내일 다시 써 주세요. (${model} ${quota})`.trim());
+    }
     if (err.status === 403) {
       // 원인이 여러 가지라(키 제한, API 미사용 설정, 모델 권한) Gemini 원문을 같이 보여 준다
       const detail = err.message.replace(/AIza[0-9A-Za-z_-]+|AQ\.[0-9A-Za-z._-]+/g, "(키)").slice(0, 300);
@@ -173,8 +179,8 @@ export function geminiBackend(cfg: AiConfig): Backend {
           yield ev;
         }
       } catch (err) {
-        // 검색 도구를 못 쓰는 모델/등급이면 검색 없이 다시
-        if (!started && isSearchError(err)) {
+        // 검색 도구를 못 쓰거나 검색 한도에 걸렸으면 검색 없이 다시
+        if (!started && (isSearchError(err) || (err instanceof ApiError && err.status === 429))) {
           yield { type: "status", text: "웹 검색 없이 답변하는 중…" };
           try {
             yield* run(false);
