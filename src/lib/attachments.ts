@@ -21,16 +21,26 @@ export function kindOf(name: string, mime: string): AttachmentKind | null {
 
 export const info = (a: Attachment): AttachmentInfo => ({ id: a.id, name: a.name, kind: a.kind, size: a.size, pages: a.pages });
 
+/** 업로드된 파일 하나 (폼으로 받은 파일, 또는 브라우저가 클라우드 저장소에 먼저 올려 둔 파일) */
+export type IngestInput = { name: string; type: string; size: number; bytes(): Promise<Buffer> };
+
+export const fromFile = (f: File): IngestInput => ({
+  name: f.name,
+  type: f.type,
+  size: f.size,
+  bytes: async () => Buffer.from(await f.arrayBuffer()),
+});
+
 /**
  * 업로드된 파일을 저장하고 글을 추출한다.
  * 원본은 storedAs, 추출한 글은 storedAs + ".txt" 로 저장하고 DB에는 정보만 남긴다 (DB가 커지지 않게).
  */
-export async function ingest(ctx: Ctx, sessionId: string, file: File): Promise<Attachment> {
+export async function ingest(ctx: Ctx, sessionId: string, file: IngestInput): Promise<Attachment> {
   const kind = kindOf(file.name, file.type);
   if (!kind) throw new Error(`지원하지 않는 형식이에요: ${file.name}  (PDF, Word(.docx), 텍스트/코드, 이미지만 가능)`);
   if (file.size > MAX_UPLOAD_BYTES) throw new Error(`파일이 너무 커요 (최대 ${MAX_UPLOAD_BYTES / 1024 / 1024}MB): ${file.name}`);
 
-  const buf = Buffer.from(await file.arrayBuffer());
+  const buf = await file.bytes();
   const id = newId();
   const ext = (path.extname(file.name).toLowerCase().match(/^\.[a-z0-9]{1,8}$/) ?? [""])[0];
   const storedAs = `${id}${ext}`;

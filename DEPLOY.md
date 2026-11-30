@@ -46,7 +46,7 @@ GitHub에서 **New repository** (`mysw`, Private 추천) → 안내에 나오는
 | 이름 | 값 |
 |---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | 1단계에서 복사한 URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | 1단계에서 복사한 키 |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` (또는 `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`) | 1단계에서 복사한 키 (둘 중 하나만 넣으면 됨) |
 | `MYSW_SECRET` | 아무 긴 무작위 문자열 (예: 비밀번호 생성기로 40자). **한 번 정하면 바꾸지 마세요** — 바꾸면 사용자들이 키를 다시 입력해야 함 |
 
 3. **Deploy** → 몇 분 뒤 `https://mysw-xxxx.vercel.app` 같은 주소가 생깁니다

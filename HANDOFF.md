@@ -15,13 +15,17 @@
 - Supabase 프로젝트 `mysw` 생성, `schema.sql` 실행 성공
   - URL: `https://jpssickvlojrvccnumxc.supabase.co`
   - publishable key(공개용): `sb_publishable_REMOVED_see_Vercel_env`
+- 2026-11-30: 클라우드 모드로 `next build` 로컬 성공 (Vercel 빌드 통과 예상)
+- 2026-11-30: Vercel 4.5MB 요청/응답 제한 대응 — 클라우드 모드 첨부는 브라우저가 Supabase Storage
+  `<uid>/incoming/<uuid>`에 직접 업로드 → `/api/attachments`에 JSON으로 위치만 전달, 원본 열기는 서명 URL로 리다이렉트
+  (`src/lib/supabaseBrowser.ts`). 로컬 모드 업로드/열기 재검증 완료, **클라우드 경로는 배포 후 실제 테스트 필요**
 
 ## 남은 일 (순서대로)
 1. Vercel: 사용자가 GitHub로 가입 중 → `mysw` Import
 2. Vercel 환경변수: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`(위 값), `MYSW_SECRET`(무작위 40자, 바꾸지 말 것) → Deploy
 3. Supabase → Authentication → URL Configuration: Site URL = Vercel 주소, Redirect URL = `<주소>/auth/callback`
 4. 배포 주소에서 이메일 로그인 → 설정에 Gemini 키(aistudio.google.com/apikey) → 학습/카드/퀴즈/첨부 테스트
-5. 아직 미검증: Gemini 백엔드 실제 호출, 클라우드 로그인·저장, Vercel 빌드
+5. 아직 미검증: Gemini 백엔드 실제 호출, 클라우드 로그인·저장, 클라우드 첨부(5MB 넘는 PDF 포함)
 
 ## 주의
 - 사용자의 키/토큰은 채팅으로 받지 말고 앱 설정 화면에 직접 입력하게 할 것

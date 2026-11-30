@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "./Markdown";
 import Icon from "./Icon";
 import AttachmentChip, { chipMeta } from "./AttachmentChip";
+import { browserSupabase, stageUpload } from "@/lib/supabaseBrowser";
 import type { AttachmentInfo, ChatMessage, Source, StudyStreamEvent } from "@/lib/types";
 
 const STARTERS = [
@@ -56,11 +57,23 @@ export default function StudyChat({
     setPending((p) => [...p, ...items]);
     await Promise.all(
       files.map(async (file, i) => {
-        const fd = new FormData();
-        fd.append("sessionId", sessionId);
-        fd.append("files", file);
         try {
-          const res = await fetch("/api/attachments", { method: "POST", body: fd });
+          const sb = browserSupabase();
+          let res: Response;
+          if (sb) {
+            // 클라우드: 저장소에 먼저 올리고 서버에는 위치만 알려 준다 (큰 PDF도 가능)
+            const staged = await stageUpload(sb, file);
+            res = await fetch("/api/attachments", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sessionId, staged, name: file.name, type: file.type }),
+            });
+          } else {
+            const fd = new FormData();
+            fd.append("sessionId", sessionId);
+            fd.append("files", file);
+            res = await fetch("/api/attachments", { method: "POST", body: fd });
+          }
           const data = (await res.json()) as { attachments?: AttachmentInfo[]; error?: string };
           if (!res.ok || !data.attachments?.[0]) throw new Error(data.error || "업로드 실패");
           setPending((p) => p.map((x) => (x.key === items[i].key ? { ...x, status: "ready", info: data.attachments![0] } : x)));

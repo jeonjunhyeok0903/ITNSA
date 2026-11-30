@@ -27,7 +27,13 @@ export type Ctx = {
   userId: string;
   email: string | null;
   db: { read(): Promise<DB>; write<T>(fn: (db: DB) => T | Promise<T>): Promise<T> };
-  files: { put(name: string, data: Buffer, mime: string): Promise<void>; get(name: string): Promise<Buffer>; remove(names: string[]): Promise<void> };
+  files: {
+    put(name: string, data: Buffer, mime: string): Promise<void>;
+    get(name: string): Promise<Buffer>;
+    remove(names: string[]): Promise<void>;
+    /** 클라우드 모드만: 브라우저가 원본을 직접 받는 5분짜리 링크 (Vercel 응답 4.5MB 제한을 피하려고) */
+    signedUrl?(name: string): Promise<string>;
+  };
   settings: Settings;
   saveSettings(patch: SettingsPatch): Promise<Settings>;
   ai: AiConfig;
@@ -141,6 +147,11 @@ async function cloudCtx(): Promise<Ctx | null> {
       },
       async remove(names) {
         if (names.length) await sb.storage.from(BUCKET).remove(names.map((n) => `${uid}/${n}`));
+      },
+      async signedUrl(name) {
+        const { data, error } = await sb.storage.from(BUCKET).createSignedUrl(`${uid}/${name}`, 300);
+        if (error || !data) throw new Error(`파일 링크를 만들지 못했어요: ${error?.message ?? name}`);
+        return data.signedUrl;
       },
     },
     settings,

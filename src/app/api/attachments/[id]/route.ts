@@ -11,6 +11,8 @@ export async function GET(_req: Request, { params }: Params) {
     const { id } = await params;
     const a = (await ctx.db.read()).attachments.find((x) => x.id === id);
     if (!a) return json({ error: "파일을 찾을 수 없습니다." }, 404);
+    // 클라우드: 서버를 거치지 않고 저장소에서 바로 받게 한다 (큰 PDF도 열리도록)
+    if (ctx.files.signedUrl) return Response.redirect(await ctx.files.signedUrl(a.storedAs), 302);
     const data = await readOriginal(ctx, a);
     return new Response(new Uint8Array(data), {
       headers: {
