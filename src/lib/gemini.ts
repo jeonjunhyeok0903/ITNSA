@@ -75,7 +75,10 @@ async function filePart(a: Attachment, readFile: (a: Attachment) => Promise<Buff
  * 구글이 모델 이름(별칭)을 자주 바꿔서 고정 이름만 쓰면 "모델을 찾을 수 없음"이 난다.
  */
 const resolved = new Map<string, Promise<string[]>>();
-/** 시도할 모델 순서: 설정한 모델(쓸 수 있으면) → 정식 Flash(최신순) → 미리보기 Flash → Flash-Lite */
+/**
+ * 시도할 모델 순서: 설정한 모델(쓸 수 있으면) → 최신 정식 Flash 1개 → 최신 Flash-Lite 1개 → 나머지.
+ * 정식 Flash가 자주 붐벼서(503·무응답) 가볍고 빠른 Lite를 일찍 시도한다.
+ */
 function candidateModels(key: string, preferred: string, limit = 4): Promise<string[]> {
   const cacheKey = `${key}|${preferred}|${limit}`;
   let p = resolved.get(cacheKey);
@@ -88,15 +91,12 @@ function candidateModels(key: string, preferred: string, limit = 4): Promise<str
         }
         if (names.length === 0) return [preferred];
         const version = (n: string) => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? "0");
-        const flash = names
-          .filter((n) => /^gemini-.*flash/.test(n) && !/image|tts|live|audio|embed|exp/.test(n))
-          .sort(
-            (a, b) =>
-              Number(/lite/.test(a)) - Number(/lite/.test(b)) ||
-              Number(/preview/.test(a)) - Number(/preview/.test(b)) ||
-              version(b) - version(a),
-          );
-        const list = [...(names.includes(preferred) ? [preferred] : []), ...flash.filter((n) => n !== preferred)];
+        const byNewest = (a: string, b: string) => Number(/preview/.test(a)) - Number(/preview/.test(b)) || version(b) - version(a);
+        const usable = names.filter((n) => /^gemini-.*flash/.test(n) && !/image|tts|live|audio|embed|exp|omni/.test(n));
+        const full = usable.filter((n) => !/lite/.test(n)).sort(byNewest);
+        const lite = usable.filter((n) => /lite/.test(n)).sort(byNewest);
+        const ordered = [full[0], lite[0], ...full.slice(1), ...lite.slice(1)].filter((n): n is string => !!n);
+        const list = [...(names.includes(preferred) ? [preferred] : []), ...ordered.filter((n) => n !== preferred)];
         return (list.length ? list : [names.find((n) => n.startsWith("gemini-")) ?? preferred]).slice(0, limit);
       } catch {
         resolved.delete(cacheKey); // 목록 조회 실패는 다음 요청에서 다시 시도
@@ -106,6 +106,19 @@ function candidateModels(key: string, preferred: string, limit = 4): Promise<str
     resolved.set(cacheKey, p);
   }
   return p;
+}
+
+/** 방금 실패한(붐빔·무응답·없음) 모델은 잠시 건너뛴다 — 매번 20초씩 기다리지 않게 */
+const COOLDOWN_MS = 5 * 60_000;
+const cooldown = new Map<string, number>();
+function markBad(model: string) {
+  cooldown.set(model, Date.now() + COOLDOWN_MS);
+}
+/** 쉬는 중인 모델을 뒤로 보낸다 (모두 쉬는 중이면 원래 순서 그대로) */
+function healthyFirst(models: string[]) {
+  const now = Date.now();
+  const ok = models.filter((m) => (cooldown.get(m) ?? 0) < now);
+  return ok.length ? [...ok, ...models.filter((m) => !ok.includes(m))] : models;
 }
 
 /** 첫 응답을 기다리는 최대 시간 (이보다 오래 조용하면 붐비는 것으로 보고 다음 모델로) */
@@ -157,7 +170,7 @@ export function geminiBackend(cfg: AiConfig): Backend {
 
     async structured<S extends z.ZodType>(opts: { schema: S; system: string; prompt: string }) {
       let lastError = "";
-      const models = await candidateModels(cfg.geminiKey, model);
+      const models = healthyFirst(await candidateModels(cfg.geminiKey, model));
       let mi = 0;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -179,6 +192,7 @@ export function geminiBackend(cfg: AiConfig): Backend {
           const err = e instanceof Error && /abort|timeout/i.test(e.name) ? new SlowModelError(models[mi]) : e;
           if (err instanceof SyntaxError) lastError = "JSON 파싱 실패";
           else if (tryNextModel(err) && mi < models.length - 1) {
+            markBad(models[mi]);
             mi++; // 붐비거나 막힌 모델이면 다음 모델로 (형식 재시도 횟수는 쓰지 않음)
             attempt--;
           } else throw friendly(err);
@@ -202,7 +216,7 @@ export function geminiBackend(cfg: AiConfig): Backend {
       }
 
       const sources = new Map<string, Source>();
-      const models = await candidateModels(cfg.geminiKey, model);
+      const models = healthyFirst(await candidateModels(cfg.geminiKey, model));
       const run = async function* (useModel: string, withSearch: boolean): AsyncGenerator<StudyEvent> {
         // 구글이 붐빌 때 요청을 받고 아무 답도 안 주는 경우가 있어, 첫 글자가 FIRST_CHUNK_MS 안에 안 오면 끊고 다음으로
         const ctrl = new AbortController();
@@ -255,11 +269,14 @@ export function geminiBackend(cfg: AiConfig): Backend {
           } catch (err) {
             if (started) throw friendly(err); // 이미 답이 나가기 시작했으면 바꿀 수 없음
             lastErr = err;
-            const searchProblem = withSearch && (isSearchError(err) || tryNextModel(err));
+            // 모델 자체 문제(붐빔·무응답·없음)면 검색을 빼도 소용없으니 바로 다음 모델로
+            const modelProblem = err instanceof SlowModelError || (err instanceof ApiError && [404, 500, 503].includes(err.status));
+            const searchProblem = withSearch && !modelProblem && (isSearchError(err) || (err instanceof ApiError && err.status === 429));
             if (searchProblem) {
               yield { type: "status", text: "웹 검색 없이 답변하는 중…" };
               continue;
             }
+            if (tryNextModel(err)) markBad(models[i]);
             if (tryNextModel(err) && i < models.length - 1) {
               yield { type: "status", text: "다른 Gemini 모델로 다시 시도하는 중…" };
               continue outer;
