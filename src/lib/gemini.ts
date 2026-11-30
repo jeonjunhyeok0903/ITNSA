@@ -53,6 +53,8 @@ function friendly(err: unknown): Error {
       return new Error(`Gemini가 요청을 거절했어요 (403): ${detail}`);
     }
     if (err.status === 404) return new Error(`Gemini 모델을 찾을 수 없어요: ${err.message.slice(0, 200)}`);
+    if (err.status === 503 || err.status === 500)
+      return new Error("지금 Gemini 사용자가 너무 많아요. 잠시 후 다시 시도해 주세요. (구글 쪽 일시적 문제예요)");
     return new Error(`Gemini 오류 (${err.status}): ${err.message}`);
   }
   return err instanceof Error ? err : new Error(String(err));
@@ -72,8 +74,9 @@ async function filePart(a: Attachment, readFile: (a: Attachment) => Promise<Buff
  * 설정된 모델 이름을 이 키로 실제 쓸 수 있는지 확인하고, 없으면 쓸 수 있는 최신 Flash 모델로 바꾼다.
  * 구글이 모델 이름(별칭)을 자주 바꿔서 고정 이름만 쓰면 "모델을 찾을 수 없음"이 난다.
  */
-const resolved = new Map<string, Promise<string>>();
-function resolveModel(key: string, preferred: string): Promise<string> {
+const resolved = new Map<string, Promise<string[]>>();
+/** 시도할 모델 순서: 설정한 모델(쓸 수 있으면) → 정식 Flash(최신순) → 미리보기 Flash → Flash-Lite */
+function candidateModels(key: string, preferred: string): Promise<string[]> {
   const cacheKey = `${key}|${preferred}`;
   let p = resolved.get(cacheKey);
   if (!p) {
@@ -83,21 +86,30 @@ function resolveModel(key: string, preferred: string): Promise<string> {
         for await (const m of await client(key).models.list({ config: { pageSize: 100 } })) {
           if (m.name && (m.supportedActions ?? ["generateContent"]).includes("generateContent")) names.push(m.name.replace(/^models\//, ""));
         }
-        if (names.length === 0 || names.includes(preferred)) return preferred;
+        if (names.length === 0) return [preferred];
         const version = (n: string) => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? "0");
         const flash = names
-          .filter((n) => /^gemini-.*flash/.test(n) && !/lite|image|tts|live|audio|embed|exp/.test(n))
-          .sort((a, b) => Number(/preview/.test(a)) - Number(/preview/.test(b)) || version(b) - version(a));
-        return flash[0] ?? names.find((n) => n.startsWith("gemini-")) ?? preferred;
+          .filter((n) => /^gemini-.*flash/.test(n) && !/image|tts|live|audio|embed|exp/.test(n))
+          .sort(
+            (a, b) =>
+              Number(/lite/.test(a)) - Number(/lite/.test(b)) ||
+              Number(/preview/.test(a)) - Number(/preview/.test(b)) ||
+              version(b) - version(a),
+          );
+        const list = [...(names.includes(preferred) ? [preferred] : []), ...flash.filter((n) => n !== preferred)];
+        return (list.length ? list : [names.find((n) => n.startsWith("gemini-")) ?? preferred]).slice(0, 4);
       } catch {
         resolved.delete(cacheKey); // 목록 조회 실패는 다음 요청에서 다시 시도
-        return preferred;
+        return [preferred];
       }
     })();
     resolved.set(cacheKey, p);
   }
   return p;
 }
+
+/** 다른 모델로 바꿔 보면 될 수도 있는 오류 (붐빔·무료 한도·모델 없음) */
+const tryNextModel = (err: unknown) => err instanceof ApiError && [404, 429, 500, 503].includes(err.status);
 
 const isSearchError =(err: unknown) => err instanceof ApiError && err.status === 400 && /search|grounding|tool/i.test(err.message);
 
@@ -113,11 +125,12 @@ export function geminiBackend(cfg: AiConfig): Backend {
 
     async structured<S extends z.ZodType>(opts: { schema: S; system: string; prompt: string }) {
       let lastError = "";
-      const useModel = await resolveModel(cfg.geminiKey, model);
+      const models = await candidateModels(cfg.geminiKey, model);
+      let mi = 0;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const res = await ai().models.generateContent({
-            model: useModel,
+            model: models[mi],
             contents: attempt === 0 ? opts.prompt : `${opts.prompt}\n\n(이전 출력이 형식에 맞지 않았습니다: ${lastError})`,
             config: {
               systemInstruction: opts.system,
@@ -131,7 +144,10 @@ export function geminiBackend(cfg: AiConfig): Backend {
           lastError = parsed.error.issues.map((i) => i.message).join(", ").slice(0, 200);
         } catch (err) {
           if (err instanceof SyntaxError) lastError = "JSON 파싱 실패";
-          else throw friendly(err);
+          else if (tryNextModel(err) && mi < models.length - 1) {
+            mi++; // 붐비거나 막힌 모델이면 다음 모델로 (형식 재시도 횟수는 쓰지 않음)
+            attempt--;
+          } else throw friendly(err);
         }
       }
       throw new Error("AI 응답을 해석하지 못했습니다. 다시 시도해 주세요.");
@@ -152,8 +168,8 @@ export function geminiBackend(cfg: AiConfig): Backend {
       }
 
       const sources = new Map<string, Source>();
-      const useModel = await resolveModel(cfg.geminiKey, model);
-      const run = async function* (withSearch: boolean): AsyncGenerator<StudyEvent> {
+      const models = await candidateModels(cfg.geminiKey, model);
+      const run = async function* (useModel: string, withSearch: boolean): AsyncGenerator<StudyEvent> {
         const stream = await ai().models.generateContentStream({
           model: useModel,
           contents,
@@ -172,23 +188,35 @@ export function geminiBackend(cfg: AiConfig): Backend {
         }
       };
 
+      // 모델마다: 웹 검색 포함 → (검색 오류·한도면) 검색 없이 → (붐빔·한도면) 다음 모델
       let started = false;
-      try {
-        for await (const ev of run(true)) {
-          started = true;
-          yield ev;
-        }
-      } catch (err) {
-        // 검색 도구를 못 쓰거나 검색 한도에 걸렸으면 검색 없이 다시
-        if (!started && (isSearchError(err) || (err instanceof ApiError && err.status === 429))) {
-          yield { type: "status", text: "웹 검색 없이 답변하는 중…" };
+      let lastErr: unknown = null;
+      outer: for (let i = 0; i < models.length; i++) {
+        for (const withSearch of [true, false]) {
           try {
-            yield* run(false);
-          } catch (e) {
-            throw friendly(e);
+            for await (const ev of run(models[i], withSearch)) {
+              started = true;
+              yield ev;
+            }
+            lastErr = null;
+            break outer;
+          } catch (err) {
+            if (started) throw friendly(err); // 이미 답이 나가기 시작했으면 바꿀 수 없음
+            lastErr = err;
+            const searchProblem = withSearch && (isSearchError(err) || tryNextModel(err));
+            if (searchProblem) {
+              yield { type: "status", text: "웹 검색 없이 답변하는 중…" };
+              continue;
+            }
+            if (tryNextModel(err) && i < models.length - 1) {
+              yield { type: "status", text: "다른 Gemini 모델로 다시 시도하는 중…" };
+              continue outer;
+            }
+            throw friendly(err);
           }
-        } else throw friendly(err);
+        }
       }
+      if (lastErr) throw friendly(lastErr);
       if (sources.size) yield { type: "sources", sources: [...sources.values()].slice(0, 8) };
     },
   };
