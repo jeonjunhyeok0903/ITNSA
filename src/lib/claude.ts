@@ -5,11 +5,28 @@ import type { z } from "zod";
 import type { AiConfig, Backend, StudyEvent } from "./ai-types";
 import type { Attachment, Source } from "./types";
 
-/** 안전 분류기가 요청을 거절했을 때 다른 모델로 자동 재시도 (server-side fallback) */
-const FALLBACK: { betas: Anthropic.Beta.AnthropicBeta[]; fallbacks: "default" } = {
-  betas: ["server-side-fallback-2026-07-01"],
-  fallbacks: "default",
-};
+/** 설정 화면에서 고를 수 있는 Claude 모델 (비싼 순) */
+export const CLAUDE_MODELS = [
+  { id: "claude-opus-5-5", label: "Opus 5.5", desc: "가장 똑똑함 · 비쌈" },
+  { id: "claude-sonnet-5-5", label: "Sonnet 5.5", desc: "충분히 똑똑함 · 절반 가격" },
+  { id: "claude-haiku-5-5", label: "Haiku 5.5", desc: "빠름 · 아주 저렴" },
+] as const;
+export const DEFAULT_CLAUDE_MODEL = "claude-opus-5-5";
+
+/**
+ * 안전 분류기가 요청을 거절했을 때 다른 모델로 자동 재시도 (server-side fallback).
+ * Haiku는 서버 쪽 fallback이 없어서 보내지 않는다.
+ */
+function fallbackFor(model: string): { betas?: Anthropic.Beta.AnthropicBeta[]; fallbacks?: "default" } {
+  return model.startsWith("claude-haiku") ? {} : { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" };
+}
+
+/** 웹 검색 도구: Haiku는 기본 버전만 지원 */
+function webSearchFor(model: string): Anthropic.Beta.BetaToolUnion {
+  return model.startsWith("claude-haiku")
+    ? { type: "web_search_20250305", name: "web_search", max_uses: 5 }
+    : { type: "web_search_20260209", name: "web_search", max_uses: 5 };
+}
 
 /** 예시 문구(sk-ant-api03-xxxx...)를 그대로 붙여넣은 경우는 키로 보지 않음 */
 export function isClaudeKey(key: string) {
@@ -48,7 +65,8 @@ async function fileBlock(a: Attachment, readFile: (a: Attachment) => Promise<Buf
 
 /** Claude API 백엔드 (유료, 사용자 키 필요) */
 export function claudeBackend(cfg: AiConfig): Backend {
-  const model = cfg.claudeModel || "claude-opus-5-5";
+  const model = cfg.claudeModel || DEFAULT_CLAUDE_MODEL;
+  const FALLBACK = fallbackFor(model);
   const claude = () => client(cfg.anthropicKey);
   return {
     name: "claude",
@@ -95,7 +113,7 @@ export function claudeBackend(cfg: AiConfig): Backend {
             cache_control: { type: "ephemeral" },
             system,
             output_config: { effort: "medium" },
-            tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 5 }],
+            tools: [webSearchFor(model)],
             messages: history,
           },
           { signal },

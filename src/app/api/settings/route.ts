@@ -1,4 +1,5 @@
 import { aiStatus } from "@/lib/ai";
+import { CLAUDE_MODELS } from "@/lib/claude";
 import { requireCtx, type Ctx } from "@/lib/context";
 import { fail, json } from "@/lib/http";
 import { notionConfigured, notionErrorMessage, testNotion } from "@/lib/notion";
@@ -10,6 +11,8 @@ async function view(ctx: Ctx, s: Settings) {
     email: ctx.email,
     provider: s.provider ?? "auto",
     anthropicKey: mask(s.anthropicKey),
+    claudeModel: toAiConfig(s, false).claudeModel,
+    claudeModels: CLAUDE_MODELS,
     geminiKey: mask(s.geminiKey),
     notionToken: mask(s.notionToken),
     notionPageId: s.notionPageId ?? "",
@@ -47,9 +50,12 @@ export async function POST(req: Request) {
     const provider = body.provider === "auto" ? "" : body.provider;
     const allowed = ctx.mode === "local" ? ["ollama", "claude", "gemini"] : ["claude", "gemini"];
     if (provider && !allowed.includes(provider)) return json({ error: "선택할 수 없는 AI입니다." }, 400);
+    if (body.claudeModel && !CLAUDE_MODELS.some((m) => m.id === body.claudeModel))
+      return json({ error: "선택할 수 없는 Claude 모델입니다." }, 400);
     const next = await ctx.saveSettings({
       provider,
       anthropicKey: body.anthropicKey,
+      claudeModel: body.claudeModel,
       geminiKey: body.geminiKey,
       notionToken: body.notionToken,
       notionPageId: body.notionPageId,

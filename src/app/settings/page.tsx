@@ -9,6 +9,8 @@ type Current = {
   email: string | null;
   provider: ProviderChoice;
   anthropicKey: string;
+  claudeModel: string;
+  claudeModels: { id: string; label: string; desc: string }[];
   geminiKey: string;
   notionToken: string;
   notionPageId: string;
@@ -24,6 +26,7 @@ export default function SettingsPage() {
   const [provider, setProvider] = useState<ProviderChoice>("auto");
   const [geminiKey, setGeminiKey] = useState("");
   const [anthropicKey, setAnthropicKey] = useState("");
+  const [claudeModel, setClaudeModel] = useState("");
   const [notionToken, setNotionToken] = useState("");
   const [notionPageId, setNotionPageId] = useState("");
   const [saving, setSaving] = useState(false);
@@ -32,6 +35,7 @@ export default function SettingsPage() {
   const load = (c: Current) => {
     setCur(c);
     setProvider(c.provider);
+    setClaudeModel(c.claudeModel);
     setNotionPageId(c.notionPageId);
   };
   useEffect(() => {
@@ -42,7 +46,7 @@ export default function SettingsPage() {
     setSaving(true);
     setMsg(null);
     try {
-      const body: Record<string, string> = { provider, notionPageId };
+      const body: Record<string, string> = { provider, notionPageId, claudeModel };
       if (geminiKey.trim()) body.geminiKey = geminiKey;
       if (anthropicKey.trim()) body.anthropicKey = anthropicKey;
       if (notionToken.trim()) body.notionToken = notionToken;
@@ -149,6 +153,23 @@ export default function SettingsPage() {
             onChange={(e) => setAnthropicKey(e.target.value)}
           />
         </Field>
+
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-medium">Claude 모델</span>
+          <div className="grid gap-2 sm:grid-cols-3">
+            {cur.claudeModels.map((m) => (
+              <label
+                key={m.id}
+                className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 ${claudeModel === m.id ? "border-accent bg-accent-soft" : "border-line"}`}
+              >
+                <input type="radio" name="claudeModel" className="sr-only" checked={claudeModel === m.id} onChange={() => setClaudeModel(m.id)} />
+                <span className="text-sm font-medium">{m.label}</span>
+                <span className="text-xs text-muted">{m.desc}</span>
+              </label>
+            ))}
+          </div>
+          <span className="text-xs text-muted">Claude는 쓴 만큼 요금이 나와요. console.anthropic.com에서 월 사용 한도를 정해 두면 안심이에요.</span>
+        </div>
 
         <p className="text-xs text-muted">
           현재 사용 중: {LABEL[cur.ai.provider] ?? cur.ai.provider} · {cur.ai.model} ·{" "}

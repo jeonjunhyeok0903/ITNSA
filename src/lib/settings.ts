@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { DATA_DIR } from "./db";
 import type { AiConfig, Provider } from "./ai-types";
+import { DEFAULT_CLAUDE_MODEL } from "./claude";
 import { DEFAULT_GEMINI_MODEL } from "./gemini";
 import { DEFAULT_OLLAMA_MODEL } from "./ollama";
 
@@ -10,6 +11,8 @@ import { DEFAULT_OLLAMA_MODEL } from "./ollama";
 export type Settings = {
   provider?: Provider;
   anthropicKey?: string;
+  /** 사용할 Claude 모델 (CLAUDE_MODELS 중 하나) */
+  claudeModel?: string;
   geminiKey?: string;
   geminiModel?: string;
   ollamaModel?: string;
@@ -43,6 +46,7 @@ export function readLocalSettings(): Settings {
   return {
     provider: s.provider ?? (env("MYSW_PROVIDER") as Provider | undefined),
     anthropicKey: s.anthropicKey ?? env("ANTHROPIC_API_KEY"),
+    claudeModel: s.claudeModel,
     geminiKey: s.geminiKey ?? env("GEMINI_API_KEY"),
     geminiModel: s.geminiModel,
     ollamaModel: s.ollamaModel,
@@ -64,7 +68,7 @@ export function toAiConfig(s: Settings, allowOllama: boolean): AiConfig {
   return {
     provider: s.provider ?? "",
     anthropicKey: s.anthropicKey ?? "",
-    claudeModel: process.env.MYSW_MODEL || "claude-opus-5-5",
+    claudeModel: s.claudeModel || process.env.MYSW_MODEL || DEFAULT_CLAUDE_MODEL,
     geminiKey: s.geminiKey ?? "",
     geminiModel: s.geminiModel || DEFAULT_GEMINI_MODEL,
     ollamaModel: s.ollamaModel || DEFAULT_OLLAMA_MODEL,
