@@ -122,6 +122,27 @@ class SlowModelError extends Error {
 const tryNextModel = (err: unknown) =>
   err instanceof SlowModelError || (err instanceof ApiError && [404, 429, 500, 503].includes(err.status));
 
+/** 설정 화면 "연결 확인": 후보 모델마다 아주 짧은 요청을 보내 결과와 걸린 시간을 알려 준다 (키는 돌려주지 않음) */
+export async function testGemini(cfg: AiConfig) {
+  const models = await candidateModels(cfg.geminiKey, cfg.geminiModel || DEFAULT_GEMINI_MODEL);
+  return Promise.all(
+    models.map(async (m) => {
+      const t0 = Date.now();
+      try {
+        const res = await client(cfg.geminiKey).models.generateContent({
+          model: m,
+          contents: "Reply with the single word: ok",
+          config: { abortSignal: AbortSignal.timeout(25_000) },
+        });
+        return { model: m, ok: true, ms: Date.now() - t0, reply: (res.text ?? "").slice(0, 40) };
+      } catch (err) {
+        const msg = err instanceof ApiError ? `${err.status} ${err.message}` : err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        return { model: m, ok: false, ms: Date.now() - t0, error: msg.replace(/AIza[0-9A-Za-z_-]+|AQ\.[0-9A-Za-z._-]+/g, "(키)").slice(0, 300) };
+      }
+    }),
+  );
+}
+
 const isSearchError =(err: unknown) => err instanceof ApiError && err.status === 400 && /search|grounding|tool/i.test(err.message);
 
 export function geminiBackend(cfg: AiConfig): Backend {
