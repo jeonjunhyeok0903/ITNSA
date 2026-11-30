@@ -46,7 +46,7 @@ function friendly(err: unknown): Error {
         return new Error(`이 키는 사용 제한이 걸려 있어 Gemini를 부를 수 없어요. Google AI Studio에서 새 키를 만들어 넣어 주세요. (${detail})`);
       return new Error(`Gemini가 요청을 거절했어요 (403): ${detail}`);
     }
-    if (err.status === 404) return new Error("Gemini 모델을 찾을 수 없어요. 설정의 모델 이름을 확인해 주세요.");
+    if (err.status === 404) return new Error(`Gemini 모델을 찾을 수 없어요: ${err.message.slice(0, 200)}`);
     return new Error(`Gemini 오류 (${err.status}): ${err.message}`);
   }
   return err instanceof Error ? err : new Error(String(err));
@@ -62,7 +62,38 @@ async function filePart(a: Attachment, readFile: (a: Attachment) => Promise<Buff
   return [{ text: `[첨부 파일: ${a.name}]\n${(a.text ?? "").slice(0, 300_000) || "(내용 없음)"}` }];
 }
 
-const isSearchError = (err: unknown) => err instanceof ApiError && err.status === 400 && /search|grounding|tool/i.test(err.message);
+/**
+ * 설정된 모델 이름을 이 키로 실제 쓸 수 있는지 확인하고, 없으면 쓸 수 있는 최신 Flash 모델로 바꾼다.
+ * 구글이 모델 이름(별칭)을 자주 바꿔서 고정 이름만 쓰면 "모델을 찾을 수 없음"이 난다.
+ */
+const resolved = new Map<string, Promise<string>>();
+function resolveModel(key: string, preferred: string): Promise<string> {
+  const cacheKey = `${key}|${preferred}`;
+  let p = resolved.get(cacheKey);
+  if (!p) {
+    p = (async () => {
+      try {
+        const names: string[] = [];
+        for await (const m of await client(key).models.list({ config: { pageSize: 100 } })) {
+          if (m.name && (m.supportedActions ?? ["generateContent"]).includes("generateContent")) names.push(m.name.replace(/^models\//, ""));
+        }
+        if (names.length === 0 || names.includes(preferred)) return preferred;
+        const version = (n: string) => parseFloat(n.match(/gemini-(\d+(?:\.\d+)?)/)?.[1] ?? "0");
+        const flash = names
+          .filter((n) => /^gemini-.*flash/.test(n) && !/lite|image|tts|live|audio|embed|exp/.test(n))
+          .sort((a, b) => Number(/preview/.test(a)) - Number(/preview/.test(b)) || version(b) - version(a));
+        return flash[0] ?? names.find((n) => n.startsWith("gemini-")) ?? preferred;
+      } catch {
+        resolved.delete(cacheKey); // 목록 조회 실패는 다음 요청에서 다시 시도
+        return preferred;
+      }
+    })();
+    resolved.set(cacheKey, p);
+  }
+  return p;
+}
+
+const isSearchError =(err: unknown) => err instanceof ApiError && err.status === 400 && /search|grounding|tool/i.test(err.message);
 
 export function geminiBackend(cfg: AiConfig): Backend {
   const model = cfg.geminiModel || DEFAULT_GEMINI_MODEL;
@@ -76,10 +107,11 @@ export function geminiBackend(cfg: AiConfig): Backend {
 
     async structured<S extends z.ZodType>(opts: { schema: S; system: string; prompt: string }) {
       let lastError = "";
+      const useModel = await resolveModel(cfg.geminiKey, model);
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
           const res = await ai().models.generateContent({
-            model,
+            model: useModel,
             contents: attempt === 0 ? opts.prompt : `${opts.prompt}\n\n(이전 출력이 형식에 맞지 않았습니다: ${lastError})`,
             config: {
               systemInstruction: opts.system,
@@ -114,9 +146,10 @@ export function geminiBackend(cfg: AiConfig): Backend {
       }
 
       const sources = new Map<string, Source>();
+      const useModel = await resolveModel(cfg.geminiKey, model);
       const run = async function* (withSearch: boolean): AsyncGenerator<StudyEvent> {
         const stream = await ai().models.generateContentStream({
-          model,
+          model: useModel,
           contents,
           config: {
             systemInstruction: system,
