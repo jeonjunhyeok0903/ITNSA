@@ -76,8 +76,8 @@ async function filePart(a: Attachment, readFile: (a: Attachment) => Promise<Buff
  */
 const resolved = new Map<string, Promise<string[]>>();
 /** 시도할 모델 순서: 설정한 모델(쓸 수 있으면) → 정식 Flash(최신순) → 미리보기 Flash → Flash-Lite */
-function candidateModels(key: string, preferred: string): Promise<string[]> {
-  const cacheKey = `${key}|${preferred}`;
+function candidateModels(key: string, preferred: string, limit = 4): Promise<string[]> {
+  const cacheKey = `${key}|${preferred}|${limit}`;
   let p = resolved.get(cacheKey);
   if (!p) {
     p = (async () => {
@@ -97,7 +97,7 @@ function candidateModels(key: string, preferred: string): Promise<string[]> {
               version(b) - version(a),
           );
         const list = [...(names.includes(preferred) ? [preferred] : []), ...flash.filter((n) => n !== preferred)];
-        return (list.length ? list : [names.find((n) => n.startsWith("gemini-")) ?? preferred]).slice(0, 4);
+        return (list.length ? list : [names.find((n) => n.startsWith("gemini-")) ?? preferred]).slice(0, limit);
       } catch {
         resolved.delete(cacheKey); // 목록 조회 실패는 다음 요청에서 다시 시도
         return [preferred];
@@ -124,7 +124,7 @@ const tryNextModel = (err: unknown) =>
 
 /** 설정 화면 "연결 확인": 후보 모델마다 아주 짧은 요청을 보내 결과와 걸린 시간을 알려 준다 (키는 돌려주지 않음) */
 export async function testGemini(cfg: AiConfig) {
-  const models = await candidateModels(cfg.geminiKey, cfg.geminiModel || DEFAULT_GEMINI_MODEL);
+  const models = await candidateModels(cfg.geminiKey, cfg.geminiModel || DEFAULT_GEMINI_MODEL, 10);
   return Promise.all(
     models.map(async (m) => {
       const t0 = Date.now();
