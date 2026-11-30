@@ -108,8 +108,19 @@ function candidateModels(key: string, preferred: string): Promise<string[]> {
   return p;
 }
 
-/** 다른 모델로 바꿔 보면 될 수도 있는 오류 (붐빔·무료 한도·모델 없음) */
-const tryNextModel = (err: unknown) => err instanceof ApiError && [404, 429, 500, 503].includes(err.status);
+/** 첫 응답을 기다리는 최대 시간 (이보다 오래 조용하면 붐비는 것으로 보고 다음 모델로) */
+const FIRST_CHUNK_MS = 20_000;
+/** 카드·퀴즈처럼 한 번에 받는 요청의 최대 대기 시간 */
+const STRUCTURED_MS = 75_000;
+class SlowModelError extends Error {
+  constructor(model: string) {
+    super(`Gemini(${model})가 응답하지 않아요. 지금 구글 쪽이 붐비는 것 같아요. 잠시 후 다시 시도해 주세요.`);
+  }
+}
+
+/** 다른 모델로 바꿔 보면 될 수도 있는 오류 (붐빔·무료 한도·모델 없음·응답 없음) */
+const tryNextModel = (err: unknown) =>
+  err instanceof SlowModelError || (err instanceof ApiError && [404, 429, 500, 503].includes(err.status));
 
 const isSearchError =(err: unknown) => err instanceof ApiError && err.status === 400 && /search|grounding|tool/i.test(err.message);
 
@@ -134,6 +145,7 @@ export function geminiBackend(cfg: AiConfig): Backend {
             contents: attempt === 0 ? opts.prompt : `${opts.prompt}\n\n(이전 출력이 형식에 맞지 않았습니다: ${lastError})`,
             config: {
               systemInstruction: opts.system,
+              abortSignal: AbortSignal.timeout(STRUCTURED_MS),
               responseMimeType: "application/json",
               responseJsonSchema: z.toJSONSchema(opts.schema),
               temperature: 0.4,
@@ -142,7 +154,8 @@ export function geminiBackend(cfg: AiConfig): Backend {
           const parsed = opts.schema.safeParse(JSON.parse(res.text ?? ""));
           if (parsed.success) return parsed.data as z.infer<S>;
           lastError = parsed.error.issues.map((i) => i.message).join(", ").slice(0, 200);
-        } catch (err) {
+        } catch (e) {
+          const err = e instanceof Error && /abort|timeout/i.test(e.name) ? new SlowModelError(models[mi]) : e;
           if (err instanceof SyntaxError) lastError = "JSON 파싱 실패";
           else if (tryNextModel(err) && mi < models.length - 1) {
             mi++; // 붐비거나 막힌 모델이면 다음 모델로 (형식 재시도 횟수는 쓰지 않음)
@@ -170,21 +183,39 @@ export function geminiBackend(cfg: AiConfig): Backend {
       const sources = new Map<string, Source>();
       const models = await candidateModels(cfg.geminiKey, model);
       const run = async function* (useModel: string, withSearch: boolean): AsyncGenerator<StudyEvent> {
-        const stream = await ai().models.generateContentStream({
-          model: useModel,
-          contents,
-          config: {
-            systemInstruction: system,
-            abortSignal: signal,
-            ...(withSearch ? { tools: [{ googleSearch: {} }] } : {}),
-          },
-        });
-        for await (const chunk of stream) {
-          const text = chunk.text;
-          if (text) yield { type: "text", text };
-          for (const g of chunk.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []) {
-            if (g.web?.uri && !sources.has(g.web.uri)) sources.set(g.web.uri, { url: g.web.uri, title: g.web.title || g.web.uri });
+        // 구글이 붐빌 때 요청을 받고 아무 답도 안 주는 경우가 있어, 첫 글자가 FIRST_CHUNK_MS 안에 안 오면 끊고 다음으로
+        const ctrl = new AbortController();
+        const onAbort = () => ctrl.abort();
+        signal?.addEventListener("abort", onAbort);
+        let timedOut = false;
+        const timer = setTimeout(() => {
+          timedOut = true;
+          ctrl.abort();
+        }, FIRST_CHUNK_MS);
+        try {
+          const stream = await ai().models.generateContentStream({
+            model: useModel,
+            contents,
+            config: {
+              systemInstruction: system,
+              abortSignal: ctrl.signal,
+              ...(withSearch ? { tools: [{ googleSearch: {} }] } : {}),
+            },
+          });
+          for await (const chunk of stream) {
+            clearTimeout(timer);
+            const text = chunk.text;
+            if (text) yield { type: "text", text };
+            for (const g of chunk.candidates?.[0]?.groundingMetadata?.groundingChunks ?? []) {
+              if (g.web?.uri && !sources.has(g.web.uri)) sources.set(g.web.uri, { url: g.web.uri, title: g.web.title || g.web.uri });
+            }
           }
+        } catch (err) {
+          if (timedOut && !signal?.aborted) throw new SlowModelError(useModel);
+          throw err;
+        } finally {
+          clearTimeout(timer);
+          signal?.removeEventListener("abort", onAbort);
         }
       };
 
