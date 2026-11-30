@@ -5,7 +5,7 @@ import { AUTH_COOKIE, passwordHash } from "@/lib/auth";
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 
-const PUBLIC = (p: string) => p === "/login" || p.startsWith("/auth/") || p === "/api/login" || p.startsWith("/api/auth/");
+const PUBLIC = (p: string) => p === "/login" || p.startsWith("/auth/") || p === "/api/login" || p === "/api/auth" || p.startsWith("/api/auth/");
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
