@@ -36,6 +36,10 @@ function friendly(err: unknown): Error {
     if (err.status === 403) {
       // 원인이 여러 가지라(키 제한, API 미사용 설정, 모델 권한) Gemini 원문을 같이 보여 준다
       const detail = err.message.replace(/AIza[0-9A-Za-z_-]+|AQ\.[0-9A-Za-z._-]+/g, "(키)").slice(0, 300);
+      if (/free tier is not available/i.test(err.message))
+        return new Error(
+          "이 구글 계정(또는 프로젝트)은 Gemini 무료 사용이 막혀 있어요. 학교·회사 계정이면 흔히 그래요. 개인 Gmail 계정으로 Google AI Studio에 들어가 새 키를 만들어 넣어 주세요.",
+        );
       if (/SERVICE_DISABLED|has not been used|is disabled/i.test(err.message))
         return new Error(`이 키의 구글 프로젝트에서 Gemini API가 꺼져 있어요. Google AI Studio에서 새 키를 만들어 넣어 주세요. (${detail})`);
       if (/API_KEY_SERVICE_BLOCKED|referer|restricted|not authorized/i.test(err.message))
