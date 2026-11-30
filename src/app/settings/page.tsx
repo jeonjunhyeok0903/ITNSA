@@ -126,12 +126,12 @@ export default function SettingsPage() {
           ))}
         </div>
 
-        <Field label="Gemini API 키" hint={cur.geminiKey ? `저장됨 ${cur.geminiKey}` : "무료 · AIza로 시작"}>
+        <Field label="Gemini API 키" hint={cur.geminiKey ? `저장됨 ${cur.geminiKey}` : "무료 · Google AI Studio에서 발급"}>
           <input
             type="password"
             className="input"
             autoComplete="off"
-            placeholder={cur.geminiKey ? "바꾸려면 새 키를 붙여넣으세요" : "AIza…"}
+            placeholder={cur.geminiKey ? "바꾸려면 새 키를 붙여넣으세요" : "Gemini API 키 붙여넣기"}
             value={geminiKey}
             onChange={(e) => setGeminiKey(e.target.value)}
           />

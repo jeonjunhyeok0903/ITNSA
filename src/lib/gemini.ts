@@ -10,8 +10,13 @@ import type { Attachment, Source } from "./types";
  */
 export const DEFAULT_GEMINI_MODEL = process.env.MYSW_GEMINI_MODEL || "gemini-flash-latest";
 
+/**
+ * Gemini 키처럼 보이는지 대략만 확인한다. 예전 키는 AIza…, 새 키는 다른 형식(AQ.… 등)일 수 있어
+ * 접두어로 막지 않는다 — 진짜로 틀린 키면 실제 호출에서 Gemini가 알려 준다.
+ */
 export function isGeminiKey(key: string) {
-  return /^AIza[0-9A-Za-z_-]{30,}$/.test(key.trim());
+  const k = key.trim();
+  return k.length >= 20 && /^[0-9A-Za-z._-]+$/.test(k) && !/x{6,}/i.test(k);
 }
 
 const clients = new Map<string, GoogleGenAI>();
@@ -26,7 +31,7 @@ function client(key: string) {
 
 function friendly(err: unknown): Error {
   if (err instanceof ApiError) {
-    if (err.status === 400 && /api key/i.test(err.message)) return new Error("Gemini API 키가 올바르지 않습니다. 설정에서 다시 확인해 주세요.");
+    if ((err.status === 400 || err.status === 401) && /api.?key|credential|unauth/i.test(err.message)) return new Error("Gemini API 키가 올바르지 않습니다. 설정에서 다시 확인해 주세요.");
     if (err.status === 429) return new Error("Gemini 무료 사용량 한도에 걸렸어요. 1분쯤 뒤에 다시 시도하거나, 하루 한도라면 내일 다시 써 주세요.");
     if (err.status === 403) return new Error("이 Gemini 키로는 이 모델을 쓸 수 없어요. 설정의 모델 이름을 확인해 주세요.");
     if (err.status === 404) return new Error("Gemini 모델을 찾을 수 없어요. 설정의 모델 이름을 확인해 주세요.");
