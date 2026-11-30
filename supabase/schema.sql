@@ -16,6 +16,10 @@ create table if not exists public.user_settings (
   updated_at timestamptz not null default now()
 );
 
+-- 로그인한 사용자가 Data API로 이 표에 접근할 수 있게 (행 단위 제한은 아래 RLS가 담당)
+grant select, insert, update, delete on public.user_data to authenticated;
+grant select, insert, update, delete on public.user_settings to authenticated;
+
 -- 3) 보안 규칙: 로그인한 사람은 자기 행만 읽고 쓸 수 있다
 alter table public.user_data enable row level security;
 alter table public.user_settings enable row level security;
