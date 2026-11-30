@@ -26,9 +26,14 @@
     다른 이메일로 커밋하면 Vercel이 "commit email could not be matched" 로 배포를 막음
   - Supabase URL Configuration: Site URL = `https://mysw.vercel.app`, Redirect = `https://mysw.vercel.app/auth/callback`
 
+- 2026-11-30: 클라우드 로그인 확인 (폰: 메일 링크, PC: 비밀번호). Supabase 기본 메일은 시간당 ~2통 한도라
+  설정 화면에서 비밀번호를 정하고 다른 기기는 "비밀번호로 로그인하기"로 들어가는 방식 추가
+  - 메일 템플릿 수정(숫자 코드 등)은 custom SMTP가 있어야 가능
+
 ## 남은 일 (순서대로)
-1. 배포 주소에서 이메일 로그인 → 설정에 Gemini 키(aistudio.google.com/apikey) → 학습/카드/퀴즈/첨부 테스트
-5. 아직 미검증: Gemini 백엔드 실제 호출, 클라우드 로그인·저장, 클라우드 첨부(5MB 넘는 PDF 포함)
+1. 설정에 Gemini 키(aistudio.google.com/apikey) → 학습/카드/퀴즈/첨부(5MB 넘는 PDF 포함) 실제 테스트
+2. (선택) 사용자 늘면 Supabase에 custom SMTP(Resend 등) 연결해 메일 한도 해제
+3. 아직 미검증: Gemini 백엔드 실제 호출, 클라우드 저장, 클라우드 첨부(5MB 넘는 PDF 포함)
 
 ## 주의
 - 사용자의 키/토큰은 채팅으로 받지 말고 앱 설정 화면에 직접 입력하게 할 것
