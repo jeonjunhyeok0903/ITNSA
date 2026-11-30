@@ -4,6 +4,8 @@ import { api } from "@/lib/api";
 
 export default function LoginForm({ mode, linkError }: { mode: "email" | "password"; linkError: boolean }) {
   const [value, setValue] = useState("");
+  const [password, setPassword] = useState("");
+  const [usePassword, setUsePassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(linkError ? "로그인 링크가 만료됐거나 다른 브라우저에서 열렸어요. 다시 요청해 주세요." : null);
@@ -13,7 +15,10 @@ export default function LoginForm({ mode, linkError }: { mode: "email" | "passwo
     setBusy(true);
     setError(null);
     try {
-      if (mode === "email") {
+      if (mode === "email" && usePassword) {
+        await api("/api/auth", { method: "POST", body: { action: "password", email: value, password } });
+        window.location.href = "/";
+      } else if (mode === "email") {
         await api("/api/auth", { method: "POST", body: { action: "login", email: value } });
         setSent(true);
       } else {
@@ -55,10 +60,41 @@ export default function LoginForm({ mode, linkError }: { mode: "email" | "passwo
           required
         />
       </label>
-      <button className="btn btn-primary py-2.5" disabled={busy || !value.trim()}>
-        {busy ? "보내는 중…" : mode === "email" ? "로그인 링크 받기" : "들어가기"}
+      {mode === "email" && usePassword && (
+        <label className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-medium">비밀번호</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
+        </label>
+      )}
+      <button className="btn btn-primary py-2.5" disabled={busy || !value.trim() || (usePassword && !password)}>
+        {busy ? "확인 중…" : mode !== "email" ? "들어가기" : usePassword ? "로그인" : "로그인 링크 받기"}
       </button>
-      {mode === "email" && <p className="text-xs text-muted">처음이면 자동으로 가입돼요. 비밀번호는 필요 없어요.</p>}
+      {mode === "email" && (
+        <>
+          <button
+            type="button"
+            className="text-xs text-accent underline underline-offset-2"
+            onClick={() => {
+              setUsePassword((v) => !v);
+              setError(null);
+            }}
+          >
+            {usePassword ? "메일 링크로 로그인하기" : "비밀번호로 로그인하기"}
+          </button>
+          <p className="text-xs text-muted">
+            {usePassword
+              ? "비밀번호는 이미 로그인된 기기의 설정 화면에서 정할 수 있어요."
+              : "처음이면 자동으로 가입돼요. 비밀번호는 필요 없어요."}
+          </p>
+        </>
+      )}
       {error && <p className="text-sm text-bad">{error}</p>}
     </form>
   );

@@ -105,6 +105,8 @@ export default function SettingsPage() {
         </section>
       )}
 
+      {cur.mode === "cloud" && <PasswordSection />}
+
       <section className="card flex flex-col gap-4 p-5">
         <h2 className="text-base font-bold">AI</h2>
         <div className={`grid gap-2 ${choices.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
@@ -185,6 +187,48 @@ export default function SettingsPage() {
         {saving ? "저장하는 중…" : "저장"}
       </button>
     </main>
+  );
+}
+
+/** 다른 기기(PC·휴대폰)에서 메일 없이 바로 로그인할 수 있게 비밀번호 정하기 */
+function PasswordSection() {
+  const [pw, setPw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
+  async function savePassword() {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await api("/api/auth", { method: "POST", body: { action: "set-password", password: pw } });
+      setPw("");
+      setMsg({ ok: true, text: "비밀번호를 정했어요. 다른 기기 로그인 화면에서 '비밀번호로 로그인하기'를 누르세요." });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="card flex flex-col gap-3 p-5">
+      <h2 className="text-base font-bold">비밀번호 로그인</h2>
+      <p className="text-sm text-muted">비밀번호를 정해 두면 다른 기기에서 메일을 기다리지 않고 이메일 + 비밀번호로 바로 로그인할 수 있어요.</p>
+      <div className="flex gap-2">
+        <input
+          type="password"
+          className="input flex-1"
+          autoComplete="new-password"
+          placeholder="새 비밀번호 (8자 이상)"
+          value={pw}
+          onChange={(e) => setPw(e.target.value)}
+        />
+        <button className="btn" disabled={busy || pw.length < 8} onClick={savePassword}>
+          {busy ? "저장 중…" : "정하기"}
+        </button>
+      </div>
+      {msg && <p className={`text-sm ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
+    </section>
   );
 }
 
