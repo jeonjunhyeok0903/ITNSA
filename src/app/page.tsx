@@ -5,6 +5,7 @@ import { addDays, formatKoreanDate, today } from "@/lib/date";
 import { aiStatus, notReadyMessage } from "@/lib/ai";
 import Icon from "@/components/Icon";
 import NewTopicForm from "./NewTopicForm";
+import DeleteSessionButton from "@/components/DeleteSessionButton";
 
 export const dynamic = "force-dynamic";
 
@@ -69,8 +70,8 @@ export default async function Home() {
               const graded = db.quizzes.filter((q) => q.sessionId === s.id && q.gradedAt);
               const best = graded.length ? Math.max(...graded.map((q) => q.score ?? 0)) : null;
               return (
-                <li key={s.id}>
-                  <Link href={`/s/${s.id}`} className="flex items-center gap-3 px-5 py-3.5 transition-colors hover:bg-surface-2">
+                <li key={s.id} className="flex items-center pr-3 transition-colors hover:bg-surface-2">
+                  <Link href={`/s/${s.id}`} className="flex min-w-0 flex-1 items-center gap-3 py-3.5 pl-5 pr-2">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[15px] font-medium">{s.topic}</p>
                       <p className="mt-0.5 text-xs text-muted">
@@ -81,6 +82,7 @@ export default async function Home() {
                       {best === null ? "퀴즈 전" : `퀴즈 ${best}점`}
                     </span>
                   </Link>
+                  <DeleteSessionButton id={s.id} topic={s.topic} />
                 </li>
               );
             })}
