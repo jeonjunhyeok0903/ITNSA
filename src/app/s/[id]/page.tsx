@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { getCtx } from "@/lib/context";
 import { hideAnswers } from "@/lib/quiz";
 import Workspace from "./Workspace";
+import { categoriesOf } from "@/lib/category";
 
 export const dynamic = "force-dynamic";
 
@@ -17,5 +18,6 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     .filter((q) => q.sessionId === id)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map(hideAnswers);
-  return <Workspace key={session.id} session={session} initialCards={cards} initialQuizzes={quizzes} />;
+  const categories = categoriesOf(db.sessions).map((c) => c.name);
+  return <Workspace key={session.id} session={session} initialCards={cards} initialQuizzes={quizzes} categories={categories} />;
 }

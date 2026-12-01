@@ -16,10 +16,12 @@ export default function Workspace({
   session,
   initialCards,
   initialQuizzes,
+  categories = [],
 }: {
   session: StudySession;
   initialCards: Flashcard[];
   initialQuizzes: Quiz[];
+  categories?: string[];
 }) {
   const [tab, setTab] = useState<Tab>("study");
   const [cards, setCards] = useState(initialCards);
@@ -28,6 +30,23 @@ export default function Workspace({
 
   const router = useRouter();
   const [deleting, setDeleting] = useState(false);
+  const [category, setCategory] = useState(session.category ?? "");
+  const [editingCat, setEditingCat] = useState(false);
+
+  async function saveCategory(next: string) {
+    setEditingCat(false);
+    const value = next.replace(/\s+/g, " ").trim().slice(0, 30);
+    if (value === category) return;
+    const prev = category;
+    setCategory(value);
+    try {
+      await api(`/api/sessions/${session.id}`, { method: "PATCH", body: { category: value } });
+      router.refresh();
+    } catch (err) {
+      setCategory(prev);
+      alert(err instanceof Error ? err.message : String(err));
+    }
+  }
 
   async function removeSession() {
     if (!confirm(`"${session.topic}" 대화를 삭제할까요?\n대화·플래시카드·퀴즈·첨부 파일이 모두 지워지고 되돌릴 수 없어요.`)) return;
@@ -61,7 +80,40 @@ export default function Workspace({
           <Icon name="arrowLeft" />
         </Link>
         <div className="min-w-0 flex-1">
-          <p className="hidden text-xs text-muted sm:block">{formatKoreanDate(session.date)} · 오늘의 주제</p>
+          <div className="flex items-center gap-1.5 text-xs text-muted">
+            <span className="hidden sm:inline">{formatKoreanDate(session.date)} ·</span>
+            {editingCat ? (
+              <>
+                <input
+                  autoFocus
+                  list="mysw-ws-categories"
+                  maxLength={30}
+                  defaultValue={category}
+                  placeholder="카테고리 (비우면 미분류)"
+                  className="w-40 rounded-md bg-surface-2 px-2 py-0.5 text-xs text-ink outline-none focus:ring-2 focus:ring-accent/40"
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") saveCategory(e.currentTarget.value);
+                    else if (e.key === "Escape") setEditingCat(false);
+                  }}
+                  onBlur={(e) => saveCategory(e.currentTarget.value)}
+                />
+                <datalist id="mysw-ws-categories">
+                  {categories.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setEditingCat(true)}
+                className={`rounded-full px-2 py-0.5 transition-colors ${category ? "bg-accent-soft text-accent" : "bg-surface-2 hover:text-ink"}`}
+                title="카테고리 바꾸기"
+              >
+                {category ? `📁 ${category}` : "+ 카테고리"}
+              </button>
+            )}
+          </div>
           <h1 className="truncate text-lg font-bold tracking-tight sm:text-xl">{session.topic}</h1>
         </div>
         <button

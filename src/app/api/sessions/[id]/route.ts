@@ -4,6 +4,7 @@ import type { ChatMessage } from "@/lib/types";
 import { fail, json } from "@/lib/http";
 import { hideAnswers } from "@/lib/quiz";
 import { removeFile } from "@/lib/attachments";
+import { cleanCategory } from "@/lib/category";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -58,11 +59,17 @@ export async function PATCH(req: Request, { params }: Ctx) {
   try {
     const ctx = await requireCtx();
     const { id } = await params;
-    const { topic } = (await req.json()) as { topic?: string };
+    const { topic, category } = (await req.json()) as { topic?: string; category?: string };
     const session = await ctx.db.write((db) => {
       const s = db.sessions.find((x) => x.id === id);
       if (!s) throw new Error("학습 세션을 찾을 수 없습니다.");
       if (topic?.trim()) s.topic = topic.trim().slice(0, 200);
+      // category: 문자열이면 바꾸고, 빈 문자열이면 미분류로
+      if (typeof category === "string") {
+        const c = cleanCategory(category);
+        if (c) s.category = c;
+        else delete s.category;
+      }
       s.updatedAt = nowIso();
       return s;
     });

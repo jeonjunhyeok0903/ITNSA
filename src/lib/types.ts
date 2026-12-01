@@ -36,6 +36,8 @@ export type StudySession = {
   id: string;
   date: string; // YYYY-MM-DD (학습한 날짜, 로컬 기준)
   topic: string;
+  /** 사용자가 정한 분류 (예: 네트워크, 보안). 없으면 미분류 */
+  category?: string;
   messages: ChatMessage[];
   summary?: { text: string; keyPoints: string[]; updatedAt: string };
   createdAt: string;
