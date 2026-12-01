@@ -286,7 +286,7 @@ export default function SettingsPage() {
   );
 }
 
-/** 다른 기기(PC·휴대폰)에서 메일 없이 바로 로그인할 수 있게 비밀번호 정하기 */
+/** 로그인 비밀번호 바꾸기 */
 function PasswordSection() {
   const [pw, setPw] = useState("");
   const [busy, setBusy] = useState(false);
@@ -298,7 +298,7 @@ function PasswordSection() {
     try {
       await api("/api/auth", { method: "POST", body: { action: "set-password", password: pw } });
       setPw("");
-      setMsg({ ok: true, text: "비밀번호를 정했어요. 다른 기기 로그인 화면에서 '비밀번호로 로그인하기'를 누르세요." });
+      setMsg({ ok: true, text: "비밀번호를 바꿨어요. 다음 로그인부터 새 비밀번호를 쓰면 돼요." });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -308,8 +308,8 @@ function PasswordSection() {
 
   return (
     <section className="card flex flex-col gap-3 p-5">
-      <h2 className="text-base font-bold">비밀번호 로그인</h2>
-      <p className="text-sm text-muted">비밀번호를 정해 두면 다른 기기에서 메일을 기다리지 않고 이메일 + 비밀번호로 바로 로그인할 수 있어요.</p>
+      <h2 className="text-base font-bold">비밀번호 바꾸기</h2>
+      <p className="text-sm text-muted">로그인할 때 쓰는 비밀번호를 바꿔요. 비밀번호를 잊어서 메일 링크로 들어왔다면 여기서 새로 정해 주세요.</p>
       <div className="flex gap-2">
         <input
           type="password"

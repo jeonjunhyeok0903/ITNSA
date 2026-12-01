@@ -56,6 +56,10 @@
 - 2026-12-01: 카테고리 — 주제에 `category` (새 주제 만들 때 / 학습 화면 머리의 📁 눌러 변경), 홈·복습에서 `?c=` 필터
 - 2026-12-01: 퀴즈 "다시 출제" — 채점 전 회차가 있으면 "새 퀴즈" 대신 그 회차 문제를 제자리에서 교체
   (`POST /api/quiz {replaceId}`), 채점 전 회차는 칩의 ×로 삭제 가능. 채점 전 회차는 최대 1개로 유지
+- 2026-12-01: 로그인 화면을 **회원가입 → 로그인**(이메일+비밀번호)으로. `POST /api/auth {action:"signup"}`,
+  "비밀번호를 잊었어요" = 가입된 이메일에만 로그인 링크(`shouldCreateUser:false`) → 설정에서 비밀번호 바꾸기.
+  Supabase "Confirm email"이 켜져 있으면(`/auth/v1/settings`의 `mailer_autoconfirm:false`) 가입 후 확인 메일을 눌러야 하고,
+  기본 메일 서버는 프로젝트 팀원 주소로만 보내므로 다른 사람 가입엔 "Confirm email" 끄기 또는 custom SMTP 필요
 
 ## 남은 일 (순서대로)
 1. 실제 사용하며 확인: Claude API 키로 각 모델 호출
