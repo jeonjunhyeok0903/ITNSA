@@ -50,17 +50,55 @@ export default function QuizPanel({
     }
   }
 
+  // 아직 채점 안 한 회차(가장 최근 것). 있으면 새 회차를 늘리지 않고 그 회차 문제를 다시 출제한다
+  const pending = quizzes.find((q) => !q.gradedAt) ?? null;
+  const pendingRound = pending ? quizzes.length - quizzes.indexOf(pending) : 0;
+
   async function generate() {
+    if (pending) {
+      const draft = pending.id === activeId ? answers : (loadDraft<Record<string, string>>(`quiz:${pending.id}`) ?? {});
+      const written = Object.values(draft).some((v) => v.trim());
+      if (
+        (written || pending.id !== activeId) &&
+        !confirm(`${pendingRound}회차 문제를 새 문제로 바꿀까요?${written ? "\n쓰던 답안은 지워져요." : ""}`)
+      )
+        return;
+      setActiveId(pending.id);
+    }
     setBusy("gen");
     setError(null);
     try {
-      const { quiz } = await api<{ quiz: Quiz }>("/api/quiz", { method: "POST", body: { sessionId, count } });
-      setQuizzes((q) => [quiz, ...q]);
+      const { quiz } = await api<{ quiz: Quiz }>("/api/quiz", {
+        method: "POST",
+        body: { sessionId, count, replaceId: pending?.id },
+      });
+      if (pending && quiz.id === pending.id) {
+        setQuizzes((qs) => qs.map((q) => (q.id === quiz.id ? quiz : q)));
+        clearDraft(`quiz:${quiz.id}`);
+        setAnswers({});
+        setSavedAt(null);
+      } else {
+        setQuizzes((q) => [quiz, ...q]);
+      }
       setActiveId(quiz.id);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function removeQuiz(q: Quiz, n: number) {
+    if (!confirm(`${n}회차(채점 전)를 지울까요? 쓰던 답안도 같이 지워져요.`)) return;
+    setError(null);
+    try {
+      await api(`/api/quiz/${q.id}`, { method: "DELETE" });
+      clearDraft(`quiz:${q.id}`);
+      const rest = quizzes.filter((x) => x.id !== q.id);
+      setQuizzes(() => rest);
+      if (q.id === activeId) setActiveId(rest[0]?.id ?? null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   }
 
@@ -104,9 +142,14 @@ export default function QuizPanel({
             <option key={n} value={n}>{n}문제</option>
           ))}
         </select>
-        <button className="btn btn-primary" disabled={!!busy || !canGenerate} onClick={generate}>
+        <button
+          className="btn btn-primary"
+          disabled={!!busy || !canGenerate}
+          onClick={generate}
+          title={pending ? `${pendingRound}회차를 채점하기 전이라, 새 회차를 만들지 않고 이 회차 문제를 새로 바꿔요` : undefined}
+        >
           <Icon name="sparkles" size={16} />
-          {busy === "gen" ? "출제 중…" : "새 퀴즈"}
+          {busy === "gen" ? "출제 중…" : pending ? "다시 출제" : "새 퀴즈"}
         </button>
       </div>
 
@@ -116,17 +159,30 @@ export default function QuizPanel({
 
       {quizzes.length > 1 && (
         <div className="flex flex-wrap gap-1.5">
-          {quizzes.map((q, i) => (
-            <button
-              key={q.id}
-              className={`rounded-full px-3 py-1 text-xs font-medium ${q.id === activeId ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted hover:text-ink"}`}
-              onClick={() => {
-                setActiveId(q.id);
-              }}
-            >
-              {quizzes.length - i}회차 · {q.gradedAt ? `${q.score}점` : "미채점"}
-            </button>
-          ))}
+          {quizzes.map((q, i) => {
+            const on = q.id === activeId;
+            return (
+              <span
+                key={q.id}
+                className={`flex items-center rounded-full text-xs font-medium ${on ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted hover:text-ink"}`}
+              >
+                <button className={`py-1 pl-3 ${q.gradedAt ? "pr-3" : "pr-1"}`} onClick={() => setActiveId(q.id)}>
+                  {quizzes.length - i}회차 · {q.gradedAt ? `${q.score}점` : "푸는 중"}
+                </button>
+                {!q.gradedAt && (
+                  <button
+                    className="rounded-full py-1 pl-1 pr-2.5 opacity-70 hover:opacity-100"
+                    disabled={!!busy}
+                    onClick={() => removeQuiz(q, quizzes.length - i)}
+                    aria-label={`${quizzes.length - i}회차 지우기`}
+                    title="이 회차 지우기"
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            );
+          })}
         </div>
       )}
 
