@@ -97,6 +97,7 @@ export default function FlashcardPanel({
           <ReviewDeck
             compact
             cards={due.length ? due : cards}
+            pool={cards}
             onUpdated={(card) => setCards((c) => c.map((x) => (x.id === card.id ? card : x)))}
             onDone={() => setMode("list")}
           />

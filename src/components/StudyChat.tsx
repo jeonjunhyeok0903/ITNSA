@@ -4,6 +4,7 @@ import Markdown from "./Markdown";
 import Icon from "./Icon";
 import AttachmentChip, { chipMeta } from "./AttachmentChip";
 import { browserSupabase, stageUpload } from "@/lib/supabaseBrowser";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
 import type { AttachmentInfo, ChatMessage, Source, StudyStreamEvent } from "@/lib/types";
 
 const STARTERS = [
@@ -48,6 +49,25 @@ export default function StudyChat({
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+
+  // 임시저장: 쓰다 만 질문과 claude.ai에서 가져오던 답을 다시 열었을 때 되살린다
+  const chatKey = `chat:${sessionId}`;
+  const claudeKey = `claude:${sessionId}`;
+  useEffect(() => {
+    const q = loadDraft<string>(chatKey);
+    if (q) setInput(q);
+    const c = loadDraft<{ question: string; answer: string }>(claudeKey);
+    if (c?.question) setClaude({ question: c.question, answer: c.answer ?? "", saving: false });
+  }, [chatKey, claudeKey]);
+  const changeInput = (v: string) => {
+    setInput(v);
+    saveDraft(chatKey, v);
+  };
+  const changeClaude = (c: { question: string; answer: string; saving: boolean } | null) => {
+    setClaude(c);
+    if (c) saveDraft(claudeKey, { question: c.question, answer: c.answer });
+    else clearDraft(claudeKey);
+  };
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -107,7 +127,7 @@ export default function StudyChat({
     const q = text.trim();
     if ((!q && ready.length === 0) || streaming || uploading) return;
     setError(null);
-    setInput("");
+    changeInput("");
     const attachments = ready.map((p) => p.info!);
     setPending([]);
     const userMsg: ChatMessage = {
@@ -181,8 +201,8 @@ export default function StudyChat({
     window.open(claudeUrl(topic, question), "_blank", "noopener");
     // 질문이 자동으로 안 채워지는 기기를 위해 클립보드에도 복사 (Claude 입력창에 붙여넣기만 하면 됨)
     navigator.clipboard?.writeText(claudePrompt(topic, question)).catch(() => {});
-    setClaude({ question, answer: "", saving: false });
-    setInput("");
+    changeClaude({ question, answer: "", saving: false });
+    changeInput("");
   }
 
   async function saveClaudeAnswer() {
@@ -198,7 +218,7 @@ export default function StudyChat({
       const data = (await res.json()) as { messages?: ChatMessage[]; error?: string };
       if (!res.ok || !data.messages) throw new Error(data.error || "저장 실패");
       setMessages((m) => [...m, ...data.messages!]);
-      setClaude(null);
+      changeClaude(null);
       onAssistantMessage?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -281,7 +301,7 @@ export default function StudyChat({
                 </p>
                 <p className="mt-1 truncate text-xs text-muted">질문: {claude.question}</p>
               </div>
-              <button type="button" className="text-xs text-muted underline" onClick={() => setClaude(null)}>
+              <button type="button" className="text-xs text-muted underline" onClick={() => changeClaude(null)}>
                 닫기
               </button>
             </div>
@@ -289,7 +309,7 @@ export default function StudyChat({
               className="input min-h-[96px] text-sm"
               placeholder="Claude 답변을 여기에 붙여넣기"
               value={claude.answer}
-              onChange={(e) => setClaude({ ...claude, answer: e.target.value })}
+              onChange={(e) => changeClaude({ ...claude, answer: e.target.value })}
               autoFocus
             />
             <div className="flex items-center gap-2">
@@ -334,7 +354,7 @@ export default function StudyChat({
             placeholder="무엇이든 물어보세요 · 파일을 끌어다 놓아도 돼요"
             title="Enter 전송 · Shift+Enter 줄바꿈"
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => changeInput(e.target.value)}
             onPaste={(e) => {
               const files = [...e.clipboardData.files];
               if (files.length) {

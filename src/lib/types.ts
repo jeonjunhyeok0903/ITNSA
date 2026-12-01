@@ -48,6 +48,8 @@ export type Flashcard = {
   date: string;
   front: string;
   back: string;
+  /** 객관식 복습용 오답 보기 (AI가 만든 카드만. 없으면 같은 주제의 다른 카드 답을 보기로 씀) */
+  distractors?: string[];
   /** Leitner 상자 1~5. 높을수록 잘 아는 카드 */
   box: number;
   /** 다음 복습 날짜 YYYY-MM-DD */

@@ -23,7 +23,7 @@ export default async function ReviewPage() {
       <div>
         <h1 className="text-2xl font-bold">오늘의 복습</h1>
         <p className="mt-1 text-sm text-muted">
-          간격 반복: 알았던 카드는 1 → 3 → 7 → 14 → 30일 뒤에 다시 나오고, 몰랐던 카드는 오늘 다시 나와요.
+          보기 중에서 답을 고르세요. 간격 반복: 맞힌 카드는 1 → 3 → 7 → 14 → 30일 뒤에 다시 나오고, 틀린 카드는 오늘 다시 나와요.
         </p>
       </div>
       {due.length === 0 ? (
@@ -35,7 +35,7 @@ export default async function ReviewPage() {
           </p>
         </div>
       ) : (
-        <ReviewDeck cards={due} />
+        <ReviewDeck cards={due} pool={db.flashcards.map((c) => ({ id: c.id, sessionId: c.sessionId, back: c.back }))} />
       )}
     </main>
   );

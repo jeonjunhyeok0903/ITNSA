@@ -134,7 +134,7 @@ function transcript(b: Backend, session: StudySession): string {
 
 // ───────────────────────── 플래시카드 ─────────────────────────
 const CardsSchema = z.object({
-  cards: z.array(z.object({ front: z.string(), back: z.string() })),
+  cards: z.array(z.object({ front: z.string(), back: z.string(), distractors: z.array(z.string()) })),
 });
 
 export async function generateFlashcards(cfg: AiConfig, session: StudySession, existingFronts: string[], count = 8) {
@@ -149,6 +149,8 @@ export async function generateFlashcards(cfg: AiConfig, session: StudySession, e
 - 앞면(front)은 질문 형태. 단순 용어 정의뿐 아니라 "왜/어떻게/차이점"을 묻는 카드도 섞을 것
 - 뒷면(back)은 2~4문장 이내의 핵심 답. 필요하면 짧은 예시 포함
 - 한 카드에는 한 개념만
+- distractors: 객관식 복습용 오답 보기 3개. 뒷면(정답)과 길이·말투·형식이 비슷하고 그럴듯하지만 분명히 틀린 내용
+  (흔한 오해, 비슷한 개념과 헷갈리는 설명 등). 정답과 같은 뜻이 되면 안 됨
 - 이미 있는 카드와 겹치지 않게: ${existingFronts.length ? existingFronts.map((f) => `"${f}"`).join(", ") : "(없음)"}
 
 주제: ${session.topic}
@@ -157,7 +159,14 @@ export async function generateFlashcards(cfg: AiConfig, session: StudySession, e
 ${transcript(b, session)}
 </학습대화>`,
   });
-  return out.cards.filter((c) => c.front.trim() && c.back.trim()).slice(0, count);
+  return out.cards
+    .filter((c) => c.front.trim() && c.back.trim())
+    .slice(0, count)
+    .map((c) => ({
+      front: c.front.trim(),
+      back: c.back.trim(),
+      distractors: [...new Set((c.distractors ?? []).map((d) => d.trim()))].filter((d) => d && d !== c.back.trim()).slice(0, 3),
+    }));
 }
 
 // ───────────────────────── 서술형 퀴즈 ─────────────────────────

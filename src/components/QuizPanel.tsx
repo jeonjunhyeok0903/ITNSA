@@ -1,6 +1,7 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
 import Icon from "./Icon";
 import type { Flashcard, Quiz, QuizQuestion, Verdict } from "@/lib/types";
 
@@ -33,6 +34,21 @@ export default function QuizPanel({
   const [activeId, setActiveId] = useState<string | null>(quizzes[0]?.id ?? null);
   const active = quizzes.find((q) => q.id === activeId) ?? null;
   const round = active ? quizzes.length - quizzes.indexOf(active) : 0;
+  const [savedAt, setSavedAt] = useState<Date | null>(null);
+
+  // 임시저장: 채점 전 답안을 이 기기에 저장해 두고, 퀴즈를 다시 열면 되살린다
+  useEffect(() => {
+    setAnswers(activeId ? (loadDraft<Record<string, string>>(`quiz:${activeId}`) ?? {}) : {});
+    setSavedAt(null);
+  }, [activeId]);
+  function changeAnswer(qid: string, v: string) {
+    const next = { ...answers, [qid]: v };
+    setAnswers(next);
+    if (activeId) {
+      saveDraft(`quiz:${activeId}`, next);
+      setSavedAt(new Date());
+    }
+  }
 
   async function generate() {
     setBusy("gen");
@@ -41,7 +57,6 @@ export default function QuizPanel({
       const { quiz } = await api<{ quiz: Quiz }>("/api/quiz", { method: "POST", body: { sessionId, count } });
       setQuizzes((q) => [quiz, ...q]);
       setActiveId(quiz.id);
-      setAnswers({});
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -58,6 +73,7 @@ export default function QuizPanel({
     try {
       const { quiz } = await api<{ quiz: Quiz }>(`/api/quiz/${active.id}`, { method: "POST", body: { answers } });
       setQuizzes((qs) => qs.map((q) => (q.id === quiz.id ? quiz : q)));
+      clearDraft(`quiz:${quiz.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -106,7 +122,6 @@ export default function QuizPanel({
               className={`rounded-full px-3 py-1 text-xs font-medium ${q.id === activeId ? "bg-accent text-accent-fg" : "bg-surface-2 text-muted hover:text-ink"}`}
               onClick={() => {
                 setActiveId(q.id);
-                setAnswers({});
               }}
             >
               {quizzes.length - i}회차 · {q.gradedAt ? `${q.score}점` : "미채점"}
@@ -141,7 +156,14 @@ export default function QuizPanel({
           )}
 
           {!active.gradedAt && (
-            <p className="-mb-2 text-sm text-muted">모든 문제는 서술형이에요. 핵심 용어, 동작 과정, 이유를 문장으로 설명해 보세요.</p>
+            <p className="-mb-2 text-sm text-muted">
+              모든 문제는 서술형이에요. 핵심 용어, 동작 과정, 이유를 문장으로 설명해 보세요.{" "}
+              <span className="text-xs">
+                {savedAt
+                  ? `✓ 임시저장됨 ${savedAt.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`
+                  : "쓰는 답안은 자동으로 임시저장돼요."}
+              </span>
+            </p>
           )}
 
           <ol className="flex flex-col gap-4">
@@ -152,7 +174,7 @@ export default function QuizPanel({
                 q={q}
                 graded={!!active.gradedAt}
                 value={answers[q.id] ?? ""}
-                onChange={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
+                onChange={(v) => changeAnswer(q.id, v)}
                 sessionId={sessionId}
                 onCardAdded={onCardAdded}
               />

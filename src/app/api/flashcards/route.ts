@@ -27,7 +27,7 @@ export async function POST(req: Request) {
     const session = db.sessions.find((s) => s.id === body.sessionId);
     if (!session) return json({ error: "학습 세션을 찾을 수 없습니다." }, 404);
 
-    let drafts: { front: string; back: string }[];
+    let drafts: { front: string; back: string; distractors?: string[] }[];
     let source: Flashcard["source"];
     if (body.mode === "ai") {
       if (!session.messages.some((m) => m.role === "assistant"))
@@ -48,6 +48,7 @@ export async function POST(req: Request) {
         date: today(),
         front: c.front,
         back: c.back,
+        ...(c.distractors?.length ? { distractors: c.distractors } : {}),
         box: 1,
         nextReview: today(),
         reviewCount: 0,
