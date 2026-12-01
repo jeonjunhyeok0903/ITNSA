@@ -22,6 +22,7 @@ export default function HistoryPage() {
   const [copied, setCopied] = useState<string | null>(null);
   const [fallback, setFallback] = useState<{ title: string; markdown: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
 
   const load = () => api<{ days: Day[]; totals: Totals }>("/api/history").then(setData).catch((e) => setError(String(e.message ?? e)));
 
@@ -58,6 +59,20 @@ export default function HistoryPage() {
       }
     } finally {
       setCopying(null);
+    }
+  }
+
+  async function removeSession(id: string, topic: string) {
+    if (!confirm(`"${topic}" 대화를 삭제할까요?\n대화·플래시카드·퀴즈·첨부 파일이 모두 지워지고 되돌릴 수 없어요.`)) return;
+    setDeleting(id);
+    setError(null);
+    try {
+      await api(`/api/sessions/${id}`, { method: "DELETE" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeleting(null);
     }
   }
 
@@ -144,10 +159,19 @@ export default function HistoryPage() {
               {d.sessions.length > 0 && (
                 <ul className="mt-3 flex flex-wrap gap-2">
                   {d.sessions.map((s) => (
-                    <li key={s.id}>
-                      <Link href={`/s/${s.id}`} className="inline-block rounded-lg bg-surface-2 px-3 py-1.5 text-sm font-medium hover:bg-accent-soft">
+                    <li key={s.id} className="flex items-center overflow-hidden rounded-lg bg-surface-2">
+                      <Link href={`/s/${s.id}`} className="inline-block px-3 py-1.5 text-sm font-medium hover:bg-accent-soft">
                         {s.topic}
                       </Link>
+                      <button
+                        className="self-stretch px-2 text-muted transition-colors hover:bg-bad-soft hover:text-bad disabled:opacity-50"
+                        disabled={deleting !== null}
+                        onClick={() => removeSession(s.id, s.topic)}
+                        aria-label={`${s.topic} 대화 삭제`}
+                        title="대화 삭제"
+                      >
+                        {deleting === s.id ? "…" : "×"}
+                      </button>
                     </li>
                   ))}
                 </ul>
