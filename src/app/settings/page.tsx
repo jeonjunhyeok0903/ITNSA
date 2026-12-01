@@ -77,8 +77,15 @@ export default function SettingsPage() {
   /** 앱(특히 휴대폰에 설치한 앱)에서 벗어나지 않게 새 창으로 연다 */
   function openStudio() {
     const w = window.open(STUDIO_URL, "_blank");
-    if (w) w.opener = null;
-    else window.location.href = STUDIO_URL; // 새 창이 막힌 환경이면 그냥 이동 (돌아오기는 뒤로 가기)
+    if (w) {
+      w.opener = null;
+      return;
+    }
+    // 새 창이 막힌 환경: 이 화면은 그대로 두고 주소만 복사해 준다
+    navigator.clipboard
+      .writeText(STUDIO_URL)
+      .then(() => setMsg({ ok: true, text: `새 창이 막혀 있어서 주소를 복사했어요. 새 탭을 열고 붙여넣으세요: ${STUDIO_URL}` }))
+      .catch(() => setMsg({ ok: false, text: `새 창이 막혀 있어요. 새 탭에서 이 주소를 열어 주세요: ${STUDIO_URL}` }));
   }
 
   async function checkGemini() {
