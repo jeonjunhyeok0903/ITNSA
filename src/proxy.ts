@@ -23,9 +23,9 @@ export async function proxy(req: NextRequest) {
         },
       },
     });
-    const {
-      data: { user },
-    } = await sb.auth.getUser();
+    // getClaims: 로그인 토큰의 서명을 이 서버에서 바로 확인 (매번 Supabase 서버에 묻지 않아서 빠름, 만료되면 자동 갱신)
+    const { data } = await sb.auth.getClaims();
+    const user = data?.claims?.sub;
     if (!user && !PUBLIC(pathname)) {
       if (pathname.startsWith("/api/")) return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
       const url = req.nextUrl.clone();

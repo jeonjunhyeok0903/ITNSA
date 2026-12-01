@@ -1,6 +1,6 @@
 import { aiStatus } from "@/lib/ai";
 import { CLAUDE_MODELS } from "@/lib/claude";
-import { testGemini } from "@/lib/gemini";
+import { quickCheckGemini, testGemini } from "@/lib/gemini";
 import { requireCtx, type Ctx } from "@/lib/context";
 import { fail, json } from "@/lib/http";
 import { notionConfigured, notionErrorMessage, testNotion } from "@/lib/notion";
@@ -40,9 +40,11 @@ export async function POST(req: Request) {
   try {
     const ctx = await requireCtx();
     const body = (await req.json()) as Record<string, string | undefined> & { test?: string };
-    if (body.test === "gemini") {
+    if (body.test === "gemini" || body.test === "gemini-all") {
       const cfg = toAiConfig(ctx.settings, ctx.mode === "local");
       if (!cfg.geminiKey) return json({ ok: false, message: "Gemini 키가 없어요." }, 400);
+      // gemini: 빠른 확인(화면용), gemini-all: 후보 모델별 자세한 결과(문제 찾을 때)
+      if (body.test === "gemini") return json(await quickCheckGemini(cfg));
       const results = await testGemini(cfg);
       return json({ ok: results.some((r) => r.ok), results });
     }

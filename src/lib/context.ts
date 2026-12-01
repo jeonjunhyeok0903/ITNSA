@@ -89,14 +89,11 @@ function encryptSettings(s: Settings): Record<string, string> {
 
 async function cloudCtx(): Promise<Ctx | null> {
   const sb = await supabaseServer();
-  const {
-    data: { user },
-  } = await sb.auth.getUser();
-  if (!user) return null;
-  const uid = user.id;
-
-  const { data: srow } = await sb.from("user_settings").select("data").eq("user_id", uid).maybeSingle();
-  const settings = decryptSettings((srow?.data as Record<string, string> | undefined) ?? null);
+  // 토큰 서명을 이 서버에서 확인 (Supabase 서버 왕복 없음). 데이터 접근은 DB 보안 규칙(RLS)이 한 번 더 막아 준다
+  const { data: auth } = await sb.auth.getClaims();
+  const claims = auth?.claims;
+  if (!claims?.sub) return null;
+  const uid = claims.sub;
 
   async function readRow(): Promise<{ db: DB; version: number | null }> {
     const { data, error } = await sb.from("user_data").select("data, version").eq("user_id", uid).maybeSingle();
@@ -105,16 +102,28 @@ async function cloudCtx(): Promise<Ctx | null> {
     return { db: { ...emptyDB(), ...(data.data as Partial<DB>) }, version: data.version as number };
   }
 
+  // 설정과 학습 데이터를 동시에 불러온다 (순서대로 기다리지 않게). 미리 받은 데이터는 첫 번째 읽기에 쓴다
+  let prefetched: Promise<{ db: DB; version: number | null }> | null = readRow();
+  prefetched.catch(() => {});
+  const takeRow = () => {
+    const p = prefetched ?? readRow();
+    prefetched = null;
+    return p;
+  };
+
+  const { data: srow } = await sb.from("user_settings").select("data").eq("user_id", uid).maybeSingle();
+  const settings = decryptSettings((srow?.data as Record<string, string> | undefined) ?? null);
+
   return {
     mode: "cloud",
     userId: uid,
-    email: user.email ?? null,
+    email: typeof claims.email === "string" ? claims.email : null,
     db: {
-      read: async () => (await readRow()).db,
+      read: async () => (await takeRow()).db,
       // 동시에 두 요청이 저장해도 덮어쓰지 않도록 version 값으로 비교 후 저장 (실패하면 다시 시도)
       async write(fn) {
         for (let attempt = 0; attempt < 6; attempt++) {
-          const { db, version } = await readRow();
+          const { db, version } = await (attempt === 0 ? takeRow() : readRow());
           const result = await fn(db);
           if (version === null) {
             const { error } = await sb.from("user_data").insert({ user_id: uid, data: db, version: 1 });

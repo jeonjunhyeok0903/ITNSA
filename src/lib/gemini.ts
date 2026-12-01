@@ -121,8 +121,67 @@ function healthyFirst(models: string[]) {
   return ok.length ? [...ok, ...models.filter((m) => !ok.includes(m))] : models;
 }
 
+/**
+ * 지금 답하는 모델을 먼저 쓰도록 순서를 정한다.
+ * 후보 모델에 아주 짧은 요청을 동시에 보내, 처음 성공한 뒤 1.5초 안에 답한 모델들을 원래 우선순위대로 앞에 둔다.
+ * 결과는 3분간 기억해서 매번 확인하지 않는다 (붐비는 모델 때문에 몇 초~20초씩 기다리던 문제 해결).
+ */
+const PROBE_TTL_MS = 3 * 60_000;
+type Probe = { order: string[]; ok: string[]; firstError: unknown };
+const probed = new Map<string, { at: number; result: Promise<Probe> }>();
+function probe(key: string, models: string[]): Promise<Probe> {
+  const cacheKey = `${key}|${models.join(",")}`;
+  const hit = probed.get(cacheKey);
+  if (hit && Date.now() - hit.at < PROBE_TTL_MS) return hit.result;
+  const result = new Promise<Probe>((resolve) => {
+    const ok = new Set<string>();
+    let firstError: unknown = null;
+    let pending = models.length;
+    let grace: ReturnType<typeof setTimeout> | null = null;
+    const finish = () => {
+      if (grace) clearTimeout(grace);
+      const okList = models.filter((m) => ok.has(m));
+      resolve({ order: [...okList, ...models.filter((m) => !ok.has(m))], ok: okList, firstError });
+    };
+    const hardStop = setTimeout(finish, 8_000);
+    for (const m of models) {
+      client(key)
+        .models.generateContent({ model: m, contents: "ok", config: { abortSignal: AbortSignal.timeout(8_000) } })
+        .then(() => {
+          ok.add(m);
+          grace ??= setTimeout(() => (clearTimeout(hardStop), finish()), 1_500);
+        })
+        .catch((err) => {
+          firstError ??= err;
+          if (tryNextModel(err) || (err instanceof Error && /abort|timeout/i.test(err.name))) markBad(m);
+        })
+        .finally(() => {
+          if (--pending === 0) (clearTimeout(hardStop), finish());
+        });
+    }
+  });
+  probed.set(cacheKey, { at: Date.now(), result });
+  // 아무 모델도 답하지 않았으면(키 오류 등) 기억하지 않고 다음에 다시 확인
+  result.then((r) => r.ok.length === 0 && probed.get(cacheKey)?.result === result && probed.delete(cacheKey));
+  return result;
+}
+const liveFirst = async (key: string, models: string[]) => healthyFirst((await probe(key, models)).order);
+
+/** 설정 화면용 빠른 연결 확인: 지금 답하는 모델이 하나라도 있는지 (몇 초 안에 끝남) */
+export async function quickCheckGemini(cfg: AiConfig): Promise<{ ok: boolean; model?: string; message: string }> {
+  const models = await candidateModels(cfg.geminiKey, cfg.geminiModel || DEFAULT_GEMINI_MODEL);
+  probed.delete(`${cfg.geminiKey}|${models.join(",")}`); // 방금 바꾼 키일 수 있으니 새로 확인
+  const r = await probe(cfg.geminiKey, models);
+  if (r.ok.length) return { ok: true, model: r.ok[0], message: `Gemini 연결됐어요! (${r.ok[0]})` };
+  return { ok: false, message: r.firstError ? friendly(r.firstError).message : "Gemini가 응답하지 않아요. 잠시 후 다시 확인해 주세요." };
+}
+
+/** 무료 키는 웹 검색 한도가 작다 — 한도에 걸리면 10분 동안은 검색 없이 바로 답한다 */
+const SEARCH_PAUSE_MS = 10 * 60_000;
+const searchPausedUntil = new Map<string, number>();
+
 /** 첫 응답을 기다리는 최대 시간 (이보다 오래 조용하면 붐비는 것으로 보고 다음 모델로) */
-const FIRST_CHUNK_MS = 20_000;
+const FIRST_CHUNK_MS = 15_000;
 /** 카드·퀴즈처럼 한 번에 받는 요청의 최대 대기 시간 */
 const STRUCTURED_MS = 75_000;
 class SlowModelError extends Error {
@@ -170,7 +229,7 @@ export function geminiBackend(cfg: AiConfig): Backend {
 
     async structured<S extends z.ZodType>(opts: { schema: S; system: string; prompt: string }) {
       let lastError = "";
-      const models = healthyFirst(await candidateModels(cfg.geminiKey, model));
+      const models = await liveFirst(cfg.geminiKey, await candidateModels(cfg.geminiKey, model));
       let mi = 0;
       for (let attempt = 0; attempt < 2; attempt++) {
         try {
@@ -216,7 +275,7 @@ export function geminiBackend(cfg: AiConfig): Backend {
       }
 
       const sources = new Map<string, Source>();
-      const models = healthyFirst(await candidateModels(cfg.geminiKey, model));
+      const models = await liveFirst(cfg.geminiKey, await candidateModels(cfg.geminiKey, model));
       const run = async function* (useModel: string, withSearch: boolean): AsyncGenerator<StudyEvent> {
         // 구글이 붐빌 때 요청을 받고 아무 답도 안 주는 경우가 있어, 첫 글자가 FIRST_CHUNK_MS 안에 안 오면 끊고 다음으로
         const ctrl = new AbortController();
@@ -258,7 +317,8 @@ export function geminiBackend(cfg: AiConfig): Backend {
       let started = false;
       let lastErr: unknown = null;
       outer: for (let i = 0; i < models.length; i++) {
-        for (const withSearch of [true, false]) {
+        const searchOk = (searchPausedUntil.get(cfg.geminiKey) ?? 0) < Date.now();
+        for (const withSearch of searchOk ? [true, false] : [false]) {
           try {
             for await (const ev of run(models[i], withSearch)) {
               started = true;
@@ -273,6 +333,7 @@ export function geminiBackend(cfg: AiConfig): Backend {
             const modelProblem = err instanceof SlowModelError || (err instanceof ApiError && [404, 500, 503].includes(err.status));
             const searchProblem = withSearch && !modelProblem && (isSearchError(err) || (err instanceof ApiError && err.status === 429));
             if (searchProblem) {
+              searchPausedUntil.set(cfg.geminiKey, Date.now() + SEARCH_PAUSE_MS);
               yield { type: "status", text: "웹 검색 없이 답변하는 중…" };
               continue;
             }

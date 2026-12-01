@@ -19,6 +19,7 @@ type Current = {
 };
 
 const LABEL: Record<string, string> = { ollama: "내 PC AI", gemini: "Gemini", claude: "Claude" };
+const STUDIO_URL = "https://aistudio.google.com/apikey";
 
 export default function SettingsPage() {
   const router = useRouter();
@@ -30,6 +31,7 @@ export default function SettingsPage() {
   const [notionToken, setNotionToken] = useState("");
   const [notionPageId, setNotionPageId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [geminiBusy, setGeminiBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = (c: Current) => {
@@ -70,6 +72,57 @@ export default function SettingsPage() {
     } finally {
       setSaving(false);
     }
+  }
+
+  /** 앱(특히 휴대폰에 설치한 앱)에서 벗어나지 않게 새 창으로 연다 */
+  function openStudio() {
+    const w = window.open(STUDIO_URL, "_blank");
+    if (w) w.opener = null;
+    else window.location.href = STUDIO_URL; // 새 창이 막힌 환경이면 그냥 이동 (돌아오기는 뒤로 가기)
+  }
+
+  async function checkGemini() {
+    setGeminiBusy(true);
+    setMsg({ ok: true, text: "Gemini 연결을 확인하는 중…" });
+    try {
+      const r = await api<{ ok: boolean; message: string }>("/api/settings", { method: "POST", body: { test: "gemini" } });
+      setMsg({ ok: r.ok, text: r.message });
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setGeminiBusy(false);
+    }
+  }
+
+  /** 복사해 둔 키를 붙여넣고 → 바로 저장 → 연결 확인 */
+  async function pasteGemini() {
+    let key = geminiKey.trim();
+    if (!key) {
+      try {
+        key = (await navigator.clipboard.readText()).trim();
+      } catch {
+        setMsg({ ok: false, text: "붙여넣기 권한이 없어요. 입력칸을 길게 눌러(또는 Ctrl+V) 붙여넣은 뒤 다시 눌러 주세요." });
+        return;
+      }
+    }
+    if (!key) {
+      setMsg({ ok: false, text: "복사된 키가 없어요. Google AI Studio에서 키를 먼저 복사해 주세요." });
+      return;
+    }
+    setGeminiBusy(true);
+    setMsg(null);
+    try {
+      const body: Record<string, string> = { geminiKey: key };
+      if (provider === "auto" || provider === "ollama") body.provider = "gemini";
+      load(await api<Current>("/api/settings", { method: "POST", body }));
+      setGeminiKey("");
+      router.refresh();
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      setGeminiBusy(false);
+      return;
+    }
+    await checkGemini();
   }
 
   async function logout() {
@@ -126,22 +179,37 @@ export default function SettingsPage() {
           ))}
         </div>
 
-        <Field label="Gemini API 키" hint={cur.geminiKey ? `저장됨 ${cur.geminiKey}` : "무료 · Google AI Studio에서 발급"}>
-          <input
-            type="password"
-            className="input"
-            autoComplete="off"
-            placeholder={cur.geminiKey ? "바꾸려면 새 키를 붙여넣으세요" : "Gemini API 키 붙여넣기"}
-            value={geminiKey}
-            onChange={(e) => setGeminiKey(e.target.value)}
-          />
-          <span className="text-xs text-muted">
-            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2">
-              Google AI Studio
-            </a>
-            에서 구글 계정으로 로그인 → Create API key → 복사해서 붙여넣기
+        <div className="flex flex-col gap-1.5">
+          <span className="flex items-baseline gap-2 text-[13px] font-medium">
+            Gemini API 키
+            <span className="text-xs font-normal text-muted">{cur.geminiKey ? `저장됨 ${cur.geminiKey}` : "무료 · Google AI Studio에서 발급"}</span>
           </span>
-        </Field>
+          <div className="flex gap-2">
+            <input
+              type="password"
+              className="input min-w-0 flex-1"
+              autoComplete="off"
+              placeholder={cur.geminiKey ? "바꾸려면 새 키를 붙여넣으세요" : "Gemini API 키 붙여넣기"}
+              value={geminiKey}
+              onChange={(e) => setGeminiKey(e.target.value)}
+            />
+            <button type="button" className="btn shrink-0" disabled={geminiBusy} onClick={pasteGemini}>
+              {geminiBusy ? "확인 중…" : "붙여넣기"}
+            </button>
+          </div>
+          <span className="text-xs text-muted">
+            ①{" "}
+            <button type="button" onClick={openStudio} className="text-accent underline underline-offset-2">
+              Google AI Studio 새 창으로 열기
+            </button>{" "}
+            (개인 Gmail 계정) → Create API key → 복사 ② 이 화면으로 돌아와 <b className="text-ink">붙여넣기</b> — 저장과 연결 확인까지 자동으로 돼요
+          </span>
+          {cur.geminiKey && !geminiKey && (
+            <button type="button" className="self-start text-xs text-accent underline underline-offset-2" disabled={geminiBusy} onClick={() => checkGemini()}>
+              지금 키로 연결 확인
+            </button>
+          )}
+        </div>
 
         <Field label="Claude API 키" hint={cur.anthropicKey ? `저장됨 ${cur.anthropicKey}` : "선택 · 유료 · sk-ant-로 시작"}>
           <input
