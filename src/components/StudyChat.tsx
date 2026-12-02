@@ -66,7 +66,15 @@ function copyImage(id: string) {
   return navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
 }
 
-type ClaudeState = { question: string; answer: string; saving: boolean; files?: AttachmentInfo[] };
+/**
+ * continueId: Gemini가 답하지 못한 질문(이미 기록에 저장됨)을 Claude로 이어서 물을 때 그 질문의 id
+ *   → 답을 저장할 때 질문을 또 만들지 않고 그 아래에 답만 붙인다
+ * shared: 첨부가 이미 기록의 질문에 붙어 있음 → 패널을 닫아도 지우지 않는다
+ */
+type ClaudeState = { question: string; answer: string; saving: boolean; files?: AttachmentInfo[]; continueId?: string; shared?: boolean };
+
+/** 안드로이드 공유(Claude 앱)로 넘길 수 있는 파일 — 크롬이 공유를 허용하는 종류만 */
+const SHAREABLE = (f: AttachmentInfo) => f.kind === "image" || f.kind === "pdf" || f.kind === "text";
 
 type Pending = { key: string; name: string; status: "uploading" | "ready" | "error"; info?: AttachmentInfo; error?: string };
 
@@ -119,13 +127,12 @@ export default function StudyChat({
   useEffect(() => {
     const q = loadDraft<string>(chatKey);
     if (q) setInput(q);
-    const c = loadDraft<{ question: string; answer: string; files?: AttachmentInfo[] }>(claudeKey);
-    if (c?.question) setClaude({ question: c.question, answer: c.answer ?? "", saving: false, files: c.files });
+    type Saved = { question: string; answer: string; files?: AttachmentInfo[]; continueId?: string; shared?: boolean };
+    const c = loadDraft<Saved>(claudeKey);
+    if (c?.question) setClaude({ ...c, answer: c.answer ?? "", saving: false });
     // 다른 기기에서 이어 쓰던 게 더 최신이면 가져온다
     pullDraft<string>(chatKey, (v) => setInput(v ?? ""));
-    pullDraft<{ question: string; answer: string; files?: AttachmentInfo[] }>(claudeKey, (v) =>
-      setClaude(v?.question ? { question: v.question, answer: v.answer ?? "", saving: false, files: v.files } : null),
-    );
+    pullDraft<Saved>(claudeKey, (v) => setClaude(v?.question ? { ...v, answer: v.answer ?? "", saving: false } : null));
   }, [chatKey, claudeKey]);
   const changeInput = (v: string) => {
     setInput(v);
@@ -133,7 +140,7 @@ export default function StudyChat({
   };
   const changeClaude = (c: ClaudeState | null) => {
     setClaude(c);
-    if (c) saveDraft(claudeKey, { question: c.question, answer: c.answer, files: c.files });
+    if (c) saveDraft(claudeKey, { question: c.question, answer: c.answer, files: c.files, continueId: c.continueId, shared: c.shared });
     else clearDraft(claudeKey);
   };
 
@@ -276,27 +283,95 @@ export default function StudyChat({
    * claude.ai 새 대화를 연다. 첨부가 없으면 질문을 입력칸에 채워서,
    * 첨부가 있으면 질문 + 첨부 글 전체를 클립보드에 복사하고 빈 대화를 연다 (주소에는 다 못 넣으므로)
    */
-  function openClaudeFor(question: string, files: AttachmentInfo[]) {
-    const full = claudeFullPrompt(topic, question, files, texts);
+  /** 아직 안 받아 둔 첨부 글을 받아서 (기다렸다가) 전체 글 목록을 돌려준다 */
+  async function ensureTexts(files: AttachmentInfo[]) {
+    const missing = files.filter((f) => f.kind !== "image" && texts[f.id] === undefined);
+    if (!missing.length) return texts;
+    const got = await Promise.all(
+      missing.map((f) =>
+        fetch(`/api/attachments/${f.id}?format=text`)
+          .then((r) => (r.ok ? (r.json() as Promise<{ text: string }>) : { text: "" }))
+          .then(({ text }) => [f.id, text] as const)
+          .catch(() => [f.id, ""] as const),
+      ),
+    );
+    const next = { ...texts, ...Object.fromEntries(got) };
+    setTexts(next);
+    return next;
+  }
+
+  async function openClaudeFor(question: string, files: AttachmentInfo[]) {
+    const full = claudeFullPrompt(topic, question, files, await ensureTexts(files));
     openClaude(full, files.length ? null : full);
   }
 
   function askClaude() {
     if (textsLoading || uploading) return;
-    const lastQ = [...messages].reverse().find((m) => m.role === "user")?.content;
-    const question = input.trim() || lastQ || `${topic}의 핵심 개념을 설명해줘`;
-    const files = ready.map((p) => p.info!);
+    let question = input.trim();
+    let files = ready.map((p) => p.info!);
+    let continueId: string | undefined;
+    let shared = false;
+    if (!question) {
+      // 입력칸이 비었으면 마지막 질문을 그 질문의 첨부와 함께 다시 묻는다
+      // (Gemini가 답하지 못한 질문이면 답을 저장할 때 그 질문 아래에 붙인다)
+      const lastUser = [...messages].reverse().find((m) => m.role === "user");
+      if (lastUser) {
+        question = lastUser.content;
+        if (lastUser.attachments?.length) {
+          files = [...files, ...lastUser.attachments.filter((a) => !files.some((f) => f.id === a.id))];
+          shared = true;
+        }
+        if (messages.at(-1)?.id === lastUser.id) continueId = lastUser.id;
+      } else question = `${topic}의 핵심 개념을 설명해줘`;
+    }
     // 패널(답 붙여넣기)을 먼저 저장해 둔다 — 안드로이드는 Claude 앱으로 넘어가므로
-    changeClaude({ question, answer: "", saving: false, files: files.length ? files : undefined });
+    changeClaude({ question, answer: "", saving: false, files: files.length ? files : undefined, continueId, shared: shared || undefined });
     changeInput("");
     setPending([]); // 첨부는 Claude 쪽으로 옮겨 감 (답을 저장하면 이 질문에 붙는다)
+    setError(null);
     openClaudeFor(question, files);
   }
 
   function closeClaude() {
     // Claude 답을 저장하지 않고 닫으면, 같이 보냈던 (아직 어디에도 안 쓴) 첨부는 지운다
-    claude?.files?.forEach((f) => fetch(`/api/attachments/${f.id}`, { method: "DELETE" }).catch(() => {}));
+    if (!claude?.shared) claude?.files?.forEach((f) => fetch(`/api/attachments/${f.id}`, { method: "DELETE" }).catch(() => {}));
     changeClaude(null);
+  }
+
+  // ── 안드로이드: 공유 기능으로 PDF·이미지 파일 자체를 Claude 앱에 넘기기 ──
+  const [shareFiles, setShareFiles] = useState<File[] | null>(null);
+  const claudeFileIds = claude?.files?.map((f) => f.id).join(",") ?? "";
+  useEffect(() => {
+    setShareFiles(null);
+    const list = claude?.files?.filter(SHAREABLE) ?? [];
+    if (!android || !list.length || typeof navigator.canShare !== "function") return;
+    let stop = false;
+    // 누르는 순간 바로 공유 창을 띄워야 해서 파일을 미리 받아 둔다
+    Promise.all(
+      list.map(async (f) => {
+        const blob = await fetch(`/api/attachments/${f.id}`).then((r) => (r.ok ? r.blob() : Promise.reject()));
+        return new File([blob], f.name, { type: blob.type || (f.kind === "pdf" ? "application/pdf" : "") });
+      }),
+    )
+      .then((fs) => !stop && navigator.canShare({ files: fs }) && setShareFiles(fs))
+      .catch(() => {});
+    return () => {
+      stop = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [android, claudeFileIds]);
+
+  async function shareToClaude() {
+    if (!claude || !shareFiles) return;
+    const docsLeft = (claude.files ?? []).filter((f) => !SHAREABLE(f));
+    // 파일은 그대로 넘기므로 글에는 질문(+공유 못 하는 문서의 글)만 넣는다
+    const text = claudeFullPrompt(topic, claude.question, docsLeft, texts);
+    navigator.clipboard?.writeText(text).catch(() => {});
+    try {
+      await navigator.share({ files: shareFiles, text });
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") setError("공유하지 못했어요. 아래 '다시 복사하고 Claude 열기'로 해 주세요.");
+    }
   }
 
   async function copyImageFor(f: AttachmentInfo) {
@@ -317,7 +392,12 @@ export default function StudyChat({
       const res = await fetch(`/api/sessions/${sessionId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: claude.question, answer: claude.answer, attachmentIds: claude.files?.map((f) => f.id) }),
+        body: JSON.stringify({
+          question: claude.question,
+          answer: claude.answer,
+          attachmentIds: claude.files?.map((f) => f.id),
+          continueId: claude.continueId,
+        }),
       });
       const data = (await res.json()) as { messages?: ChatMessage[]; error?: string };
       if (!res.ok || !data.messages) throw new Error(data.error || "저장 실패");
@@ -427,6 +507,11 @@ export default function StudyChat({
                 닫기
               </button>
             </div>
+            {android && claude.files?.some(SHAREABLE) && (
+              <button type="button" className="btn btn-sm self-start" disabled={!shareFiles} onClick={shareToClaude}>
+                {shareFiles ? "📤 파일까지 Claude 앱으로 보내기 (공유 → Claude 선택)" : "공유할 파일 준비 중…"}
+              </button>
+            )}
             {claude.files?.length ? (
               <ul className="flex flex-col gap-1">
                 {claude.files.map((f) => (

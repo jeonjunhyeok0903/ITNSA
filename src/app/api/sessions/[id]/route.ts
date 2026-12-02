@@ -34,7 +34,7 @@ export async function POST(req: Request, { params }: Ctx) {
   try {
     const ctx = await requireCtx();
     const { id } = await params;
-    const body = (await req.json()) as { question?: string; answer?: string; attachmentIds?: string[] };
+    const body = (await req.json()) as { question?: string; answer?: string; attachmentIds?: string[]; continueId?: string };
     const question = (body.question ?? "").trim().slice(0, 4000);
     const answer = (body.answer ?? "").trim().slice(0, 100_000);
     if (!answer) return json({ error: "Claude 답변을 붙여넣어 주세요." }, 400);
@@ -43,17 +43,25 @@ export async function POST(req: Request, { params }: Ctx) {
       { id: newId(), role: "user", content: question || "(Claude에게 물어본 내용)", via: "claude.ai", createdAt: now },
       { id: newId(), role: "assistant", content: answer, via: "claude.ai", createdAt: now },
     ];
-    await ctx.db.write((db) => {
+    const saved = await ctx.db.write((db) => {
       const s = db.sessions.find((x) => x.id === id);
       if (!s) throw new Error("학습 세션을 찾을 수 없습니다.");
+      // Gemini가 답하지 못하고 남은 질문을 이어서 물은 거면, 질문은 그대로 두고 답만 붙인다
+      const last = s.messages.at(-1);
+      if (body.continueId && last?.id === body.continueId && last.role === "user") {
+        s.messages.push(added[1]);
+        s.updatedAt = now;
+        return [added[1]];
+      }
       // Claude에 같이 보낸 첨부 파일을 질문에 붙여 둔다 (기록에서 원본을 다시 열 수 있게)
       const ids = new Set(body.attachmentIds ?? []);
       const files = db.attachments.filter((a) => a.sessionId === id && ids.has(a.id)).map(info);
       if (files.length) added[0].attachments = files;
       s.messages.push(...added);
       s.updatedAt = now;
+      return added;
     });
-    return json({ messages: added });
+    return json({ messages: saved });
   } catch (err) {
     return fail(err);
   }
