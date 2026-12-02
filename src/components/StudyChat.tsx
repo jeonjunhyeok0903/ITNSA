@@ -370,7 +370,22 @@ export default function StudyChat({
     try {
       await navigator.share({ files: shareFiles, text });
     } catch (err) {
-      if ((err as Error).name !== "AbortError") setError("공유하지 못했어요. 아래 '다시 복사하고 Claude 열기'로 해 주세요.");
+      if ((err as Error).name !== "AbortError") setError("공유하지 못했어요. 아래 순서대로 붙여넣어 주세요.");
+    }
+  }
+
+  const where = android && openPref === "app" ? "Claude 앱" : "Claude 창";
+
+  /** 질문(+문서 내용)을 다시 클립보드에 (이미지를 복사한 뒤 다시 필요할 때) */
+  async function copyQuestion() {
+    if (!claude) return;
+    const files = claude.files ?? [];
+    try {
+      await navigator.clipboard.writeText(claudeFullPrompt(topic, claude.question, files, await ensureTexts(files)));
+      setCopied("text");
+      setTimeout(() => setCopied((c) => (c === "text" ? null : c)), 2500);
+    } catch {
+      setError("복사하지 못했어요. 이 화면을 한 번 클릭한 뒤 다시 눌러 주세요.");
     }
   }
 
@@ -488,19 +503,7 @@ export default function StudyChat({
           <div className="card mx-auto mb-2 flex max-w-[680px] flex-col gap-2 p-3.5">
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold">Claude에서 받은 답 붙여넣기</p>
-                {claude.files?.length ? (
-                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
-                    ① {android && openPref === "app" ? "Claude 앱" : "Claude 탭"} 입력칸에 <b>붙여넣기</b>(Ctrl+V) — 질문과 첨부 문서 내용이 함께 복사돼 있어요.
-                    {claude.files.some((f) => f.kind === "image") && <> ② 아래 이미지의 <b>복사</b>를 누르고 한 번 더 붙여넣기.</>}{" "}
-                    그다음 보내고, 답변 아래 <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요.
-                  </p>
-                ) : (
-                  <p className="mt-0.5 text-xs text-muted">
-                    {android && openPref === "app" ? "Claude 앱" : "Claude 탭"}에서 질문을 보내고(입력칸이 비어 있으면 <b>붙여넣기</b> — 질문이 복사돼 있어요), 답변 아래{" "}
-                    <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요. 이 기록에 저장돼 카드·퀴즈 재료가 돼요.
-                  </p>
-                )}
+                <p className="text-sm font-semibold">Claude로 물어보기</p>
                 <p className="mt-1 truncate text-xs text-muted">질문: {claude.question}</p>
               </div>
               <button type="button" className="text-xs text-muted underline" onClick={closeClaude}>
@@ -508,32 +511,56 @@ export default function StudyChat({
               </button>
             </div>
             {android && claude.files?.some(SHAREABLE) && (
-              <button type="button" className="btn btn-sm self-start" disabled={!shareFiles} onClick={shareToClaude}>
+              <button type="button" className="btn btn-primary btn-sm self-start" disabled={!shareFiles} onClick={shareToClaude}>
                 {shareFiles ? "📤 파일까지 Claude 앱으로 보내기 (공유 → Claude 선택)" : "공유할 파일 준비 중…"}
               </button>
             )}
-            {claude.files?.length ? (
-              <ul className="flex flex-col gap-1">
-                {claude.files.map((f) => (
-                  <li key={f.id} className="flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-xs">
-                    <span className="shrink-0">{f.kind === "image" ? "🖼" : "📄"}</span>
+            {/* 다른 사이트(claude.ai)에 파일을 직접 넣는 건 브라우저가 막아서, 붙여넣기 순서를 크게 보여 준다 */}
+            <ol className="flex flex-col gap-1.5 text-sm">
+              <Step n={1}>
+                <span className="min-w-0 flex-1">
+                  {where} 입력칸을 클릭하고 <Kbd>Ctrl</Kbd>+<Kbd>V</Kbd>
+                  <span className="text-muted">
+                    {" "}
+                    — {claude.files?.some((f) => f.kind !== "image") ? "질문과 문서 내용이" : "질문이"} 복사돼 있어요
+                  </span>
+                </span>
+                <button type="button" className="shrink-0 text-xs font-medium text-accent" onClick={copyQuestion}>
+                  {copied === "text" ? "✓ 복사됨" : "다시 복사"}
+                </button>
+              </Step>
+              {claude.files
+                ?.filter((f) => f.kind !== "image")
+                .map((f) => (
+                  <li key={f.id} className="ml-8 flex items-center gap-2 text-xs text-muted">
+                    <span>📄</span>
                     <span className="min-w-0 flex-1 truncate">{f.name}</span>
-                    {f.kind === "image" ? (
-                      <button type="button" className="shrink-0 font-medium text-accent" onClick={() => copyImageFor(f)}>
-                        {copied === f.id ? "✓ 복사됨" : "복사"}
-                      </button>
-                    ) : (
-                      <span className="shrink-0 text-muted">
-                        {texts[f.id] === undefined ? "내용 불러오는 중…" : texts[f.id].trim() ? "내용 포함됨" : "글을 못 뽑았어요 — 원본을 직접 올려 주세요"}
-                      </span>
-                    )}
-                    <a href={`/api/attachments/${f.id}`} target="_blank" rel="noreferrer" className="shrink-0 text-muted underline">
+                    <span className="shrink-0">
+                      {texts[f.id] === undefined ? "내용 불러오는 중…" : texts[f.id].trim() ? "✓ 내용 함께 복사됨" : "글을 못 뽑았어요 — 원본을 받아 Claude에 끌어다 놓기"}
+                    </span>
+                    <a href={`/api/attachments/${f.id}`} target="_blank" rel="noreferrer" className="shrink-0 underline">
                       원본
                     </a>
                   </li>
                 ))}
-              </ul>
-            ) : null}
+              {claude.files
+                ?.filter((f) => f.kind === "image")
+                .map((f, i) => (
+                  <Step key={f.id} n={2 + i}>
+                    <span className="min-w-0 flex-1 truncate">
+                      🖼 {f.name} <span className="text-muted">이미지 복사 → 다시</span> <Kbd>Ctrl</Kbd>+<Kbd>V</Kbd>
+                    </span>
+                    <button type="button" className="btn btn-sm shrink-0" onClick={() => copyImageFor(f)}>
+                      {copied === f.id ? "✓ 복사됨" : "이미지 복사"}
+                    </button>
+                  </Step>
+                ))}
+              <Step n={2 + (claude.files?.filter((f) => f.kind === "image").length ?? 0)}>
+                <span className="min-w-0 flex-1">
+                  Claude에서 보내기 → 답 아래 <b>복사</b> 버튼 → 아래 칸에 붙여넣고 <b>기록에 추가</b>
+                </span>
+              </Step>
+            </ol>
             <textarea
               className="input min-h-[96px] text-sm"
               placeholder="Claude 답변을 여기에 붙여넣기"
@@ -547,7 +574,7 @@ export default function StudyChat({
                 className="text-xs text-accent underline underline-offset-2"
                 onClick={() => openClaudeFor(claude.question, claude.files ?? [])}
               >
-                {claude.files?.length ? "다시 복사하고 Claude 열기" : "Claude 다시 열기"}
+                {where} 다시 열기
               </button>
               {android && (
                 <label className="flex items-center gap-1 text-xs text-muted">
@@ -666,6 +693,19 @@ export default function StudyChat({
       </div>
     </div>
   );
+}
+
+function Step({ n, children }: { n: number; children: React.ReactNode }) {
+  return (
+    <li className="flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-2">
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-[11px] font-bold text-white">{n}</span>
+      {children}
+    </li>
+  );
+}
+
+function Kbd({ children }: { children: React.ReactNode }) {
+  return <kbd className="rounded border border-line bg-surface px-1 py-px font-sans text-[11px] font-semibold">{children}</kbd>;
 }
 
 function Bubble({ message }: { message: ChatMessage }) {

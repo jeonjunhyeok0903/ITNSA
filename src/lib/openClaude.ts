@@ -41,6 +41,16 @@ export function openClaude(clip: string, prefill: string | null, how: "auto" | "
       `S.browser_fallback_url=${encodeURIComponent(web)};end`;
     return;
   }
-  const w = window.open(web, "mysw-claude");
+  // PC: 화면 오른쪽에 Claude 창을 따로 띄워서 MySW의 안내(붙여넣기 순서)를 보면서 할 수 있게 한다
+  const w = window.open(web, "mysw-claude", sideWindowFeatures());
   w?.focus();
+}
+
+/** 화면 오른쪽 절반 크기의 창 (작은 화면이면 그냥 새 탭) */
+function sideWindowFeatures() {
+  const s = window.screen as Screen & { availLeft?: number; availTop?: number };
+  if (!s?.availWidth || s.availWidth < 1000 || matchMedia("(pointer: coarse)").matches) return undefined;
+  const width = Math.round(s.availWidth * 0.52);
+  const left = (s.availLeft ?? 0) + s.availWidth - width;
+  return `popup=yes,width=${width},height=${s.availHeight},left=${left},top=${s.availTop ?? 0}`;
 }
