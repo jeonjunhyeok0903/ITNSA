@@ -222,8 +222,12 @@ export default function SettingsPage() {
             <button type="button" onClick={openStudio} className="text-accent underline underline-offset-2">
               Google AI Studio 새 창으로 열기
             </button>{" "}
-            (개인 Gmail 계정) → Create API key → 복사 ② 이 화면으로 돌아와 <b className="text-ink">붙여넣기</b> — 저장과 연결 확인까지 자동으로 돼요
+            → Create API key → 복사 ② 이 화면으로 돌아와 <b className="text-ink">붙여넣기</b> — 저장과 연결 확인까지 자동으로 돼요
           </span>
+          <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn">
+            ⚠️ 키는 꼭 <b>개인 Gmail(@gmail.com) 계정</b>으로 만들어 주세요. 학교·회사 계정(예: @학교.hs.kr)으로 만든 키는 무료로 쓸 수 없어서
+            &quot;free tier is not available&quot; 오류가 나요. AI Studio 오른쪽 위에서 계정을 개인 Gmail로 바꾼 뒤 만들면 돼요.
+          </p>
           {cur.geminiKey && !geminiKey && (
             <button type="button" className="self-start text-xs text-accent underline underline-offset-2" disabled={geminiBusy} onClick={() => checkGemini()}>
               지금 키로 연결 확인

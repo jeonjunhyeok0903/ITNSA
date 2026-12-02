@@ -46,7 +46,7 @@ export async function aiStatus(cfg: AiConfig): Promise<AiStatus> {
 export function notReadyMessage(s: AiStatus): string {
   if (s.detail === "no-key")
     return s.provider === "gemini"
-      ? "Gemini API 키가 없어요. 설정에서 무료 키를 넣어 주세요. (aistudio.google.com/apikey)"
+      ? "Gemini API 키가 없어요. 설정에서 무료 키를 넣어 주세요. 키는 개인 Gmail 계정으로 aistudio.google.com/apikey 에서 만들어야 무료예요."
       : "Claude API 키가 없어요. 설정에서 키를 넣어 주세요.";
   if (s.detail === "not-running") return "내 PC AI(Ollama)가 실행 중이 아니에요. 시작 메뉴에서 Ollama를 켜 주세요.";
   if (s.detail === "no-model") return `모델이 없어요. PowerShell에서 \`ollama pull ${s.model}\`을 실행하세요.`;
