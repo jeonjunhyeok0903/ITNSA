@@ -9,7 +9,14 @@ export const metadata: Metadata = {
   title: "MySW — My Study Way",
   description: "AI와 함께 공부하고, 플래시카드로 외우고, 서술형 퀴즈로 확인하는 나만의 학습 공간",
   appleWebApp: { capable: true, title: "MySW", statusBarStyle: "default" },
-  icons: { apple: "/pwa-icon/180" },
+  // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/pwa-icon/192", type: "image/png", sizes: "192x192" },
+    ],
+    apple: "/pwa-icon/180",
+  },
 };
 
 export const viewport: Viewport = {
