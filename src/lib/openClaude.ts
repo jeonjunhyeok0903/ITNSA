@@ -43,7 +43,23 @@ export function openClaude(clip: string, prefill: string | null, how: "auto" | "
   }
   // PC: 화면 오른쪽에 Claude 창을 따로 띄워서 MySW의 안내(붙여넣기 순서)를 보면서 할 수 있게 한다
   const w = window.open(web, "mysw-claude", sideWindowFeatures());
+  if (w) claudeWin = w;
   w?.focus();
+}
+
+/** MySW가 띄운 Claude 창 (닫기 버튼용 — 새로고침하면 잃어버린다) */
+let claudeWin: Window | null = null;
+
+export function claudeWindowOpen() {
+  return !!claudeWin && !claudeWin.closed;
+}
+
+/** 답을 저장한 뒤 Claude 창을 닫는다. 시크릿 채팅이었다면 그 대화는 기록에 남지 않는다 */
+export function closeClaudeWindow() {
+  try {
+    claudeWin?.close();
+  } catch {}
+  claudeWin = null;
 }
 
 /** 화면 오른쪽 절반 크기의 창 (작은 화면이면 그냥 새 탭) */

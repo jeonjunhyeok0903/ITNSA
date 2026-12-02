@@ -104,6 +104,9 @@
   설정 "Claude 커넥터"에서 주소 만들기/새 주소/끊기 (토큰은 암호화 보관 + sha256을 `mcpTokenHash`로).
   서버에 service role 키가 없어서 DB 함수 `supabase/mcp-connector.sql`(`mysw_mcp_read/write`, 토큰 해시 + 학교 계정 확인, anon 실행) 사용 — 실행 완료.
   커넥터 주소가 있으면 Claude 프롬프트에 "save_answer로 topic_id …에 저장해줘"를 붙이고, MySW로 돌아오면 저장된 답을 받아 패널을 닫음
+- 2026-12-03: Claude 기록이 쌓이는 문제 — claude.ai 대화를 다른 사이트에서 지울 방법(공개 API)이 없어서, 패널에 "👻 시크릿 채팅" 안내를 넣고
+  답을 저장하면(직접/커넥터) "Claude 창 닫기" 버튼을 보여 줌(MySW가 띄운 창 핸들로 close, 새로고침하면 핸들 없음 → 버튼 안 나옴).
+  시크릿 채팅은 주소로 켜는 공식 방법이 없음. 시크릿 채팅에서 커넥터가 되는지는 미확인
 
 ## 남은 일 (순서대로)
 1. claude.ai에 커넥터 추가해서 실제로 써 보기 (설정 → Claude 커넥터 → 주소 복사 → claude.ai 커넥터 설정 → 사용자 지정 커넥터 추가)

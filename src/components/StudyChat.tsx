@@ -5,7 +5,7 @@ import Icon from "./Icon";
 import AttachmentChip, { chipMeta } from "./AttachmentChip";
 import { browserSupabase, stageUpload } from "@/lib/supabaseBrowser";
 import { clearDraft, loadDraft, pullDraft, saveDraft } from "@/lib/draft";
-import { claudeOpenPref, isAndroid, openClaude, setClaudeOpenPref } from "@/lib/openClaude";
+import { claudeOpenPref, claudeWindowOpen, closeClaudeWindow, isAndroid, openClaude, setClaudeOpenPref } from "@/lib/openClaude";
 import type { AttachmentInfo, ChatMessage, Source, StudyStreamEvent } from "@/lib/types";
 
 const STARTERS = [
@@ -223,6 +223,7 @@ export default function StudyChat({
     const q = text.trim();
     if ((!q && ready.length === 0) || streaming || uploading) return;
     setError(null);
+    setSavedNote(null);
     changeInput("");
     const attachments = ready.map((p) => p.info!);
     setPending([]);
@@ -342,7 +343,21 @@ export default function StudyChat({
     }
   }
   /** 커넥터로 Claude가 이미 MySW에 저장했으면 기록을 새로 받아오고 패널을 닫는다 */
-  const [savedNote, setSavedNote] = useState(false);
+  /** 답을 저장한 뒤: 누가 저장했는지 + Claude 창 닫기 버튼 */
+  const [savedNote, setSavedNote] = useState<null | "connector" | "manual">(null);
+  const [winOpen, setWinOpen] = useState(false);
+  useEffect(() => {
+    if (!savedNote) return;
+    setWinOpen(claudeWindowOpen());
+    // 닫을 Claude 창이 없으면 잠깐 보여 주고 사라진다
+    if (claudeWindowOpen()) return;
+    const t = setTimeout(() => setSavedNote(null), 6000);
+    return () => clearTimeout(t);
+  }, [savedNote]);
+  function endClaudeChat() {
+    closeClaudeWindow();
+    setSavedNote(null);
+  }
   async function pickUpConnectorSave() {
     const c = claudeRef.current;
     if (!c || !connector) return false;
@@ -365,8 +380,7 @@ export default function StudyChat({
       }
       setMessages(session.messages);
       changeClaude(null);
-      setSavedNote(true);
-      setTimeout(() => setSavedNote(false), 6000);
+      setSavedNote("connector");
       onAssistantMessage?.();
       return true;
     } catch {
@@ -416,6 +430,7 @@ export default function StudyChat({
     changeInput("");
     setPending([]); // 첨부는 Claude 쪽으로 옮겨 감 (답을 저장하면 이 질문에 붙는다)
     setError(null);
+    setSavedNote(null);
     openClaudeFor(question, files);
   }
 
@@ -505,6 +520,7 @@ export default function StudyChat({
       if (!res.ok || !data.messages) throw new Error(data.error || "저장 실패");
       setMessages((m) => [...m, ...data.messages!]);
       changeClaude(null);
+      setSavedNote("manual");
       onAssistantMessage?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -587,7 +603,21 @@ export default function StudyChat({
       {/* 입력창 (Figma: Composer) */}
       <div className="px-3 pb-3 sm:px-6 sm:pb-5">
         {savedNote && (
-          <p className="mx-auto mb-2 max-w-[680px] rounded-xl bg-good-soft px-4 py-2.5 text-sm text-good">✓ Claude가 커넥터로 MySW에 답을 저장했어요.</p>
+          <div className="mx-auto mb-2 flex max-w-[680px] flex-wrap items-center gap-2 rounded-xl bg-good-soft px-4 py-2.5 text-sm text-good">
+            <span className="min-w-0 flex-1">
+              {savedNote === "connector" ? "✓ Claude가 커넥터로 MySW에 답을 저장했어요." : "✓ Claude 답을 기록에 저장했어요."}
+            </span>
+            {winOpen ? (
+              <>
+                <button type="button" className="btn btn-sm shrink-0" onClick={endClaudeChat} title="시크릿 채팅이었다면 이 대화는 Claude 기록에 남지 않아요">
+                  Claude 창 닫기
+                </button>
+                <button type="button" className="shrink-0 text-xs text-muted underline" onClick={() => setSavedNote(null)}>
+                  계속 쓰기
+                </button>
+              </>
+            ) : null}
+          </div>
         )}
         {claude && (
           <div className="card mx-auto mb-2 flex max-w-[680px] flex-col gap-2 p-3.5">
@@ -606,6 +636,10 @@ export default function StudyChat({
               </button>
             )}
             {/* 다른 사이트(claude.ai)에 파일을 직접 넣는 건 브라우저가 막아서, 붙여넣기 순서를 크게 보여 준다 */}
+            <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">
+              👻 Claude 기록에 안 남기려면: 붙여넣기 전에 {where} <b>오른쪽 위 유령 아이콘(시크릿 채팅)</b>을 먼저 누르세요.
+              {android ? "" : " 저장한 뒤 MySW에서 Claude 창을 닫으면 그 대화는 사라져요."}
+            </p>
             <ol className="flex flex-col gap-1.5 text-sm">
               <Step n={1}>
                 <span className="min-w-0 flex-1">
