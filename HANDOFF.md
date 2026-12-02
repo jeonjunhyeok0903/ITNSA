@@ -96,9 +96,18 @@
 - 2026-12-02: **앱 설치(PWA)** — 서비스 워커 `public/sw.js`(화면 파일만 캐시, 데이터·API는 항상 서버) 추가,
   proxy matcher에서 `sw.js` 제외(전엔 로그인 화면으로 리다이렉트돼서 설치가 안 떴음). `src/components/InstallApp.tsx`:
   크롬·엣지는 "📲 앱 설치" 버튼, 아이폰은 공유→홈 화면에 추가 안내, 카카오톡 등 앱 안 브라우저는 크롬으로 열기 안내 (홈 배너 + 설정 카드)
+- 2026-12-02: Claude로 물어보기 개선 — Gemini가 못 답한 질문을 "이어서" 물을 때 그 질문의 첨부(PDF 글·이미지)도 함께,
+  답은 그 질문 아래에만 붙임(`continueId`). PC는 Claude를 화면 오른쪽 옆 창으로 열고 패널에 번호 순서(Ctrl+V → 이미지 복사 → 답 가져오기).
+  Claude에서 답을 복사하고 MySW로 돌아오면 클립보드에서 답을 자동으로 채움. 안드로이드는 공유로 파일 자체를 Claude 앱에 보내기 버튼
+- 2026-12-02: **claude.ai 커넥터(원격 MCP)** — `POST /api/mcp/<비밀토큰>` (Streamable HTTP, JSON 응답, 인증 없음 = 주소 속 토큰).
+  도구: `list_topics`, `get_topic`, `save_answer`(주제 id/이름에 질문+답 저장, 답 못 받은 같은 질문이면 답만 붙임), `add_flashcards`.
+  설정 "Claude 커넥터"에서 주소 만들기/새 주소/끊기 (토큰은 암호화 보관 + sha256을 `mcpTokenHash`로).
+  서버에 service role 키가 없어서 DB 함수 `supabase/mcp-connector.sql`(`mysw_mcp_read/write`, 토큰 해시 + 학교 계정 확인, anon 실행) 사용 — 실행 완료.
+  커넥터 주소가 있으면 Claude 프롬프트에 "save_answer로 topic_id …에 저장해줘"를 붙이고, MySW로 돌아오면 저장된 답을 받아 패널을 닫음
 
 ## 남은 일 (순서대로)
-1. 실제 폰에서 확인: 앱 설치 버튼, 임시저장 폰↔PC, 안드로이드 Claude 앱 열기·이미지 복사
+1. claude.ai에 커넥터 추가해서 실제로 써 보기 (설정 → Claude 커넥터 → 주소 복사 → claude.ai 커넥터 설정 → 사용자 지정 커넥터 추가)
+1. 실제 폰에서 확인: 앱 설치 버튼, 임시저장 폰↔PC, 안드로이드 Claude 앱 열기·공유로 파일 보내기, 클립보드 답 가져오기
 2. 노션 "주제별 페이지"·"한 페이지에 계속" 방식 실제로 보내 보기
 3. (선택) 자동 테스트 추가 — 기능이 많아져서 고칠 때 다른 곳이 깨질 위험
 4. (선택) 사용자 늘면 Supabase custom SMTP(Resend 등)로 메일 한도 해제 (비밀번호 찾기 링크 메일)
