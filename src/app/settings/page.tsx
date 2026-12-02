@@ -495,7 +495,7 @@ const STATE_LABEL: Record<ModelState["state"], [string, string]> = {
   ok: ["사용 가능", "bg-good-soft text-good"],
   daily: ["오늘 한도 끝", "bg-bad-soft text-bad"],
   minute: ["잠깐 쉬는 중(분당 한도)", "bg-warn-soft text-warn"],
-  busy: ["구글 쪽 붐빔", "bg-warn-soft text-warn"],
+  busy: ["붐빔·느림", "bg-warn-soft text-warn"],
   error: ["오류", "bg-surface-2 text-muted"],
 };
 

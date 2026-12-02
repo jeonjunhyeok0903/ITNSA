@@ -216,7 +216,7 @@ const healthCache = new Map<string, { at: number; result: Promise<GeminiModelSta
 export function geminiHealth(cfg: AiConfig, fresh = false): Promise<GeminiModelState[]> {
   const hit = healthCache.get(cfg.geminiKey);
   if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.result;
-  const result = testGemini(cfg).then((rows) =>
+  const result = testGemini(cfg, 8_000).then((rows) =>
     rows
       .filter((r) => r.ok || !/^404/.test(r.error ?? ""))
       .map((r): GeminiModelState => {
@@ -233,7 +233,7 @@ export function geminiHealth(cfg: AiConfig, fresh = false): Promise<GeminiModelS
 }
 
 /** 설정 화면 "연결 확인": 후보 모델마다 아주 짧은 요청을 보내 결과와 걸린 시간을 알려 준다 (키는 돌려주지 않음) */
-export async function testGemini(cfg: AiConfig) {
+export async function testGemini(cfg: AiConfig, timeoutMs = 25_000) {
   const models = await candidateModels(cfg.geminiKey, cfg.geminiModel || DEFAULT_GEMINI_MODEL, 10);
   return Promise.all(
     models.map(async (m) => {
@@ -242,7 +242,7 @@ export async function testGemini(cfg: AiConfig) {
         const res = await client(cfg.geminiKey).models.generateContent({
           model: m,
           contents: "Reply with the single word: ok",
-          config: { abortSignal: AbortSignal.timeout(25_000) },
+          config: { abortSignal: AbortSignal.timeout(timeoutMs) },
         });
         return { model: m, ok: true, ms: Date.now() - t0, reply: (res.text ?? "").slice(0, 40) };
       } catch (err) {
