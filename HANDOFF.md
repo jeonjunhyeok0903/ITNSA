@@ -63,6 +63,9 @@
   → 2026-12-02 사용자가 "Confirm email" 끔 (`mailer_autoconfirm:true`, 가입 즉시 로그인)
 - 2026-12-02: "Claude로 물어보기"(`src/lib/openClaude.ts`) — 안드로이드는 intent로 로그인된 Claude 앱(`com.anthropic.claude`)을 열고
   (없으면 브라우저), PC는 새 탭 대신 `mysw-claude` 탭 하나를 재사용. 질문은 항상 클립보드에도 복사. 안드로이드 패널에 "Claude 앱으로 열기" 체크
+- 2026-12-02: Claude로 물어볼 때 첨부 파일도 전달 — 첨부가 있으면 질문 + 문서에서 뽑은 글(`GET /api/attachments/:id?format=text`,
+  최대 15만 자)을 클립보드에 복사하고 빈 claude.ai 대화를 연다(붙여넣기). 이미지는 패널의 "복사"(PNG로 클립보드)로 따로 붙여넣기,
+  "원본" 링크로 끌어다 놓기도 가능. 답을 저장하면 첨부가 그 질문에 붙음(`POST /api/sessions/:id {attachmentIds}`)
 
 ## 남은 일 (순서대로)
 1. 실제 사용하며 확인: Claude API 키로 각 모델 호출

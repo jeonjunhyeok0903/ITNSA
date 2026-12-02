@@ -7,8 +7,9 @@
 const CLAUDE_ANDROID_PACKAGE = "com.anthropic.claude";
 const PREF_KEY = "mysw:claude-open"; // "app" | "browser"
 
-export function claudeWebUrl(prompt: string) {
-  return `https://claude.ai/new?q=${encodeURIComponent(prompt)}`;
+/** prompt가 없으면 빈 새 대화 (첨부 내용처럼 주소에 다 못 넣는 글은 클립보드로 붙여넣기) */
+export function claudeWebUrl(prompt?: string) {
+  return prompt ? `https://claude.ai/new?q=${encodeURIComponent(prompt)}` : "https://claude.ai/new";
 }
 
 export const isAndroid = () => typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
@@ -26,9 +27,13 @@ export function setClaudeOpenPref(v: "app" | "browser") {
   } catch {}
 }
 
-export function openClaude(prompt: string, how: "auto" | "browser" = "auto") {
-  navigator.clipboard?.writeText(prompt).catch(() => {});
-  const web = claudeWebUrl(prompt);
+/**
+ * clip: 클립보드에 넣을 전체 글 (질문 + 첨부 자료 내용)
+ * prefill: 주소(?q=)로 Claude 입력칸에 미리 채울 글. null이면 빈 대화를 열고 붙여넣기로
+ */
+export function openClaude(clip: string, prefill: string | null, how: "auto" | "browser" = "auto") {
+  navigator.clipboard?.writeText(clip).catch(() => {});
+  const web = claudeWebUrl(prefill ?? undefined);
   if (how === "auto" && isAndroid() && claudeOpenPref() === "app") {
     const path = web.replace(/^https:\/\//, "");
     window.location.href =

@@ -22,6 +22,52 @@ function claudePrompt(topic: string, question: string) {
   return `[공부 주제: ${topic}]\n${question}\n\n한국어로, 초보자도 이해하기 쉽게 예시를 들어 설명해줘.`.slice(0, 1800);
 }
 
+/** Claude에 붙여넣을 첨부 자료 글의 최대 길이 (긴 글은 Claude가 첨부처럼 받아 준다) */
+const CLAUDE_DOCS_MAX = 150_000;
+const KIND_LABEL: Record<string, string> = { pdf: "PDF", docx: "Word", text: "텍스트", image: "이미지" };
+
+/** 질문 + 첨부 파일에서 뽑은 글 (이미지는 따로 붙여넣기) */
+function claudeFullPrompt(topic: string, question: string, files: AttachmentInfo[], texts: Record<string, string>) {
+  const base = claudePrompt(topic, question);
+  const docs = files.filter((f) => f.kind !== "image" && texts[f.id]?.trim());
+  const images = files.filter((f) => f.kind === "image");
+  if (!docs.length && !images.length) return base;
+  let out = base;
+  if (docs.length) {
+    out += `\n\n아래는 내가 첨부한 자료(${docs.map((d) => d.name).join(", ")})에서 뽑은 글이야. 이 내용을 바탕으로 답해줘.`;
+    let left = CLAUDE_DOCS_MAX;
+    for (const d of docs) {
+      const body = texts[d.id].trim();
+      const cut = body.slice(0, Math.max(left, 0));
+      out += `\n\n===== 첨부: ${d.name} (${KIND_LABEL[d.kind]}${d.pages ? ` · ${d.pages}쪽` : ""}) =====\n${cut}${cut.length < body.length ? "\n…(너무 길어서 여기까지)" : ""}`;
+      left -= cut.length;
+    }
+  }
+  if (images.length) out += `\n\n(이미지 ${images.length}개(${images.map((i) => i.name).join(", ")})는 이어서 붙여넣을게. 이미지 내용도 함께 참고해줘.)`;
+  return out;
+}
+
+/** 이미지를 PNG로 바꿔 클립보드에 복사 (Claude 입력칸에 바로 붙여넣기용) */
+function copyImage(id: string) {
+  const png = (async () => {
+    const blob = await fetch(`/api/attachments/${id}`).then((r) => {
+      if (!r.ok) throw new Error("이미지를 불러오지 못했어요");
+      return r.blob();
+    });
+    if (blob.type === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement("canvas");
+    canvas.width = bmp.width;
+    canvas.height = bmp.height;
+    canvas.getContext("2d")!.drawImage(bmp, 0, 0);
+    return await new Promise<Blob>((ok, bad) => canvas.toBlob((b) => (b ? ok(b) : bad(new Error("변환 실패"))), "image/png"));
+  })();
+  // 사용자 클릭 직후에 write를 불러야 해서 Promise를 그대로 넘긴다
+  return navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+}
+
+type ClaudeState = { question: string; answer: string; saving: boolean; files?: AttachmentInfo[] };
+
 type Pending = { key: string; name: string; status: "uploading" | "ready" | "error"; info?: AttachmentInfo; error?: string };
 
 export default function StudyChat({
@@ -42,7 +88,19 @@ export default function StudyChat({
   const [streaming, setStreaming] = useState<{ text: string; status: string; sources: Source[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   // claude.ai(Claude Pro)로 물어보고 답을 붙여넣어 가져오기 (API 키 없이 Claude 쓰기)
-  const [claude, setClaude] = useState<{ question: string; answer: string; saving: boolean } | null>(null);
+  const [claude, setClaude] = useState<ClaudeState | null>(null);
+  // 첨부 파일에서 뽑은 글 (Claude에 같이 붙여넣기용) — id → 글
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [copied, setCopied] = useState<string | null>(null);
+  const fetchingTexts = useRef(new Set<string>());
+  function loadText(f: AttachmentInfo) {
+    if (f.kind === "image" || fetchingTexts.current.has(f.id)) return;
+    fetchingTexts.current.add(f.id);
+    fetch(`/api/attachments/${f.id}?format=text`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ text: string }>) : { text: "" }))
+      .then(({ text }) => setTexts((t) => ({ ...t, [f.id]: text })))
+      .catch(() => setTexts((t) => ({ ...t, [f.id]: "" })));
+  }
   const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -61,16 +119,16 @@ export default function StudyChat({
   useEffect(() => {
     const q = loadDraft<string>(chatKey);
     if (q) setInput(q);
-    const c = loadDraft<{ question: string; answer: string }>(claudeKey);
-    if (c?.question) setClaude({ question: c.question, answer: c.answer ?? "", saving: false });
+    const c = loadDraft<{ question: string; answer: string; files?: AttachmentInfo[] }>(claudeKey);
+    if (c?.question) setClaude({ question: c.question, answer: c.answer ?? "", saving: false, files: c.files });
   }, [chatKey, claudeKey]);
   const changeInput = (v: string) => {
     setInput(v);
     saveDraft(chatKey, v);
   };
-  const changeClaude = (c: { question: string; answer: string; saving: boolean } | null) => {
+  const changeClaude = (c: ClaudeState | null) => {
     setClaude(c);
-    if (c) saveDraft(claudeKey, { question: c.question, answer: c.answer });
+    if (c) saveDraft(claudeKey, { question: c.question, answer: c.answer, files: c.files });
     else clearDraft(claudeKey);
   };
 
@@ -111,7 +169,9 @@ export default function StudyChat({
           }
           const data = (await res.json()) as { attachments?: AttachmentInfo[]; error?: string };
           if (!res.ok || !data.attachments?.[0]) throw new Error(data.error || "업로드 실패");
-          setPending((p) => p.map((x) => (x.key === items[i].key ? { ...x, status: "ready", info: data.attachments![0] } : x)));
+          const att = data.attachments[0];
+          loadText(att); // Claude로 물어볼 때 바로 붙여넣을 수 있게 미리 받아 둔다
+          setPending((p) => p.map((x) => (x.key === items[i].key ? { ...x, status: "ready", info: att } : x)));
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
           setPending((p) => p.map((x) => (x.key === items[i].key ? { ...x, status: "error", error: msg } : x)));
@@ -127,6 +187,14 @@ export default function StudyChat({
 
   const ready = pending.filter((p) => p.status === "ready" && p.info);
   const uploading = pending.some((p) => p.status === "uploading");
+  // 첨부 글을 아직 받는 중이면 Claude 버튼을 잠깐 막는다 (빠진 채로 복사되지 않게)
+  const textsLoading = ready.some((p) => p.info!.kind !== "image" && texts[p.info!.id] === undefined);
+
+  // 새로고침 뒤에도 "Claude 다시 열기"가 첨부 글을 함께 복사하도록 다시 받아 둔다
+  useEffect(() => {
+    claude?.files?.forEach(loadText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claude?.files]);
 
   async function send(text: string) {
     const q = text.trim();
@@ -199,14 +267,41 @@ export default function StudyChat({
     }
   }
 
-  /** claude.ai 새 대화를 질문이 채워진 채로 연다 */
+  /**
+   * claude.ai 새 대화를 연다. 첨부가 없으면 질문을 입력칸에 채워서,
+   * 첨부가 있으면 질문 + 첨부 글 전체를 클립보드에 복사하고 빈 대화를 연다 (주소에는 다 못 넣으므로)
+   */
+  function openClaudeFor(question: string, files: AttachmentInfo[]) {
+    const full = claudeFullPrompt(topic, question, files, texts);
+    openClaude(full, files.length ? null : full);
+  }
+
   function askClaude() {
+    if (textsLoading || uploading) return;
     const lastQ = [...messages].reverse().find((m) => m.role === "user")?.content;
     const question = input.trim() || lastQ || `${topic}의 핵심 개념을 설명해줘`;
+    const files = ready.map((p) => p.info!);
     // 패널(답 붙여넣기)을 먼저 저장해 둔다 — 안드로이드는 Claude 앱으로 넘어가므로
-    changeClaude({ question, answer: "", saving: false });
+    changeClaude({ question, answer: "", saving: false, files: files.length ? files : undefined });
     changeInput("");
-    openClaude(claudePrompt(topic, question)); // 질문은 클립보드에도 복사됨
+    setPending([]); // 첨부는 Claude 쪽으로 옮겨 감 (답을 저장하면 이 질문에 붙는다)
+    openClaudeFor(question, files);
+  }
+
+  function closeClaude() {
+    // Claude 답을 저장하지 않고 닫으면, 같이 보냈던 (아직 어디에도 안 쓴) 첨부는 지운다
+    claude?.files?.forEach((f) => fetch(`/api/attachments/${f.id}`, { method: "DELETE" }).catch(() => {}));
+    changeClaude(null);
+  }
+
+  async function copyImageFor(f: AttachmentInfo) {
+    try {
+      await copyImage(f.id);
+      setCopied(f.id);
+      setTimeout(() => setCopied((c) => (c === f.id ? null : c)), 2500);
+    } catch {
+      setError("이미지를 복사하지 못했어요. '원본'을 눌러 열고 Claude로 끌어다 놓아 주세요.");
+    }
   }
 
   async function saveClaudeAnswer() {
@@ -217,7 +312,7 @@ export default function StudyChat({
       const res = await fetch(`/api/sessions/${sessionId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question: claude.question, answer: claude.answer }),
+        body: JSON.stringify({ question: claude.question, answer: claude.answer, attachmentIds: claude.files?.map((f) => f.id) }),
       });
       const data = (await res.json()) as { messages?: ChatMessage[]; error?: string };
       if (!res.ok || !data.messages) throw new Error(data.error || "저장 실패");
@@ -300,16 +395,46 @@ export default function StudyChat({
             <div className="flex items-start gap-2">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">Claude에서 받은 답 붙여넣기</p>
-                <p className="mt-0.5 text-xs text-muted">
-                  {android && openPref === "app" ? "Claude 앱" : "Claude 탭"}에서 질문을 보내고(입력칸이 비어 있으면 <b>붙여넣기</b> — 질문이 복사돼 있어요), 답변 아래{" "}
-                  <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요. 이 기록에 저장돼 카드·퀴즈 재료가 돼요.
-                </p>
+                {claude.files?.length ? (
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted">
+                    ① {android && openPref === "app" ? "Claude 앱" : "Claude 탭"} 입력칸에 <b>붙여넣기</b>(Ctrl+V) — 질문과 첨부 문서 내용이 함께 복사돼 있어요.
+                    {claude.files.some((f) => f.kind === "image") && <> ② 아래 이미지의 <b>복사</b>를 누르고 한 번 더 붙여넣기.</>}{" "}
+                    그다음 보내고, 답변 아래 <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요.
+                  </p>
+                ) : (
+                  <p className="mt-0.5 text-xs text-muted">
+                    {android && openPref === "app" ? "Claude 앱" : "Claude 탭"}에서 질문을 보내고(입력칸이 비어 있으면 <b>붙여넣기</b> — 질문이 복사돼 있어요), 답변 아래{" "}
+                    <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요. 이 기록에 저장돼 카드·퀴즈 재료가 돼요.
+                  </p>
+                )}
                 <p className="mt-1 truncate text-xs text-muted">질문: {claude.question}</p>
               </div>
-              <button type="button" className="text-xs text-muted underline" onClick={() => changeClaude(null)}>
+              <button type="button" className="text-xs text-muted underline" onClick={closeClaude}>
                 닫기
               </button>
             </div>
+            {claude.files?.length ? (
+              <ul className="flex flex-col gap-1">
+                {claude.files.map((f) => (
+                  <li key={f.id} className="flex items-center gap-2 rounded-lg bg-surface-2 px-2.5 py-1.5 text-xs">
+                    <span className="shrink-0">{f.kind === "image" ? "🖼" : "📄"}</span>
+                    <span className="min-w-0 flex-1 truncate">{f.name}</span>
+                    {f.kind === "image" ? (
+                      <button type="button" className="shrink-0 font-medium text-accent" onClick={() => copyImageFor(f)}>
+                        {copied === f.id ? "✓ 복사됨" : "복사"}
+                      </button>
+                    ) : (
+                      <span className="shrink-0 text-muted">
+                        {texts[f.id] === undefined ? "내용 불러오는 중…" : texts[f.id].trim() ? "내용 포함됨" : "글을 못 뽑았어요 — 원본을 직접 올려 주세요"}
+                      </span>
+                    )}
+                    <a href={`/api/attachments/${f.id}`} target="_blank" rel="noreferrer" className="shrink-0 text-muted underline">
+                      원본
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <textarea
               className="input min-h-[96px] text-sm"
               placeholder="Claude 답변을 여기에 붙여넣기"
@@ -321,9 +446,9 @@ export default function StudyChat({
               <button
                 type="button"
                 className="text-xs text-accent underline underline-offset-2"
-                onClick={() => openClaude(claudePrompt(topic, claude.question))}
+                onClick={() => openClaudeFor(claude.question, claude.files ?? [])}
               >
-                Claude 다시 열기
+                {claude.files?.length ? "다시 복사하고 Claude 열기" : "Claude 다시 열기"}
               </button>
               {android && (
                 <label className="flex items-center gap-1 text-xs text-muted">
@@ -412,10 +537,10 @@ export default function StudyChat({
               type="button"
               className="inline-flex items-center gap-1.5 rounded-lg bg-surface-2 px-2.5 py-1.5 text-[13px] font-medium text-muted transition-colors hover:text-ink disabled:opacity-40"
               onClick={askClaude}
-              disabled={!!streaming}
-              title="claude.ai(Claude Pro)에서 물어보고 답을 가져와요 · API 키 필요 없음"
+              disabled={!!streaming || uploading || textsLoading}
+              title="claude.ai(Claude Pro)에서 물어보고 답을 가져와요 · 첨부 파일 내용도 함께 · API 키 필요 없음"
             >
-              Claude로 물어보기
+              {uploading || textsLoading ? "첨부 준비 중…" : ready.length ? `Claude로 물어보기 (첨부 ${ready.length})` : "Claude로 물어보기"}
             </button>
             <span className="ml-auto" />
             {streaming ? (

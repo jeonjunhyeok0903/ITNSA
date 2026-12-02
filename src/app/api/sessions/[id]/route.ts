@@ -3,7 +3,7 @@ import { newId, nowIso } from "@/lib/db";
 import type { ChatMessage } from "@/lib/types";
 import { fail, json } from "@/lib/http";
 import { hideAnswers } from "@/lib/quiz";
-import { removeFile } from "@/lib/attachments";
+import { info, removeFile } from "@/lib/attachments";
 import { cleanCategory } from "@/lib/category";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -34,7 +34,7 @@ export async function POST(req: Request, { params }: Ctx) {
   try {
     const ctx = await requireCtx();
     const { id } = await params;
-    const body = (await req.json()) as { question?: string; answer?: string };
+    const body = (await req.json()) as { question?: string; answer?: string; attachmentIds?: string[] };
     const question = (body.question ?? "").trim().slice(0, 4000);
     const answer = (body.answer ?? "").trim().slice(0, 100_000);
     if (!answer) return json({ error: "Claude 답변을 붙여넣어 주세요." }, 400);
@@ -46,6 +46,10 @@ export async function POST(req: Request, { params }: Ctx) {
     await ctx.db.write((db) => {
       const s = db.sessions.find((x) => x.id === id);
       if (!s) throw new Error("학습 세션을 찾을 수 없습니다.");
+      // Claude에 같이 보낸 첨부 파일을 질문에 붙여 둔다 (기록에서 원본을 다시 열 수 있게)
+      const ids = new Set(body.attachmentIds ?? []);
+      const files = db.attachments.filter((a) => a.sessionId === id && ids.has(a.id)).map(info);
+      if (files.length) added[0].attachments = files;
       s.messages.push(...added);
       s.updatedAt = now;
     });
