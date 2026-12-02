@@ -54,6 +54,25 @@ function daySessions(db: DB, date: string) {
   return db.sessions.filter((s) => ids.has(s.id) && s.messages.length > 0);
 }
 
+/** 노션은 콜아웃·토글 안의 **굵게**를 글자 그대로 보여 주므로 <b>로 바꾼다 (코드 블록은 건드리지 않음) */
+function tidy(md: string) {
+  return md
+    .split(/(```[\s\S]*?```)/)
+    .map((part, i) => (i % 2 ? part : part.replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>")))
+    .join("");
+}
+
+const esc = (t: string) => t.replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** 플래시카드는 AI에게 맡기지 않고 전부 그대로 토글로 붙인다 */
+function cardsSection(db: DB, sessions: StudySession[], on: boolean) {
+  if (!on) return "";
+  const cards = db.flashcards.filter((c) => sessions.some((s) => s.id === c.sessionId));
+  if (!cards.length) return "";
+  const items = cards.map((c) => `<toggle>\nQ: ${esc(c.front)}\n\nA: ${esc(c.back)}\n</toggle>`);
+  return `\n\n## 🃏 플래시카드 (${cards.length})\n\n${items.join("\n\n")}`;
+}
+
 /** 노션 기록 표시용 키 — 날짜별 페이지는 날짜, 주제별 페이지는 topic:<세션id> */
 const topicKey = (id: string) => `topic:${id}`;
 
@@ -86,7 +105,7 @@ export async function exportDayViaMcp(ctx: Ctx, date: string): Promise<{ url: st
       const known = (await ctx.db.read()).notionExports.find((e) => e.date === topicKey(s.id));
       let pageId = known?.pageId ?? "";
       let url = known?.url ?? "";
-      const section = `## ${day}\n\n${doc.content}\n\n---`;
+      const section = `## ${day}\n\n${tidy(doc.content)}${cardsSection(db, [s], include.cards)}\n\n---`;
       if (pageId) {
         try {
           await callNotionTool(ctx, "notion-update-page", {
@@ -123,6 +142,7 @@ export async function exportDayViaMcp(ctx: Ctx, date: string): Promise<{ url: st
   const material = sessions.map((s) => sessionMaterial(db, s, date)).join("\n\n=====\n\n");
   const heading = `${day} 학습 기록 — ${sessions.map((s) => s.topic).join(", ")}`.slice(0, 80);
   const doc = await organizeForNotion(ctx.ai, material, { style, include, heading });
+  doc.content = tidy(doc.content) + cardsSection(db, sessions, include.cards);
 
   if (layout === "append") {
     await callNotionTool(ctx, "notion-update-page", {

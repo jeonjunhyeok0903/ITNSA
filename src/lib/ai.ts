@@ -307,7 +307,7 @@ const STYLE_GUIDE: Record<NotionStyle, string> = {
 };
 
 const NOTION_MD_RULES = `노션 마크다운 규칙 (반드시 지키기):
-- 일반 마크다운: ## / ### 제목, - 글머리표, 1. 번호, **굵게**, 표(| a | b |), \`코드\`, 코드 블록은 \`\`\` 으로 감싸기, --- 구분선
+- 일반 마크다운: ## / ### 제목, - 글머리표, 1. 번호, 굵게는 <b>글</b>, 표(| a | b |), \`코드\`, 코드 블록은 \`\`\` 으로 감싸기, --- 구분선
 - 토글: <toggle>제목 글\n\n안쪽 내용\n</toggle> (제목 다음에 빈 줄, 안쪽은 일반 마크다운)
 - 콜아웃: <callout icon="💡" color="yellow_bg">\n내용\n</callout>
 - 이 밖의 HTML 태그(<div>, <details>, <br> 등)는 쓰지 말 것. 페이지 제목(# 한 개짜리)은 content에 넣지 말 것`;
@@ -320,7 +320,7 @@ export async function organizeForNotion(
 ) {
   const b = backend(cfg);
   const extras = [
-    opts.include.cards ? "- 플래시카드가 있으면 마지막에 '🃏 플래시카드' 섹션으로, 각 카드를 <toggle>앞면\n\n뒷면</toggle>으로" : "- 플래시카드는 넣지 말 것",
+    "- 플래시카드 섹션은 만들지 말 것 (앱이 따로 붙임)",
     opts.include.quiz ? "- 채점한 퀴즈가 있으면 '📝 퀴즈 복습' 섹션: 틀렸거나 부분 정답인 문제 위주로 내 답의 문제점과 모범 답안을 짧게" : "- 퀴즈 결과는 넣지 말 것",
     opts.include.sources ? "- 참고 자료 링크가 있으면 맨 끝에 '🔗 참고 자료' 목록으로 [제목](주소)" : "- 참고 자료 링크는 넣지 말 것",
   ].join("\n");
