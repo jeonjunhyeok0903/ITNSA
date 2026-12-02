@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import NotionIcon from "@/components/NotionIcon";
+import InstallApp from "@/components/InstallApp";
 
 type ProviderChoice = "auto" | "ollama" | "gemini";
 type Layout = "daily" | "topic" | "append";
@@ -249,6 +250,11 @@ export default function SettingsPage() {
       </section>
 
       <NotionSection notion={cur.notion} onChange={(n) => setCur({ ...cur, notion: n })} setMsg={setMsg} />
+
+      <section className="card flex flex-col gap-3 p-5">
+        <h2 className="text-base font-bold">앱 설치</h2>
+        <InstallApp variant="card" />
+      </section>
 
       <section className="card flex flex-col gap-3 p-5">
         <h2 className="text-base font-bold">내 기록 백업</h2>

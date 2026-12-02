@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Icon, { type IconName } from "./Icon";
 import Logo from "./Logo";
+import "./InstallApp"; // 모든 화면에서 서비스 워커 등록 + 설치 신호 받기
 
 type Props = {
   sessions: { id: string; topic: string }[];

@@ -8,6 +8,7 @@ import NewTopicForm from "./NewTopicForm";
 import DeleteSessionButton from "@/components/DeleteSessionButton";
 import CategoryChips from "@/components/CategoryChips";
 import SearchBox from "@/components/SearchBox";
+import InstallApp from "@/components/InstallApp";
 import { categoriesOf, inCategory, NO_CATEGORY } from "@/lib/category";
 
 export const dynamic = "force-dynamic";
@@ -40,6 +41,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
           </Link>
         </div>
       )}
+
+      <InstallApp variant="banner" />
 
       <section className="flex flex-col gap-1.5">
         <p className="text-[13px] font-medium text-muted">
