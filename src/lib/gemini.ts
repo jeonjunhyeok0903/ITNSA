@@ -29,6 +29,17 @@ function client(key: string) {
   return c;
 }
 
+/** Gemini 무료 하루 한도가 다시 채워지는 시각 (미국 태평양 시간 자정) → 한국 시간 표시 */
+export function geminiResetLabel(now = new Date()) {
+  const pt = new Date(now.toLocaleString("en-US", { timeZone: "America/Los_Angeles" }));
+  const offsetMs = now.getTime() - pt.getTime(); // PT와 UTC 차이 (서머타임 반영)
+  const nextMidnightPt = new Date(pt);
+  nextMidnightPt.setHours(24, 0, 0, 0);
+  const reset = new Date(nextMidnightPt.getTime() + offsetMs);
+  return reset.toLocaleString("ko-KR", { timeZone: "Asia/Seoul", hour: "numeric", minute: "2-digit", weekday: "short" });
+}
+
+
 function friendly(err: unknown): Error {
   if (err instanceof ApiError) {
     if ((err.status === 400 || err.status === 401) && /api.?key|credential|unauth/i.test(err.message)) return new Error("Gemini API 키가 올바르지 않습니다. 설정에서 다시 확인해 주세요.");
@@ -37,7 +48,11 @@ function friendly(err: unknown): Error {
       const model = err.message.match(/model["\\:\s]+([a-z0-9.-]+)/)?.[1] ?? "";
       if (/limit:\s*0\b/.test(err.message))
         return new Error(`이 Gemini 모델(${model || "?"})은 무료로 쓸 수 없는 모델이에요. (${quota})`);
-      return new Error(`Gemini 무료 사용량 한도에 걸렸어요. 1분쯤 뒤에 다시 시도하거나, 하루 한도라면 내일 다시 써 주세요. (${model} ${quota})`.trim());
+      if (/PerDay/i.test(quota))
+        return new Error(
+          `오늘 Gemini 무료 한도를 다 썼어요. ${geminiResetLabel()}(한국 시간)에 다시 채워져요. 그동안은 "Claude로 물어보기"를 써 주세요. (${model})`,
+        );
+      return new Error(`Gemini 무료 사용량(분당 한도)에 걸렸어요. 1분쯤 뒤에 다시 시도하거나 "Claude로 물어보기"를 써 주세요. (${model} ${quota})`.trim());
     }
     if (err.status === 403) {
       // 원인이 여러 가지라(키 제한, API 미사용 설정, 모델 권한) Gemini 원문을 같이 보여 준다
@@ -194,6 +209,29 @@ class SlowModelError extends Error {
 const tryNextModel = (err: unknown) =>
   err instanceof SlowModelError || (err instanceof ApiError && [404, 429, 500, 503].includes(err.status));
 
+export type GeminiModelState = { model: string; state: "ok" | "daily" | "minute" | "busy" | "error"; ms: number };
+const healthCache = new Map<string, { at: number; result: Promise<GeminiModelState[]> }>();
+
+/** 설정 화면 "Gemini 상태": 모델마다 지금 쓸 수 있는지 / 오늘 한도를 다 썼는지 (2분 기억) */
+export function geminiHealth(cfg: AiConfig, fresh = false): Promise<GeminiModelState[]> {
+  const hit = healthCache.get(cfg.geminiKey);
+  if (!fresh && hit && Date.now() - hit.at < 120_000) return hit.result;
+  const result = testGemini(cfg).then((rows) =>
+    rows
+      .filter((r) => r.ok || !/^404/.test(r.error ?? ""))
+      .map((r): GeminiModelState => {
+        if (r.ok) return { model: r.model, state: "ok", ms: r.ms };
+        const e = r.error ?? "";
+        if (/^429/.test(e)) return { model: r.model, state: "daily" in r && r.daily ? "daily" : "minute", ms: r.ms };
+        if (/^(503|500)|abort|timeout/i.test(e)) return { model: r.model, state: "busy", ms: r.ms };
+        return { model: r.model, state: "error", ms: r.ms };
+      }),
+  );
+  healthCache.set(cfg.geminiKey, { at: Date.now(), result });
+  result.catch(() => healthCache.delete(cfg.geminiKey));
+  return result;
+}
+
 /** 설정 화면 "연결 확인": 후보 모델마다 아주 짧은 요청을 보내 결과와 걸린 시간을 알려 준다 (키는 돌려주지 않음) */
 export async function testGemini(cfg: AiConfig) {
   const models = await candidateModels(cfg.geminiKey, cfg.geminiModel || DEFAULT_GEMINI_MODEL, 10);
@@ -209,7 +247,7 @@ export async function testGemini(cfg: AiConfig) {
         return { model: m, ok: true, ms: Date.now() - t0, reply: (res.text ?? "").slice(0, 40) };
       } catch (err) {
         const msg = err instanceof ApiError ? `${err.status} ${err.message}` : err instanceof Error ? `${err.name}: ${err.message}` : String(err);
-        return { model: m, ok: false, ms: Date.now() - t0, error: msg.replace(/AIza[0-9A-Za-z_-]+|AQ\.[0-9A-Za-z._-]+/g, "(키)").slice(0, 300) };
+        return { model: m, ok: false, ms: Date.now() - t0, daily: /PerDay/i.test(msg), error: msg.replace(/AIza[0-9A-Za-z_-]+|AQ\.[0-9A-Za-z._-]+/g, "(키)").slice(0, 300) };
       }
     }),
   );

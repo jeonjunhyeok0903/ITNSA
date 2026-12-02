@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { AUTH_COOKIE, passwordHash } from "@/lib/auth";
+import { isAllowedEmail } from "@/lib/allowed";
 
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
@@ -25,12 +26,13 @@ export async function proxy(req: NextRequest) {
     });
     // getClaims: 로그인 토큰의 서명을 이 서버에서 바로 확인 (매번 Supabase 서버에 묻지 않아서 빠름, 만료되면 자동 갱신)
     const { data } = await sb.auth.getClaims();
-    const user = data?.claims?.sub;
+    // 학교 계정(gsm.hs.kr)이 아니면 로그인 안 한 것으로 본다
+    const user = data?.claims?.sub && isAllowedEmail(data.claims.email as string | undefined) ? data.claims.sub : null;
     if (!user && !PUBLIC(pathname)) {
       if (pathname.startsWith("/api/")) return NextResponse.json({ error: "로그인이 필요합니다." }, { status: 401 });
       const url = req.nextUrl.clone();
       url.pathname = "/login";
-      url.search = "";
+      url.search = data?.claims?.sub ? "?error=domain" : "";
       return NextResponse.redirect(url);
     }
     return res;

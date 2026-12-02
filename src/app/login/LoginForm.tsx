@@ -4,13 +4,23 @@ import { api } from "@/lib/api";
 
 type View = "login" | "signup" | "link";
 
-export default function LoginForm({ mode, linkError }: { mode: "email" | "password"; linkError: boolean }) {
+export default function LoginForm({
+  mode,
+  linkError,
+  domainError,
+  domainHint = "",
+}: {
+  mode: "email" | "password";
+  linkError: boolean;
+  domainError?: string;
+  domainHint?: string;
+}) {
   if (mode === "password") return <AccessPasswordForm />;
-  return <EmailForm linkError={linkError} />;
+  return <EmailForm linkError={linkError} domainError={domainError} domainHint={domainHint} />;
 }
 
 /** 클라우드 모드: 회원가입(이메일+비밀번호) → 로그인. 비밀번호를 잊으면 로그인 링크 메일 */
-function EmailForm({ linkError }: { linkError: boolean }) {
+function EmailForm({ linkError, domainError, domainHint }: { linkError: boolean; domainError?: string; domainHint: string }) {
   const [view, setView] = useState<View>("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -18,7 +28,7 @@ function EmailForm({ linkError }: { linkError: boolean }) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ title: string; body: React.ReactNode } | null>(null);
   const [error, setError] = useState<string | null>(
-    linkError ? "메일 링크가 만료됐거나 다른 브라우저에서 열렸어요. 가입 확인 링크였다면 이메일과 비밀번호로 로그인해 보세요." : null,
+    domainError ?? (linkError ? "메일 링크가 만료됐거나 다른 브라우저에서 열렸어요. 가입 확인 링크였다면 이메일과 비밀번호로 로그인해 보세요." : null),
   );
 
   function go(v: View) {
@@ -101,7 +111,7 @@ function EmailForm({ linkError }: { linkError: boolean }) {
           className={field}
           type="email"
           autoComplete="email"
-          placeholder="이메일"
+          placeholder={domainHint ? `학교 이메일 (${domainHint})` : "이메일"}
           aria-label="이메일"
           value={email}
           onChange={(e) => setEmail(e.target.value)}

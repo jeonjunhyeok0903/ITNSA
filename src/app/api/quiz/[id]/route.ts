@@ -1,6 +1,8 @@
-import { gradeQuiz } from "@/lib/ai";
+import { cleanDistractors, gradeQuiz } from "@/lib/ai";
+import { today } from "@/lib/date";
+import type { Flashcard } from "@/lib/types";
 import { requireCtx } from "@/lib/context";
-import { nowIso } from "@/lib/db";
+import { newId, nowIso } from "@/lib/db";
 import { fail, json } from "@/lib/http";
 
 export const maxDuration = 300;
@@ -44,9 +46,33 @@ export async function POST(req: Request, { params }: Params) {
       q.overallFeedback = graded.overallFeedback;
       q.score = Math.round(q.questions.reduce((sum, x) => sum + (x.grading?.score ?? 0), 0) / q.questions.length);
       q.gradedAt = nowIso();
-      return q;
+
+      // 틀렸거나 부분 정답인 문제는 복습 카드로 자동 추가 (이미 같은 질문 카드가 있으면 건너뜀)
+      const have = new Set(d.flashcards.filter((c) => c.sessionId === q.sessionId).map((c) => c.front.trim()));
+      const added: Flashcard[] = [];
+      q.questions.forEach((question, i) => {
+        if (!question.grading || question.grading.verdict === "correct" || have.has(question.question.trim())) return;
+        const r = graded.results.find((x) => x.index === i) ?? graded.results[i];
+        const distractors = cleanDistractors(r?.distractors ?? [], question.modelAnswer);
+        added.push({
+          id: newId(),
+          sessionId: q.sessionId,
+          date: today(),
+          front: question.question,
+          back: question.modelAnswer,
+          ...(distractors.length ? { distractors } : {}),
+          box: 1,
+          nextReview: today(),
+          reviewCount: 0,
+          source: "quiz",
+          createdAt: nowIso(),
+        });
+        have.add(question.question.trim());
+      });
+      d.flashcards.push(...added);
+      return { quiz: q, added };
     });
-    return json({ quiz: updated });
+    return json({ quiz: updated.quiz, addedCards: updated.added });
   } catch (err) {
     return fail(err);
   }

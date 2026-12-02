@@ -142,6 +142,7 @@ export default function Workspace({
             setQuizzes={setQuizzes}
             canGenerate={hasStudied}
             onCardAdded={(c) => setCards((cs) => [...cs, c])}
+            cardFronts={new Set(cards.map((c) => c.front.trim()))}
           />
         </div>
         <div className={`h-full ${tab === "quiz" ? "hidden" : "flex"}`}>

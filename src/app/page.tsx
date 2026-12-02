@@ -7,6 +7,7 @@ import Icon from "@/components/Icon";
 import NewTopicForm from "./NewTopicForm";
 import DeleteSessionButton from "@/components/DeleteSessionButton";
 import CategoryChips from "@/components/CategoryChips";
+import SearchBox from "@/components/SearchBox";
 import { categoriesOf, inCategory, NO_CATEGORY } from "@/lib/category";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +56,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
           학습 화면에서 교재 PDF나 정리 노트를 첨부하면 그 내용을 바탕으로 설명해요
         </p>
       </section>
+
+      <SearchBox />
 
       <section className="grid grid-cols-3 gap-3">
         <Stat label="오늘 학습" value={`${todayCount}개`} />

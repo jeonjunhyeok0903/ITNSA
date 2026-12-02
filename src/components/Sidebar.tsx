@@ -11,9 +11,11 @@ type Props = {
 
 const PROVIDER_LABEL: Record<string, string> = { ollama: "내 PC AI", gemini: "Gemini", claude: "Claude" };
 
-const NAV: { href: string; label: string; icon: IconName }[] = [
+const NAV: { href: string; label: string; icon: IconName; desktopOnly?: boolean }[] = [
   { href: "/", label: "학습", icon: "home" },
   { href: "/review", label: "복습", icon: "review" },
+  { href: "/insights", label: "분석", icon: "chart" },
+  { href: "/search", label: "검색", icon: "search", desktopOnly: true }, // 휴대폰은 홈 화면 검색칸으로
   { href: "/history", label: "기록", icon: "calendar" },
   { href: "/settings", label: "설정", icon: "settings" },
 ];
@@ -91,7 +93,7 @@ export function MobileNav() {
   const pathname = usePathname();
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 flex h-14 border-t border-line bg-surface/95 backdrop-blur lg:hidden">
-      {NAV.map((n) => {
+      {NAV.filter((n) => !n.desktopOnly).map((n) => {
         const on = isActive(pathname, n.href);
         return (
           <Link

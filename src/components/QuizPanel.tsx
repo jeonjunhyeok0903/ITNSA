@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
+import { clearDraft, loadDraft, pullDraft, saveDraft } from "@/lib/draft";
 import Icon from "./Icon";
 import type { Flashcard, Quiz, QuizQuestion, Verdict } from "@/lib/types";
 
@@ -19,6 +19,7 @@ export default function QuizPanel({
   setQuizzes,
   canGenerate,
   onCardAdded,
+  cardFronts,
 }: {
   sessionId: string;
   topic: string;
@@ -26,7 +27,10 @@ export default function QuizPanel({
   setQuizzes: (fn: (q: Quiz[]) => Quiz[]) => void;
   canGenerate: boolean;
   onCardAdded: (card: Flashcard) => void;
+  /** 이미 있는 카드의 앞면 (퀴즈 문제가 카드로 들어가 있는지 표시용) */
+  cardFronts: Set<string>;
 }) {
+  const [autoAdded, setAutoAdded] = useState<number | null>(null);
   const [count, setCount] = useState(5);
   const [busy, setBusy] = useState<"gen" | "grade" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,9 +41,12 @@ export default function QuizPanel({
   const [savedAt, setSavedAt] = useState<Date | null>(null);
 
   // 임시저장: 채점 전 답안을 이 기기에 저장해 두고, 퀴즈를 다시 열면 되살린다
+  useEffect(() => setAutoAdded(null), [activeId]);
   useEffect(() => {
     setAnswers(activeId ? (loadDraft<Record<string, string>>(`quiz:${activeId}`) ?? {}) : {});
     setSavedAt(null);
+    // 다른 기기(폰·PC)에서 쓰던 답안이 더 최신이면 가져온다
+    if (activeId) pullDraft<Record<string, string>>(`quiz:${activeId}`, (v) => setAnswers(v ?? {}));
   }, [activeId]);
   function changeAnswer(qid: string, v: string) {
     const next = { ...answers, [qid]: v };
@@ -109,9 +116,14 @@ export default function QuizPanel({
     setBusy("grade");
     setError(null);
     try {
-      const { quiz } = await api<{ quiz: Quiz }>(`/api/quiz/${active.id}`, { method: "POST", body: { answers } });
+      const { quiz, addedCards = [] } = await api<{ quiz: Quiz; addedCards?: Flashcard[] }>(`/api/quiz/${active.id}`, {
+        method: "POST",
+        body: { answers },
+      });
       setQuizzes((qs) => qs.map((q) => (q.id === quiz.id ? quiz : q)));
       clearDraft(`quiz:${quiz.id}`);
+      addedCards.forEach(onCardAdded); // 틀린 문제는 복습 카드로 자동 추가됨
+      setAutoAdded(addedCards.length);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -211,13 +223,19 @@ export default function QuizPanel({
             </div>
           )}
 
+          {active.gradedAt && autoAdded !== null && autoAdded > 0 && (
+            <p className="rounded-xl bg-accent-soft px-4 py-3 text-sm text-accent">
+              🃏 틀렸거나 부분 정답인 문제 {autoAdded}개를 복습 카드로 자동 추가했어요. 복습 탭에서 객관식으로 다시 풀 수 있어요.
+            </p>
+          )}
+
           {!active.gradedAt && (
             <p className="-mb-2 text-sm text-muted">
               모든 문제는 서술형이에요. 핵심 용어, 동작 과정, 이유를 문장으로 설명해 보세요.{" "}
               <span className="text-xs">
                 {savedAt
                   ? `✓ 임시저장됨 ${savedAt.toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`
-                  : "쓰는 답안은 자동으로 임시저장돼요."}
+                  : "쓰는 답안은 자동으로 임시저장돼요 (폰·PC 어디서든 이어 쓰기)."}
               </span>
             </p>
           )}
@@ -233,6 +251,7 @@ export default function QuizPanel({
                 onChange={(v) => changeAnswer(q.id, v)}
                 sessionId={sessionId}
                 onCardAdded={onCardAdded}
+                inCards={cardFronts.has(q.question.trim())}
               />
             ))}
           </ol>
@@ -256,6 +275,7 @@ function QuestionCard({
   onChange,
   sessionId,
   onCardAdded,
+  inCards,
 }: {
   index: number;
   q: QuizQuestion;
@@ -264,6 +284,7 @@ function QuestionCard({
   onChange: (v: string) => void;
   sessionId: string;
   onCardAdded: (card: Flashcard) => void;
+  inCards: boolean;
 }) {
   const [added, setAdded] = useState(false);
   const g = q.grading;
@@ -322,8 +343,8 @@ function QuestionCard({
             <p className="whitespace-pre-wrap">{q.modelAnswer}</p>
           </Section>
           {g && g.verdict !== "correct" && (
-            <button className="btn btn-sm self-start" disabled={added} onClick={addToCards}>
-              {added ? "✓ 플래시카드에 추가됨" : "이 문제를 플래시카드로 추가"}
+            <button className="btn btn-sm self-start" disabled={added || inCards} onClick={addToCards}>
+              {added || inCards ? "✓ 복습 카드에 들어 있어요" : "이 문제를 플래시카드로 추가"}
             </button>
           )}
         </div>

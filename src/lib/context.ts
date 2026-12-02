@@ -15,6 +15,7 @@ import {
   type SettingsPatch,
 } from "./settings";
 import { cloudEnabled, supabaseServer } from "./supabase";
+import { isAllowedEmail } from "./allowed";
 import type { DB } from "./types";
 
 /**
@@ -93,6 +94,8 @@ async function cloudCtx(): Promise<Ctx | null> {
   const { data: auth } = await sb.auth.getClaims();
   const claims = auth?.claims;
   if (!claims?.sub) return null;
+  // 학교 계정(gsm.hs.kr)이 아니면 로그인 안 한 것으로 본다
+  if (!isAllowedEmail(typeof claims.email === "string" ? claims.email : null)) return null;
   const uid = claims.sub;
 
   async function readRow(): Promise<{ db: DB; version: number | null }> {

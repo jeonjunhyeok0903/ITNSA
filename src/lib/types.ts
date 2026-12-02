@@ -57,6 +57,10 @@ export type Flashcard = {
   /** 다음 복습 날짜 YYYY-MM-DD */
   nextReview: string;
   reviewCount: number;
+  /** 복습에서 틀린 횟수 (약점 분석용) */
+  lapses?: number;
+  /** 마지막 복습 날짜 YYYY-MM-DD */
+  lastReviewed?: string;
   source: "ai" | "manual" | "quiz";
   createdAt: string;
 };
@@ -98,6 +102,8 @@ export type DB = {
   quizzes: Quiz[];
   notionExports: NotionExport[];
   attachments: Attachment[];
+  /** 기기 사이에 이어 쓰는 임시저장 (키 → 값과 저장 시각 ms). 값이 null이면 지운 기록 */
+  drafts?: Record<string, { v: unknown; at: number }>;
 };
 
 /** /api/study 스트림이 보내는 NDJSON 이벤트 */

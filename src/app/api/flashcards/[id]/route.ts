@@ -23,6 +23,8 @@ export async function PATCH(req: Request, { params }: Params) {
         c.box = body.result === "know" ? Math.min(c.box + 1, 5) : 1;
         c.nextReview = addDays(today(), body.result === "know" ? INTERVALS[c.box] : 0);
         c.reviewCount += 1;
+        if (body.result === "again") c.lapses = (c.lapses ?? 0) + 1;
+        c.lastReviewed = today();
       }
       if (body.front?.trim()) c.front = body.front.trim();
       if (body.back?.trim()) c.back = body.back.trim();

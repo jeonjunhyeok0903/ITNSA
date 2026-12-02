@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cloudEnabled, supabaseServer } from "@/lib/supabase";
+import { isAllowedEmail, notAllowedMessage } from "@/lib/allowed";
 
 /**
  * POST { action: "signup", email, password }   → 회원가입 (메일 확인이 꺼져 있으면 바로 로그인)
@@ -33,6 +34,8 @@ export async function POST(req: Request) {
 
   const email = body.email?.trim().toLowerCase() ?? "";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return bad("이메일 주소를 확인해 주세요.");
+  // 학교 계정만 (노션·Claude·Gemini 연결 계정은 상관없음)
+  if (!isAllowedEmail(email)) return bad(notAllowedMessage(), 403);
   const origin = new URL(req.url).origin;
   const rateLimited = (msg: string) => /rate limit|too many/i.test(msg);
 
@@ -45,6 +48,8 @@ export async function POST(req: Request) {
         return bad("이미 가입된 이메일이에요. 로그인해 주세요.");
       if (error.code === "weak_password") return bad("비밀번호가 너무 쉬워요. 더 길거나 복잡하게 정해 주세요.");
       if (rateLimited(error.message)) return bad("가입 메일을 너무 자주 요청했어요. 잠시 후 다시 시도해 주세요.");
+      // DB 규칙(supabase/allow-domain.sql)이 막은 경우
+      if (/database error saving new user/i.test(error.message)) return bad(notAllowedMessage(), 403);
       return bad(`가입하지 못했어요: ${error.message}`);
     }
     // 메일 확인을 켜 둔 상태에서 이미 있는 이메일이면 Supabase는 identities가 빈 가짜 사용자를 돌려준다

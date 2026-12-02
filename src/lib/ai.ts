@@ -137,6 +137,41 @@ const CardsSchema = z.object({
   cards: z.array(z.object({ front: z.string(), back: z.string(), distractors: z.array(z.string()) })),
 });
 
+/** 객관식 오답 보기 규칙 (카드 생성·퀴즈 오답 카드·예전 카드 보강에 같이 씀) — 일부러 헷갈리게 */
+const DISTRACTOR_RULES = `오답 보기 3개는 "함정"이어야 합니다:
+  · 정답과 같은 용어·개념을 쓰되, 핵심 세부(숫자, 순서, 주체, 조건, 원인/결과, 계층 이름 등)를 하나씩 바꿔 틀리게 만들 것
+  · 학습자가 실제로 자주 하는 오해, 비슷한 개념(예: RSTP↔MSTP, 표준↔독점)과 헷갈린 설명을 활용할 것
+  · 터무니없거나 주제와 무관한 보기, "모두 틀림" 같은 보기는 금지. 정답과 같은 뜻이 되면 안 됨
+  · 길이만 보고 정답을 알 수 없게 각 오답은 정답과 문장 수·글자 수·말투(예: ~입니다)·구조를 거의 같게
+  · 세 오답끼리도 서로 다른 지점을 틀리게 할 것`;
+
+const DistractorSchema = z.object({ items: z.array(z.object({ index: z.number(), distractors: z.array(z.string()) })) });
+
+/** 오답 보기가 없는(예전) 카드에 함정 오답 3개씩 만들어 준다 */
+export async function makeDistractors(cfg: AiConfig, topic: string, cards: { front: string; back: string }[]) {
+  const b = backend(cfg);
+  const out = await b.structured({
+    schema: DistractorSchema,
+    effort: "medium",
+    system: "당신은 객관식 시험의 오답 보기를 정교하게 만드는 출제자입니다. 한국어로 씁니다.",
+    prompt: `주제: ${topic}
+
+아래 각 플래시카드(질문과 정답)에 대해 객관식 오답 보기 3개씩 만드세요. items는 index 순서대로.
+${DISTRACTOR_RULES}
+
+${cards.map((c, i) => `<카드 index="${i}">\n질문: ${c.front}\n정답: ${c.back}\n</카드>`).join("\n\n")}`,
+  });
+  return cards.map((c, i) => {
+    const hit = out.items.find((x) => x.index === i) ?? out.items[i];
+    return cleanDistractors(hit?.distractors ?? [], c.back);
+  });
+}
+
+export function cleanDistractors(list: string[], back: string) {
+  const b = back.trim();
+  return [...new Set(list.map((d) => d.trim()))].filter((d) => d && d !== b).slice(0, 3);
+}
+
 export async function generateFlashcards(cfg: AiConfig, session: StudySession, existingFronts: string[], count = 8) {
   const b = backend(cfg);
   const out = await b.structured({
@@ -149,9 +184,7 @@ export async function generateFlashcards(cfg: AiConfig, session: StudySession, e
 - 앞면(front)은 질문 형태. 단순 용어 정의뿐 아니라 "왜/어떻게/차이점"을 묻는 카드도 섞을 것
 - 뒷면(back)은 2~4문장 이내의 핵심 답. 필요하면 짧은 예시 포함
 - 한 카드에는 한 개념만
-- distractors: 객관식 복습용 오답 보기 3개. 그럴듯하지만 분명히 틀린 내용 (흔한 오해, 비슷한 개념과 헷갈리는 설명 등).
-  정답과 같은 뜻이 되면 안 됨. 길이만 보고 정답을 알 수 없도록 각 오답은 뒷면(정답)과 문장 수·글자 수·말투(예: ~입니다)를 거의 같게,
-  예시나 부연 설명이 정답에 있으면 오답에도 비슷한 분량으로 넣을 것
+- distractors: 객관식 복습용 ${DISTRACTOR_RULES}
 - 이미 있는 카드와 겹치지 않게: ${existingFronts.length ? existingFronts.map((f) => `"${f}"`).join(", ") : "(없음)"}
 
 주제: ${session.topic}
@@ -166,7 +199,7 @@ ${transcript(b, session)}
     .map((c) => ({
       front: c.front.trim(),
       back: c.back.trim(),
-      distractors: [...new Set((c.distractors ?? []).map((d) => d.trim()))].filter((d) => d && d !== c.back.trim()).slice(0, 3),
+      distractors: cleanDistractors(c.distractors ?? [], c.back),
     }));
 }
 
@@ -214,6 +247,8 @@ const GradeSchema = z.object({
       feedback: z.string(),
       whyWrong: z.string(),
       missingPoints: z.array(z.string()),
+      /** correct가 아닌 문제는 복습 카드로 자동 추가 — 그 카드의 객관식 오답 보기 */
+      distractors: z.array(z.string()),
     }),
   ),
   overallFeedback: z.string(),
@@ -226,7 +261,9 @@ const GRADE_SYSTEM = `당신은 공정하고 친절한 서술형 채점자입니
 - feedback: 잘한 점만 1~2문장 (칭찬할 점이 없으면 빈 문자열. 부족한 점은 여기에 쓰지 말 것)
 - whyWrong: 틀렸거나 부족한 경우 "왜 틀렸는지"를 구체적으로 설명합니다. 학습자가 어떤 오해를 했는지 짚고 올바른 개념을 알려 줍니다. 만점이면 빈 문자열.
 - missingPoints: 빠진 핵심 포인트 목록
-- overallFeedback: 전체적으로 다시 복습하면 좋을 부분 2~3문장`;
+- overallFeedback: 전체적으로 다시 복습하면 좋을 부분 2~3문장
+- distractors: verdict가 correct가 아니면 이 문제가 복습 카드(정답 = 모범 답안)가 되므로 객관식 ${DISTRACTOR_RULES}
+  correct면 빈 배열`;
 
 type GradeItem = { question: string; rubric: string[]; modelAnswer: string; userAnswer: string };
 

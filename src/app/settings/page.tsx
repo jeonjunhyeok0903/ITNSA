@@ -241,12 +241,25 @@ export default function SettingsPage() {
           {" · "}Claude는 학습 화면의 <b className="text-ink">Claude로 물어보기</b>로 쓸 수 있어요
         </p>
 
+        {cur.geminiKey && <GeminiHealth />}
+
         <button className="btn btn-primary self-end px-6" disabled={saving} onClick={save}>
           {saving ? "저장하는 중…" : "저장"}
         </button>
       </section>
 
       <NotionSection notion={cur.notion} onChange={(n) => setCur({ ...cur, notion: n })} setMsg={setMsg} />
+
+      <section className="card flex flex-col gap-3 p-5">
+        <h2 className="text-base font-bold">내 기록 백업</h2>
+        <p className="text-sm text-muted">
+          주제·대화·플래시카드·퀴즈 기록 전체를 파일(JSON) 하나로 내려받아요. 가끔 받아 두면 무슨 일이 생겨도 기록을 지킬 수 있어요. (첨부 원본 파일과 키는
+          들어가지 않아요)
+        </p>
+        <a href="/api/export" download className="btn self-start">
+          내 기록 전체 내려받기
+        </a>
+      </section>
 
       {cur.mode === "cloud" && <PasswordSection />}
     </main>
@@ -474,5 +487,62 @@ function PasswordSection() {
       </div>
       {msg && <p className={`text-sm ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
     </section>
+  );
+}
+
+type ModelState = { model: string; state: "ok" | "daily" | "minute" | "busy" | "error"; ms: number };
+const STATE_LABEL: Record<ModelState["state"], [string, string]> = {
+  ok: ["사용 가능", "bg-good-soft text-good"],
+  daily: ["오늘 한도 끝", "bg-bad-soft text-bad"],
+  minute: ["잠깐 쉬는 중(분당 한도)", "bg-warn-soft text-warn"],
+  busy: ["구글 쪽 붐빔", "bg-warn-soft text-warn"],
+  error: ["오류", "bg-surface-2 text-muted"],
+};
+
+/** Gemini 무료 한도 상태: 모델마다 지금 쓸 수 있는지, 하루 한도는 언제 다시 채워지는지 */
+function GeminiHealth() {
+  const [data, setData] = useState<{ models: ModelState[]; resetLabel: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function check(fresh = false) {
+    setBusy(true);
+    try {
+      setData(await api("/api/settings", { method: "POST", body: { test: "gemini-health", fresh: fresh ? "1" : "" } }));
+    } catch {
+      setData(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const usable = data?.models.filter((m) => m.state === "ok").length ?? 0;
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-surface-2 px-3.5 py-3">
+      <div className="flex items-center gap-2">
+        <span className="text-[13px] font-medium">Gemini 무료 한도 상태</span>
+        <button type="button" className="ml-auto text-xs text-accent underline underline-offset-2" disabled={busy} onClick={() => check(!!data)}>
+          {busy ? "확인 중…" : data ? "다시 확인" : "지금 확인"}
+        </button>
+      </div>
+      {data ? (
+        <>
+          <p className={`text-xs ${usable ? "text-good" : "text-bad"}`}>
+            {usable
+              ? `지금 쓸 수 있는 모델 ${usable}개 — 앱이 알아서 되는 모델로 답해요.`
+              : `지금 쓸 수 있는 모델이 없어요. 하루 한도는 ${data.resetLabel}(한국 시간)에 다시 채워져요. 그동안은 학습 화면의 "Claude로 물어보기"를 쓰세요.`}
+          </p>
+          <ul className="flex flex-wrap gap-1.5">
+            {data.models.map((m) => (
+              <li key={m.model} className={`rounded-full px-2.5 py-1 text-xs ${STATE_LABEL[m.state][1]}`}>
+                {m.model.replace(/^gemini-/, "")} · {STATE_LABEL[m.state][0]}
+              </li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted">하루 한도는 매일 {data.resetLabel.replace(/^\S+\s/, "")}(한국 시간)에 다시 채워져요. 확인할 때 모델마다 아주 짧은 요청을 한 번씩 보내요.</p>
+        </>
+      ) : (
+        <p className="text-xs text-muted">무료 키는 모델마다 하루·분당 사용 한도가 있어요. 답이 안 나오면 여기서 어떤 모델이 막혔는지 확인해 보세요.</p>
+      )}
+    </div>
   );
 }

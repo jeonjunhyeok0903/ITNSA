@@ -1,5 +1,5 @@
 import { aiStatus } from "@/lib/ai";
-import { quickCheckGemini, testGemini } from "@/lib/gemini";
+import { geminiHealth, geminiResetLabel, quickCheckGemini, testGemini } from "@/lib/gemini";
 import { requireCtx, type Ctx } from "@/lib/context";
 import { fail, json } from "@/lib/http";
 import { NotionAuthError, notionMcpConnected, notionReady, notionSelf } from "@/lib/notionMcp";
@@ -56,6 +56,11 @@ export async function POST(req: Request) {
       if (body.test === "gemini") return json(await quickCheckGemini(cfg));
       const results = await testGemini(cfg);
       return json({ ok: results.some((r) => r.ok), results });
+    }
+    if (body.test === "gemini-health") {
+      const cfg = toAiConfig(ctx.settings, ctx.mode === "local");
+      if (!cfg.geminiKey) return json({ models: [], resetLabel: geminiResetLabel() });
+      return json({ models: await geminiHealth(cfg, body.fresh === "1"), resetLabel: geminiResetLabel() });
     }
     if (body.test === "notion") {
       try {

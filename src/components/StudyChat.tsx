@@ -4,7 +4,7 @@ import Markdown from "./Markdown";
 import Icon from "./Icon";
 import AttachmentChip, { chipMeta } from "./AttachmentChip";
 import { browserSupabase, stageUpload } from "@/lib/supabaseBrowser";
-import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
+import { clearDraft, loadDraft, pullDraft, saveDraft } from "@/lib/draft";
 import { claudeOpenPref, isAndroid, openClaude, setClaudeOpenPref } from "@/lib/openClaude";
 import type { AttachmentInfo, ChatMessage, Source, StudyStreamEvent } from "@/lib/types";
 
@@ -121,6 +121,11 @@ export default function StudyChat({
     if (q) setInput(q);
     const c = loadDraft<{ question: string; answer: string; files?: AttachmentInfo[] }>(claudeKey);
     if (c?.question) setClaude({ question: c.question, answer: c.answer ?? "", saving: false, files: c.files });
+    // 다른 기기에서 이어 쓰던 게 더 최신이면 가져온다
+    pullDraft<string>(chatKey, (v) => setInput(v ?? ""));
+    pullDraft<{ question: string; answer: string; files?: AttachmentInfo[] }>(claudeKey, (v) =>
+      setClaude(v?.question ? { question: v.question, answer: v.answer ?? "", saving: false, files: v.files } : null),
+    );
   }, [chatKey, claudeKey]);
   const changeInput = (v: string) => {
     setInput(v);
@@ -383,7 +388,16 @@ export default function StudyChat({
               {streaming.sources.length > 0 && <Sources sources={streaming.sources} />}
             </div>
           )}
-          {error && <div className="rounded-xl bg-bad-soft px-4 py-3 text-sm text-bad">{error}</div>}
+          {error && (
+            <div className="flex flex-col gap-2 rounded-xl bg-bad-soft px-4 py-3 text-sm text-bad">
+              <p>{error}</p>
+              {/Gemini 무료|Gemini(.*)가 응답하지|붐비/.test(error) && !claude && (
+                <button type="button" className="btn btn-sm self-start" onClick={askClaude}>
+                  이 질문 Claude로 물어보기로 이어서 →
+                </button>
+              )}
+            </div>
+          )}
           <div ref={bottomRef} />
         </div>
       </div>

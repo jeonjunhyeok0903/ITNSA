@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Flashcard } from "@/lib/types";
 
@@ -25,14 +25,20 @@ function shuffle<T>(list: T[], rand: () => number) {
   return a;
 }
 
-/** 정답(뒷면) + 오답 보기 3개. AI가 만든 오답이 없으면 같은 주제 → 다른 주제 카드의 답에서 고른다 */
+/**
+ * 정답(뒷면) + 오답 보기 3개. AI 함정 보기가 없으면 다른 카드의 답에서 고르되,
+ * 길이로 정답이 티 나지 않게 정답과 길이가 가장 비슷한 것부터 (같은 주제 우선)
+ */
 function buildChoices(card: Flashcard, pool: PoolCard[], round: number): string[] {
   const rand = seeded(`${card.id}:${round}`);
   const wrong = [...(card.distractors ?? [])];
   if (wrong.length < 3) {
+    const len = card.back.length;
+    const byLength = (list: PoolCard[]) =>
+      shuffle(list, rand).sort((a, b) => Math.abs(a.back.length - len) - Math.abs(b.back.length - len));
     const others = pool.filter((p) => p.id !== card.id && p.back.trim() && p.back !== card.back);
-    const same = shuffle(others.filter((p) => p.sessionId === card.sessionId), rand);
-    const rest = shuffle(others.filter((p) => p.sessionId !== card.sessionId), rand);
+    const same = byLength(others.filter((p) => p.sessionId === card.sessionId));
+    const rest = byLength(others.filter((p) => p.sessionId !== card.sessionId));
     for (const p of [...same, ...rest]) {
       if (wrong.length >= 3) break;
       if (!wrong.includes(p.back)) wrong.push(p.back);
@@ -63,12 +69,40 @@ export default function ReviewDeck({
   const [stats, setStats] = useState({ know: 0, again: 0 });
   const [busy, setBusy] = useState(false);
   const current = queue[0];
+  const pickedRef = useRef<number | null>(null);
+  pickedRef.current = picked;
+
+  // 함정 보기가 없는 예전 카드는 복습을 열 때 AI로 한 번 만들어 둔다 (다음부터는 저장된 보기를 씀)
+  const [filling, setFilling] = useState(false);
+  useEffect(() => {
+    const ids = cards.filter((c) => (c.distractors?.length ?? 0) < 3).map((c) => c.id).slice(0, 24);
+    if (!ids.length) return;
+    let alive = true;
+    setFilling(true);
+    api<{ distractors: Record<string, string[]> }>("/api/flashcards/distractors", { method: "POST", body: { ids } })
+      .then(({ distractors }) => {
+        if (!alive) return;
+        setQueue((q) =>
+          q.map((c, i) =>
+            distractors[c.id] && !(i === 0 && pickedRef.current !== null) ? { ...c, distractors: distractors[c.id] } : c,
+          ),
+        );
+      })
+      .catch(() => {})
+      .finally(() => alive && setFilling(false));
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const choices = useMemo(
     () => (current ? buildChoices(current, pool ?? cards, round) : []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [current?.id, round],
+    [current?.id, round, current?.distractors?.length],
   );
+  /** 이 카드의 함정 보기를 아직 만드는 중 (잠깐 기다렸다가 보여 준다) */
+  const waiting = filling && picked === null && (current?.distractors?.length ?? 0) < 3;
   const multiple = choices.length >= 2;
   const answered = multiple ? picked !== null : flipped;
   const correct = picked !== null && choices[picked] === current?.back;
@@ -111,7 +145,7 @@ export default function ReviewDeck({
       if ((e.target as HTMLElement)?.closest("input, textarea")) return;
       if (multiple) {
         const n = Number(e.key);
-        if (picked === null && n >= 1 && n <= choices.length) choose(n - 1);
+        if (picked === null && !waiting && n >= 1 && n <= choices.length) choose(n - 1);
         else if (picked !== null && (e.key === "Enter" || e.key === "ArrowRight" || e.key === " ")) {
           e.preventDefault();
           if (!busy) next(correct ? "know" : "again");
@@ -195,6 +229,11 @@ export default function ReviewDeck({
         <span className="text-xs font-semibold text-accent">질문</span>
         <p className={`font-semibold leading-snug ${compact ? "text-base" : "text-lg"}`}>{current.front}</p>
       </div>
+      {waiting ? (
+        <div className="card flex items-center justify-center gap-2 p-8 text-sm text-muted">
+          <span className="dots"><span /><span /><span /></span> 헷갈리는 보기를 만드는 중…
+        </div>
+      ) : (
       <ol className="flex flex-col gap-2" aria-label="보기">
         {choices.map((c, i) => {
           const isAnswer = c === current.back;
@@ -227,6 +266,7 @@ export default function ReviewDeck({
           );
         })}
       </ol>
+      )}
       {answered ? (
         <div className="flex items-center gap-3">
           <p className={`mr-auto text-sm font-semibold ${correct ? "text-good" : "text-bad"}`}>
