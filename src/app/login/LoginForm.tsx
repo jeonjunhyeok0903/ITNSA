@@ -78,115 +78,83 @@ function EmailForm({ linkError }: { linkError: boolean }) {
     }
   }
 
-  const tab = (v: View, label: string) => (
-    <button
-      type="button"
-      onClick={() => go(v)}
-      className={`flex-1 rounded-lg py-1.5 text-[13px] font-medium transition-colors ${
-        view === v ? "elevated bg-surface text-ink" : "text-muted hover:text-ink"
-      }`}
-    >
-      {label}
-    </button>
-  );
+  const field = "h-12 w-full rounded-xl border border-line bg-surface px-4 text-[15px] outline-none placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/30";
+  const bigBtn = "flex h-12 w-full items-center justify-center rounded-xl text-[15px] font-semibold transition-colors disabled:opacity-50";
 
   return (
-    <div className="flex flex-col gap-4">
-      {view !== "link" && (
-        <div className="flex gap-0.5 rounded-[10px] bg-surface-2 p-1">
-          {tab("login", "로그인")}
-          {tab("signup", "회원가입")}
-        </div>
-      )}
-
+    <div className="flex flex-col gap-3">
       {notice && (
-        <div className="flex flex-col gap-1.5 rounded-xl bg-accent-soft p-4 text-sm leading-relaxed">
+        <div className="flex flex-col gap-1 rounded-xl bg-accent-soft px-4 py-3 text-sm leading-relaxed">
           <p className="font-semibold text-accent">{notice.title}</p>
           <p>{notice.body}</p>
         </div>
       )}
+      {view === "link" && (
+        <p className="text-center text-sm leading-relaxed text-muted">
+          가입한 이메일로 로그인 링크를 보내 드려요. 링크로 들어간 뒤 설정에서 비밀번호를 새로 정하면 돼요.
+        </p>
+      )}
+      {view === "signup" && <p className="text-center text-sm font-medium">새 계정 만들기</p>}
 
-      <form onSubmit={submit} className="flex flex-col gap-3">
-        {view === "link" && (
-          <p className="text-sm leading-relaxed text-muted">
-            가입한 이메일로 로그인 링크를 보내 드려요. 링크로 들어간 뒤 설정에서 비밀번호를 새로 정하면 돼요.
-          </p>
-        )}
-        <label className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium">이메일</span>
+      <form onSubmit={submit} className="flex flex-col gap-2.5">
+        <input
+          className={field}
+          type="email"
+          autoComplete="email"
+          placeholder="이메일"
+          aria-label="이메일"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoFocus
+          required
+        />
+        {view !== "link" && (
           <input
-            className="input"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoFocus
+            className={field}
+            type="password"
+            autoComplete={view === "signup" ? "new-password" : "current-password"}
+            placeholder={view === "signup" ? "비밀번호 (8자 이상)" : "비밀번호"}
+            aria-label="비밀번호"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
             required
           />
-        </label>
-        {view !== "link" && (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium">비밀번호{view === "signup" ? " (8자 이상)" : ""}</span>
-            <input
-              className="input"
-              type="password"
-              autoComplete={view === "signup" ? "new-password" : "current-password"}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
-          </label>
         )}
         {view === "signup" && (
-          <label className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-medium">비밀번호 확인</span>
-            <input
-              className="input"
-              type="password"
-              autoComplete="new-password"
-              value={password2}
-              onChange={(e) => setPassword2(e.target.value)}
-              required
-            />
-          </label>
+          <input
+            className={field}
+            type="password"
+            autoComplete="new-password"
+            placeholder="비밀번호 확인"
+            aria-label="비밀번호 확인"
+            value={password2}
+            onChange={(e) => setPassword2(e.target.value)}
+            required
+          />
         )}
+        {error && <p className="px-1 text-sm text-bad">{error}</p>}
         <button
-          className="btn btn-primary py-2.5"
+          className={`${bigBtn} mt-1.5 bg-ink text-bg hover:opacity-90`}
           disabled={busy || !email.trim() || (view !== "link" && !password) || (view === "signup" && !password2)}
         >
-          {busy ? "확인 중…" : view === "login" ? "로그인" : view === "signup" ? "가입하기" : "로그인 링크 받기"}
+          {busy ? "확인 중…" : view === "login" ? "로그인" : view === "signup" ? "가입하고 시작하기" : "로그인 링크 받기"}
         </button>
-        {error && <p className="text-sm text-bad">{error}</p>}
       </form>
 
-      <p className="text-center text-xs text-muted">
-        {view === "login" && (
-          <>
-            처음이세요?{" "}
-            <button type="button" className="text-accent underline underline-offset-2" onClick={() => go("signup")}>
-              회원가입
-            </button>
-            {" · "}
-            <button type="button" className="text-accent underline underline-offset-2" onClick={() => go("link")}>
-              비밀번호를 잊었어요
-            </button>
-          </>
-        )}
-        {view === "signup" && (
-          <>
-            이미 계정이 있으면{" "}
-            <button type="button" className="text-accent underline underline-offset-2" onClick={() => go("login")}>
-              로그인
-            </button>
-          </>
-        )}
-        {view === "link" && (
-          <button type="button" className="text-accent underline underline-offset-2" onClick={() => go("login")}>
-            ← 비밀번호로 로그인하기
+      <button type="button" className={`${bigBtn} bg-surface-2 text-ink hover:bg-line`} onClick={() => go(view === "login" ? "signup" : "login")}>
+        {view === "login" ? "이메일로 회원가입" : "로그인으로 돌아가기"}
+      </button>
+
+      <div className="mt-3 flex items-center justify-between px-1 text-xs text-muted">
+        {view === "login" ? (
+          <button type="button" className="underline underline-offset-2 hover:text-ink" onClick={() => go("link")}>
+            비밀번호를 잊었어요
           </button>
+        ) : (
+          <span />
         )}
-      </p>
+        <span>My Study Way</span>
+      </div>
     </div>
   );
 }

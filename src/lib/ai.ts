@@ -293,3 +293,51 @@ ${transcript(b, session)}
 </학습대화>`,
   });
 }
+
+// ───────────────────────── 노션 정리 (사용자가 고른 방식대로) ─────────────────────────
+const NotionDocSchema = z.object({ title: z.string(), content: z.string() });
+
+export type NotionStyle = "summary" | "detailed" | "qa";
+const STYLE_GUIDE: Record<NotionStyle, string> = {
+  summary:
+    "핵심 요약 노트: 맨 위에 한두 문장 요약 콜아웃, 그 아래 '핵심 개념'을 짧은 글머리표로. 꼭 외울 용어·숫자·명령어는 굵게. 군더더기 없이 한눈에 복습할 수 있게.",
+  detailed:
+    "자세한 학습 노트: 개념을 소제목(###)으로 나눠 '무엇인지 → 어떻게 동작하는지 → 왜 중요한지 → 예시' 순서로 설명. 비교가 필요한 것은 표로. 헷갈리기 쉬운 점은 콜아웃으로 강조.",
+  qa: "복습용 문답: 핵심 내용을 질문-답 형식으로. 각 질문은 <toggle> 제목에, 답은 토글 안 내용에. 쉬운 질문부터 어려운 질문 순서로 10개 안팎.",
+};
+
+const NOTION_MD_RULES = `노션 마크다운 규칙 (반드시 지키기):
+- 일반 마크다운: ## / ### 제목, - 글머리표, 1. 번호, **굵게**, 표(| a | b |), \`코드\`, 코드 블록은 \`\`\` 으로 감싸기, --- 구분선
+- 토글: <toggle>제목 글\n\n안쪽 내용\n</toggle> (제목 다음에 빈 줄, 안쪽은 일반 마크다운)
+- 콜아웃: <callout icon="💡" color="yellow_bg">\n내용\n</callout>
+- 이 밖의 HTML 태그(<div>, <details>, <br> 등)는 쓰지 말 것. 페이지 제목(# 한 개짜리)은 content에 넣지 말 것`;
+
+/** 그날(또는 한 주제의) 학습 자료를 사용자가 고른 방식으로 노션 페이지 글로 정리 */
+export async function organizeForNotion(
+  cfg: AiConfig,
+  material: string,
+  opts: { style: NotionStyle; include: { cards: boolean; quiz: boolean; sources: boolean }; heading: string },
+) {
+  const b = backend(cfg);
+  const extras = [
+    opts.include.cards ? "- 플래시카드가 있으면 마지막에 '🃏 플래시카드' 섹션으로, 각 카드를 <toggle>앞면\n\n뒷면</toggle>으로" : "- 플래시카드는 넣지 말 것",
+    opts.include.quiz ? "- 채점한 퀴즈가 있으면 '📝 퀴즈 복습' 섹션: 틀렸거나 부분 정답인 문제 위주로 내 답의 문제점과 모범 답안을 짧게" : "- 퀴즈 결과는 넣지 말 것",
+    opts.include.sources ? "- 참고 자료 링크가 있으면 맨 끝에 '🔗 참고 자료' 목록으로 [제목](주소)" : "- 참고 자료 링크는 넣지 말 것",
+  ].join("\n");
+  return b.structured({
+    schema: NotionDocSchema,
+    system: "당신은 학습 노트를 노션 페이지로 깔끔하게 정리하는 전문가입니다. 한국어로 씁니다. 자료에 없는 내용을 지어내지 않습니다.",
+    prompt: `아래 학습 자료를 노션 페이지 내용으로 정리하세요.
+- title: 페이지 제목 (기본: "${opts.heading}", 더 알맞으면 살짝 다듬어도 됨, 40자 이내)
+- content: 페이지 본문 (노션 마크다운)
+
+정리 방식: ${STYLE_GUIDE[opts.style]}
+${extras}
+
+${NOTION_MD_RULES}
+
+<학습자료>
+${material}
+</학습자료>`,
+  });
+}

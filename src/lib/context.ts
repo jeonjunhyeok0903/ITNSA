@@ -112,7 +112,7 @@ async function cloudCtx(): Promise<Ctx | null> {
   };
 
   const { data: srow } = await sb.from("user_settings").select("data").eq("user_id", uid).maybeSingle();
-  const settings = decryptSettings((srow?.data as Record<string, string> | undefined) ?? null);
+  let settings = decryptSettings((srow?.data as Record<string, string> | undefined) ?? null);
 
   return {
     mode: "cloud",
@@ -170,6 +170,7 @@ async function cloudCtx(): Promise<Ctx | null> {
         .from("user_settings")
         .upsert({ user_id: uid, data: encryptSettings(next), updated_at: new Date().toISOString() });
       if (error) throw new Error(`설정 저장 실패: ${error.message}`);
+      settings = next; // 같은 요청 안에서 여러 번 저장해도 앞의 변경이 사라지지 않게
       return next;
     },
     ai: toAiConfig(settings, false),

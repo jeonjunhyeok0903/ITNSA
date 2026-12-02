@@ -67,8 +67,15 @@
   최대 15만 자)을 클립보드에 복사하고 빈 claude.ai 대화를 연다(붙여넣기). 이미지는 패널의 "복사"(PNG로 클립보드)로 따로 붙여넣기,
   "원본" 링크로 끌어다 놓기도 가능. 답을 저장하면 첨부가 그 질문에 붙음(`POST /api/sessions/:id {attachmentIds}`)
   → 실제 사이트에서 PDF+이미지로 확인 완료
-- 2026-12-02: 로고/아이콘 — 펼친 책 위 반짝임(`src/components/Logo.tsx`). 탭 아이콘 `src/app/icon.svg`(배경 없음, 다크모드 색 따로),
-  앱 설치 아이콘 `pwa-icon`(남색 바탕 흰 로고), 사이드바·로그인 화면 "M" 대신 로고
+- 2026-12-02: 로고/아이콘 — 굽이진 길 "S"(My Study Way, `src/components/Logo.tsx` 선 굵기 9). 탭 아이콘 `src/app/icon.svg`(배경 없음, 다크모드 색 따로),
+  앱 설치 아이콘 `pwa-icon`(남색 바탕 흰 로고), 사이드바·로그인 화면. layout의 metadata.icons에 icon.svg를 직접 적어야 탭에 보임
+- 2026-12-02: 로그인 화면 새 디자인 (카드 없이 가운데 로고·이름·한 줄 소개, 큰 둥근 입력칸/버튼, 두 번째 버튼으로 회원가입 전환)
+- 2026-12-02: 설정에서 Claude API(키·모델·선택) 제거. 클라우드에선 Claude API 안 씀(`toAiConfig`), Claude는 "Claude로 물어보기"로만
+- 2026-12-02: **노션 = 공식 MCP 로그인** (`src/lib/notionMcp.ts`): `/api/notion/oauth/start` → mcp.notion.com 동적 등록(/register)+PKCE →
+  `/api/notion/oauth/callback`에서 토큰(암호화 저장, 자동 갱신). 페이지 고르기 `GET /api/notion/pages?q=`(notion-search),
+  정리 방식(설정 notionLayout: daily/topic/append, notionStyle: summary/detailed/qa, notionInclude) → `src/lib/notionExport.ts`가
+  AI(`organizeForNotion`)로 노션 마크다운을 만들어 notion-create-pages / notion-update-page로 넣음. 예전 토큰 방식은 로컬용으로만 남김
+  → **실제 노션 로그인·보내기는 사용자 로그인이 필요해 아직 미확인**
 
 ## 남은 일 (순서대로)
 1. 실제 사용하며 확인: Claude API 키로 각 모델 호출

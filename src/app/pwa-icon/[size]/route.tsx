@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
-import { LOGO_PATHS } from "@/components/Logo";
+import { LOGO_PATH, LOGO_STROKE } from "@/components/Logo";
 
-/** 앱 설치용 PNG 아이콘 (/pwa-icon/180, /pwa-icon/192, /pwa-icon/512, /pwa-icon/maskable) — 남색 바탕에 흰 로고 */
+/** 앱 설치용 PNG 아이콘 (/pwa-icon/180, /pwa-icon/192, /pwa-icon/512, /pwa-icon/maskable) — 남색 바탕에 흰 S 길 로고 */
 export async function GET(_req: Request, ctx: { params: Promise<{ size: string }> }) {
   const { size: raw } = await ctx.params;
   const maskable = raw === "maskable";
@@ -20,10 +20,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ size: string }
           background: "#4f46e5",
         }}
       >
-        <svg width={size * inner} height={size * inner} viewBox="0 0 64 64" fill="#ffffff">
-          {LOGO_PATHS.map((d) => (
-            <path key={d} d={d} />
-          ))}
+        <svg width={size * inner} height={size * inner} viewBox="0 0 64 64" fill="none">
+          <path d={LOGO_PATH} stroke="#ffffff" strokeWidth={LOGO_STROKE} strokeLinecap="round" />
         </svg>
       </div>
     ),

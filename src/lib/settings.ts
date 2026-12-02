@@ -16,13 +16,33 @@ export type Settings = {
   geminiKey?: string;
   geminiModel?: string;
   ollamaModel?: string;
+  /** (예전 방식) 노션 내부 통합 시크릿 — 로컬 .env 용으로만 남겨 둠 */
   notionToken?: string;
+  /** 기록을 정리해 넣을 노션 페이지 id */
   notionPageId?: string;
+  notionPageTitle?: string;
+  // ── 노션 MCP 로그인 (OAuth) ──
+  notionMcpClientId?: string;
+  /** 위 client id를 등록할 때 쓴 돌아올 주소 (사이트 주소가 바뀌면 다시 등록) */
+  notionMcpRedirect?: string;
+  notionMcpToken?: string;
+  notionMcpRefresh?: string;
+  /** 토큰 만료 시각 (ms, 문자열) */
+  notionMcpExpires?: string;
+  /** 연결된 노션 계정 표시용 (예: "준혁 · 내 워크스페이스") */
+  notionAccount?: string;
+  // ── AI 정리 방식 ──
+  /** daily: 날짜마다 새 하위 페이지 / topic: 주제마다 하위 페이지에 이어 쓰기 / append: 고른 페이지에 계속 추가 */
+  notionLayout?: string;
+  /** summary: 핵심 요약 노트 / detailed: 자세한 학습 노트 / qa: 복습용 문답 */
+  notionStyle?: string;
+  /** 함께 넣을 것: cards,quiz,sources (쉼표로) */
+  notionInclude?: string;
 };
 export type SettingsPatch = Partial<Record<keyof Settings, string | null>>;
 
 /** 비밀 값 (화면에는 끝 4자리만, 클라우드 DB에는 암호화해서 저장) */
-export const SECRET_KEYS = ["anthropicKey", "geminiKey", "notionToken"] as const;
+export const SECRET_KEYS = ["anthropicKey", "geminiKey", "notionToken", "notionMcpToken", "notionMcpRefresh"] as const;
 
 export function applyPatch(cur: Settings, patch: SettingsPatch): Settings {
   const out = { ...cur } as Record<string, string | undefined>;
@@ -44,6 +64,7 @@ export function readLocalSettings(): Settings {
   } catch {}
   const env = (k: string) => process.env[k]?.trim() || undefined;
   return {
+    ...s,
     provider: s.provider ?? (env("MYSW_PROVIDER") as Provider | undefined),
     anthropicKey: s.anthropicKey ?? env("ANTHROPIC_API_KEY"),
     claudeModel: s.claudeModel,
@@ -65,9 +86,11 @@ export function writeLocalSettings(patch: SettingsPatch) {
 }
 
 export function toAiConfig(s: Settings, allowOllama: boolean): AiConfig {
+  // 클라우드에서는 Claude API를 쓰지 않는다 (설정에서 뺌 · Claude는 학습 화면의 "Claude로 물어보기"로)
+  const cloud = !allowOllama;
   return {
-    provider: s.provider ?? "",
-    anthropicKey: s.anthropicKey ?? "",
+    provider: cloud && s.provider === "claude" ? "" : (s.provider ?? ""),
+    anthropicKey: cloud ? "" : (s.anthropicKey ?? ""),
     claudeModel: s.claudeModel || process.env.MYSW_MODEL || DEFAULT_CLAUDE_MODEL,
     geminiKey: s.geminiKey ?? "",
     geminiModel: s.geminiModel || DEFAULT_GEMINI_MODEL,

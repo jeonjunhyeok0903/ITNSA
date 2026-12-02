@@ -117,7 +117,7 @@ export default function HistoryPage() {
             <Link href="/settings" className="font-medium text-accent underline underline-offset-2">
               설정
             </Link>
-            에서 노션을 연결하세요.
+            에서 노션에 로그인하고 정리할 페이지를 고르세요. AI가 고른 방식대로 정리해서 넣어 줘요.
           </>
         )}
       </div>

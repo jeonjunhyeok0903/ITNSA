@@ -15,16 +15,16 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     if (user) redirect("/");
   }
   return (
-    <main className="flex min-h-dvh items-center justify-center px-4 py-12">
-      <div className="card elevated flex w-full max-w-sm flex-col gap-5 p-6">
-        <div className="flex items-center gap-2.5">
-          <Logo size={34} className="text-accent" />
-          <div>
-            <p className="text-lg font-bold leading-tight">MySW</p>
-            <p className="text-xs text-muted">My Study Way · AI와 함께 공부하기</p>
-          </div>
+    <main className="flex min-h-dvh flex-col items-center justify-center px-5 py-12">
+      <div className="flex w-full max-w-[360px] flex-col items-center">
+        <span className="grid h-16 w-16 place-items-center rounded-[20px] bg-accent text-white">
+          <Logo size={40} />
+        </span>
+        <h1 className="mt-5 text-[28px] font-bold tracking-tight">MySW</h1>
+        <p className="mt-1.5 text-center text-[15px] text-muted">AI와 공부하고, 카드로 외우고, 퀴즈로 확인해요</p>
+        <div className="mt-9 w-full">
+          <LoginForm mode={cloudEnabled() ? "email" : "password"} linkError={error === "link"} />
         </div>
-        <LoginForm mode={cloudEnabled() ? "email" : "password"} linkError={error === "link"} />
       </div>
     </main>
   );

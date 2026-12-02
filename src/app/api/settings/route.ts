@@ -1,24 +1,30 @@
 import { aiStatus } from "@/lib/ai";
-import { CLAUDE_MODELS } from "@/lib/claude";
 import { quickCheckGemini, testGemini } from "@/lib/gemini";
 import { requireCtx, type Ctx } from "@/lib/context";
 import { fail, json } from "@/lib/http";
-import { notionConfigured, notionErrorMessage, testNotion } from "@/lib/notion";
-import { mask, toAiConfig, type Settings } from "@/lib/settings";
+import { NotionAuthError, notionMcpConnected, notionReady, notionSelf } from "@/lib/notionMcp";
+import { notionPrefs } from "@/lib/notionExport";
+import { mask, toAiConfig, type Settings, type SettingsPatch } from "@/lib/settings";
 
 async function view(ctx: Ctx, s: Settings) {
+  const prefs = notionPrefs(s);
   return {
     mode: ctx.mode,
     email: ctx.email,
-    provider: s.provider ?? "auto",
-    anthropicKey: mask(s.anthropicKey),
-    claudeModel: toAiConfig(s, false).claudeModel,
-    claudeModels: CLAUDE_MODELS,
+    // Claude API는 설정에서 뺐다 (claude.ai로 물어보기는 학습 화면에서 그대로 사용)
+    provider: s.provider === "claude" ? "auto" : (s.provider ?? "auto"),
     geminiKey: mask(s.geminiKey),
-    notionToken: mask(s.notionToken),
-    notionPageId: s.notionPageId ?? "",
     ai: await aiStatus(toAiConfig(s, ctx.mode === "local")),
-    notion: notionConfigured(s),
+    notion: {
+      connected: notionMcpConnected(s),
+      account: s.notionAccount ?? "",
+      pageId: s.notionPageId ?? "",
+      pageTitle: s.notionPageTitle ?? "",
+      ready: notionReady(s),
+      layout: prefs.layout,
+      style: prefs.style,
+      include: Object.entries(prefs.include).filter(([, v]) => v).map(([k]) => k),
+    },
   };
 }
 
@@ -31,15 +37,18 @@ export async function GET() {
   }
 }
 
+const ONE_OF = (v: string | undefined, list: string[]) => (v !== undefined && list.includes(v) ? v : undefined);
+
 /**
- * POST { provider?, anthropicKey?, geminiKey?, notionToken?, notionPageId? }
+ * POST { provider?, geminiKey?, notionPageId?, notionPageTitle?, notionLayout?, notionStyle?, notionInclude? }
  * - 값이 없으면(undefined) 그대로, 빈 문자열이면 지움
- * - { test: "notion" } 이면 노션 연결 확인
+ * - { test: "gemini" | "gemini-all" | "notion" } 연결 확인
+ * - { action: "notion-disconnect" } 노션 로그아웃
  */
 export async function POST(req: Request) {
   try {
     const ctx = await requireCtx();
-    const body = (await req.json()) as Record<string, string | undefined> & { test?: string };
+    const body = (await req.json()) as Record<string, string | undefined> & { test?: string; action?: string };
     if (body.test === "gemini" || body.test === "gemini-all") {
       const cfg = toAiConfig(ctx.settings, ctx.mode === "local");
       if (!cfg.geminiKey) return json({ ok: false, message: "Gemini 키가 없어요." }, 400);
@@ -50,25 +59,39 @@ export async function POST(req: Request) {
     }
     if (body.test === "notion") {
       try {
-        const title = await testNotion(ctx.settings);
-        return json({ ok: true, message: `연결됐어요! "${title}" 페이지에 기록이 쌓입니다.` });
+        const account = await notionSelf(ctx);
+        await ctx.saveSettings({ notionAccount: account });
+        return json({ ok: true, message: `노션 연결됐어요: ${account}` });
       } catch (err) {
-        return json({ ok: false, message: notionErrorMessage(err) ?? (err instanceof Error ? err.message : String(err)) }, 400);
+        return json({ ok: false, message: err instanceof Error ? err.message : String(err), relogin: err instanceof NotionAuthError }, 400);
       }
     }
+    if (body.action === "notion-disconnect") {
+      const next = await ctx.saveSettings({ notionMcpToken: null, notionMcpRefresh: null, notionMcpExpires: null, notionAccount: null });
+      return json(await view(ctx, next));
+    }
+
     const provider = body.provider === "auto" ? "" : body.provider;
-    const allowed = ctx.mode === "local" ? ["ollama", "claude", "gemini"] : ["claude", "gemini"];
+    const allowed = ctx.mode === "local" ? ["ollama", "gemini"] : ["gemini"];
     if (provider && !allowed.includes(provider)) return json({ error: "선택할 수 없는 AI입니다." }, 400);
-    if (body.claudeModel && !CLAUDE_MODELS.some((m) => m.id === body.claudeModel))
-      return json({ error: "선택할 수 없는 Claude 모델입니다." }, 400);
-    const next = await ctx.saveSettings({
+    const patch: SettingsPatch = {
       provider,
-      anthropicKey: body.anthropicKey,
-      claudeModel: body.claudeModel,
       geminiKey: body.geminiKey,
-      notionToken: body.notionToken,
       notionPageId: body.notionPageId,
-    });
+      notionPageTitle: body.notionPageTitle,
+      notionLayout: ONE_OF(body.notionLayout, ["daily", "topic", "append"]),
+      notionStyle: ONE_OF(body.notionStyle, ["summary", "detailed", "qa"]),
+      notionInclude:
+        body.notionInclude === undefined
+          ? undefined
+          : body.notionInclude
+              .split(",")
+              .filter((x) => ["cards", "quiz", "sources"].includes(x))
+              .join(",") || "none",
+    };
+    // 예전에 Claude API를 골라 뒀으면 자동(=Gemini)으로 돌린다
+    if (ctx.settings.provider === "claude" && provider === undefined) patch.provider = "";
+    const next = await ctx.saveSettings(patch);
     return json(await view(ctx, next));
   } catch (err) {
     return fail(err);

@@ -3,33 +3,53 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 
-type ProviderChoice = "auto" | "ollama" | "gemini" | "claude";
+type ProviderChoice = "auto" | "ollama" | "gemini";
+type Layout = "daily" | "topic" | "append";
+type Style = "summary" | "detailed" | "qa";
+type NotionView = {
+  connected: boolean;
+  account: string;
+  pageId: string;
+  pageTitle: string;
+  ready: boolean;
+  layout: Layout;
+  style: Style;
+  include: string[];
+};
 type Current = {
   mode: "local" | "cloud";
   email: string | null;
   provider: ProviderChoice;
-  anthropicKey: string;
-  claudeModel: string;
-  claudeModels: { id: string; label: string; desc: string }[];
   geminiKey: string;
-  notionToken: string;
-  notionPageId: string;
   ai: { provider: string; model: string; ready: boolean; detail: string };
-  notion: boolean;
+  notion: NotionView;
 };
+type PageHit = { id: string; title: string; path?: string };
 
 const LABEL: Record<string, string> = { ollama: "내 PC AI", gemini: "Gemini", claude: "Claude" };
 const STUDIO_URL = "https://aistudio.google.com/apikey";
+
+const LAYOUTS: [Layout, string, string][] = [
+  ["daily", "날짜별 새 페이지", "고른 페이지 아래에 하루 한 장씩"],
+  ["topic", "주제별 페이지", "주제마다 한 장, 공부한 날마다 이어 쓰기"],
+  ["append", "한 페이지에 계속", "고른 페이지 맨 아래에 날짜별로 추가"],
+];
+const STYLES: [Style, string, string][] = [
+  ["summary", "핵심 요약", "한눈에 보는 요약 + 핵심 개념"],
+  ["detailed", "자세한 노트", "개념·동작·예시·비교표까지"],
+  ["qa", "복습 문답", "질문을 펼치면 답이 보이는 토글"],
+];
+const INCLUDES: [string, string][] = [
+  ["cards", "플래시카드"],
+  ["quiz", "퀴즈 오답 정리"],
+  ["sources", "참고 자료 링크"],
+];
 
 export default function SettingsPage() {
   const router = useRouter();
   const [cur, setCur] = useState<Current | null>(null);
   const [provider, setProvider] = useState<ProviderChoice>("auto");
   const [geminiKey, setGeminiKey] = useState("");
-  const [anthropicKey, setAnthropicKey] = useState("");
-  const [claudeModel, setClaudeModel] = useState("");
-  const [notionToken, setNotionToken] = useState("");
-  const [notionPageId, setNotionPageId] = useState("");
   const [saving, setSaving] = useState(false);
   const [geminiBusy, setGeminiBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -37,36 +57,28 @@ export default function SettingsPage() {
   const load = (c: Current) => {
     setCur(c);
     setProvider(c.provider);
-    setClaudeModel(c.claudeModel);
-    setNotionPageId(c.notionPageId);
   };
   useEffect(() => {
     api<Current>("/api/settings").then(load).catch((e) => setMsg({ ok: false, text: String(e.message ?? e) }));
+    // 노션 로그인에서 돌아왔을 때 결과 알려 주기
+    const q = new URLSearchParams(window.location.search);
+    const n = q.get("notion");
+    if (n === "connected") setMsg({ ok: true, text: "노션에 연결됐어요. 아래에서 기록을 넣을 페이지를 골라 주세요." });
+    else if (n === "error") setMsg({ ok: false, text: `노션 연결에 실패했어요: ${q.get("reason") ?? "알 수 없는 오류"}` });
+    if (n) window.history.replaceState(null, "", "/settings");
   }, []);
 
   async function save() {
     setSaving(true);
     setMsg(null);
     try {
-      const body: Record<string, string> = { provider, notionPageId, claudeModel };
+      const body: Record<string, string> = { provider };
       if (geminiKey.trim()) body.geminiKey = geminiKey;
-      if (anthropicKey.trim()) body.anthropicKey = anthropicKey;
-      if (notionToken.trim()) body.notionToken = notionToken;
       const c = await api<Current>("/api/settings", { method: "POST", body });
       load(c);
       setGeminiKey("");
-      setAnthropicKey("");
-      setNotionToken("");
       router.refresh();
-      // 노션 값이 다 있으면 바로 연결 확인
-      if (c.notion && (notionToken.trim() || notionPageId !== cur?.notionPageId)) {
-        const r = await fetch("/api/settings", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ test: "notion" }),
-        }).then((x) => x.json() as Promise<{ ok: boolean; message: string }>);
-        setMsg({ ok: r.ok, text: r.message });
-      } else setMsg({ ok: c.ai.ready, text: c.ai.ready ? "저장했어요." : "저장했어요. 선택한 AI의 키를 아직 넣지 않았어요." });
+      setMsg({ ok: c.ai.ready, text: c.ai.ready ? "저장했어요." : "저장했어요. Gemini 키를 아직 넣지 않았어요." });
     } catch (err) {
       setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
     } finally {
@@ -81,7 +93,6 @@ export default function SettingsPage() {
       w.opener = null;
       return;
     }
-    // 새 창이 막힌 환경: 이 화면은 그대로 두고 주소만 복사해 준다
     navigator.clipboard
       .writeText(STUDIO_URL)
       .then(() => setMsg({ ok: true, text: `새 창이 막혀 있어서 주소를 복사했어요. 새 탭을 열고 붙여넣으세요: ${STUDIO_URL}` }))
@@ -140,9 +151,8 @@ export default function SettingsPage() {
   if (!cur) return <main className="mx-auto max-w-[640px] px-4 py-12 text-sm text-muted">불러오는 중…</main>;
 
   const choices: [ProviderChoice, string, string][] = [
-    ...(cur.mode === "local" ? ([["ollama", "내 PC (무료)", "Ollama · 그래픽카드 사용"]] as [ProviderChoice, string, string][]) : []),
+    ["ollama", "내 PC (무료)", "Ollama · 그래픽카드 사용"],
     ["gemini", "Gemini (무료)", "구글 무료 키 · 추천"],
-    ["claude", "Claude API", "유료 · 가장 정확"],
     ["auto", "자동", "키가 있는 AI를 사용"],
   ];
 
@@ -157,6 +167,8 @@ export default function SettingsPage() {
         </p>
       </div>
 
+      {msg && <div className={`rounded-xl px-4 py-3 text-sm ${msg.ok ? "bg-good-soft text-good" : "bg-bad-soft text-bad"}`}>{msg.text}</div>}
+
       {cur.mode === "cloud" && (
         <section className="card flex items-center gap-3 p-5">
           <div className="min-w-0 flex-1">
@@ -169,22 +181,22 @@ export default function SettingsPage() {
         </section>
       )}
 
-      {cur.mode === "cloud" && <PasswordSection />}
-
       <section className="card flex flex-col gap-4 p-5">
         <h2 className="text-base font-bold">AI</h2>
-        <div className={`grid gap-2 ${choices.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
-          {choices.map(([v, title, desc]) => (
-            <label
-              key={v}
-              className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 ${provider === v ? "border-accent bg-accent-soft" : "border-line"}`}
-            >
-              <input type="radio" name="provider" className="sr-only" checked={provider === v} onChange={() => setProvider(v)} />
-              <span className="text-sm font-medium">{title}</span>
-              <span className="text-xs text-muted">{desc}</span>
-            </label>
-          ))}
-        </div>
+        {cur.mode === "local" && (
+          <div className="grid gap-2 sm:grid-cols-3">
+            {choices.map(([v, title, desc]) => (
+              <label
+                key={v}
+                className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 ${provider === v ? "border-accent bg-accent-soft" : "border-line"}`}
+              >
+                <input type="radio" name="provider" className="sr-only" checked={provider === v} onChange={() => setProvider(v)} />
+                <span className="text-sm font-medium">{title}</span>
+                <span className="text-xs text-muted">{desc}</span>
+              </label>
+            ))}
+          </div>
+        )}
 
         <div className="flex flex-col gap-1.5">
           <span className="flex items-baseline gap-2 text-[13px] font-medium">
@@ -218,71 +230,203 @@ export default function SettingsPage() {
           )}
         </div>
 
-        <Field label="Claude API 키" hint={cur.anthropicKey ? `저장됨 ${cur.anthropicKey}` : "선택 · 유료 · sk-ant-로 시작"}>
-          <input
-            type="password"
-            className="input"
-            autoComplete="off"
-            placeholder={cur.anthropicKey ? "바꾸려면 새 키를 붙여넣으세요" : "sk-ant-…"}
-            value={anthropicKey}
-            onChange={(e) => setAnthropicKey(e.target.value)}
-          />
-        </Field>
-
-        <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] font-medium">Claude 모델</span>
-          <div className="grid gap-2 sm:grid-cols-3">
-            {cur.claudeModels.map((m) => (
-              <label
-                key={m.id}
-                className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 ${claudeModel === m.id ? "border-accent bg-accent-soft" : "border-line"}`}
-              >
-                <input type="radio" name="claudeModel" className="sr-only" checked={claudeModel === m.id} onChange={() => setClaudeModel(m.id)} />
-                <span className="text-sm font-medium">{m.label}</span>
-                <span className="text-xs text-muted">{m.desc}</span>
-              </label>
-            ))}
-          </div>
-          <span className="text-xs text-muted">Claude는 쓴 만큼 요금이 나와요. console.anthropic.com에서 월 사용 한도를 정해 두면 안심이에요.</span>
-        </div>
-
         <p className="text-xs text-muted">
           현재 사용 중: {LABEL[cur.ai.provider] ?? cur.ai.provider} · {cur.ai.model} ·{" "}
           <span className={cur.ai.ready ? "text-good" : "text-warn"}>{cur.ai.ready ? "준비됨" : "키 필요"}</span>
+          {" · "}Claude는 학습 화면의 <b className="text-ink">Claude로 물어보기</b>로 쓸 수 있어요
         </p>
+
+        <button className="btn btn-primary self-end px-6" disabled={saving} onClick={save}>
+          {saving ? "저장하는 중…" : "저장"}
+        </button>
       </section>
 
-      <section className="card flex flex-col gap-4 p-5">
-        <div className="flex items-center gap-2">
-          <h2 className="text-base font-bold">노션 자동 전송</h2>
-          <span className={`rounded-full px-2 py-0.5 text-xs ${cur.notion ? "bg-good-soft text-good" : "bg-surface-2 text-muted"}`}>
-            {cur.notion ? "설정됨" : "선택 사항"}
-          </span>
-        </div>
-        <p className="text-sm text-muted">
-          설정 없이도 기록 화면의 <b className="text-ink">노션용으로 복사</b>로 붙여넣을 수 있어요. 버튼 하나로 자동으로 보내고 싶을 때만 아래를 채우세요.
-        </p>
-        <Field label="노션 내부 통합 시크릿" hint={cur.notionToken ? `저장됨 ${cur.notionToken}` : "ntn_로 시작"}>
-          <input
-            type="password"
-            className="input"
-            autoComplete="off"
-            placeholder={cur.notionToken ? "바꾸려면 새 시크릿을 붙여넣으세요" : "ntn_…"}
-            value={notionToken}
-            onChange={(e) => setNotionToken(e.target.value)}
-          />
-        </Field>
-        <Field label="기록을 모을 노션 페이지" hint="페이지 링크 또는 ID">
-          <input className="input" value={notionPageId} onChange={(e) => setNotionPageId(e.target.value)} placeholder="https://www.notion.so/…" />
-        </Field>
-      </section>
+      <NotionSection notion={cur.notion} onChange={(n) => setCur({ ...cur, notion: n })} setMsg={setMsg} />
 
-      {msg && <div className={`rounded-xl px-4 py-3 text-sm ${msg.ok ? "bg-good-soft text-good" : "bg-bad-soft text-bad"}`}>{msg.text}</div>}
-
-      <button className="btn btn-primary self-end px-6" disabled={saving} onClick={save}>
-        {saving ? "저장하는 중…" : "저장"}
-      </button>
+      {cur.mode === "cloud" && <PasswordSection />}
     </main>
+  );
+}
+
+/** 노션: 로그인(공식 MCP) → 기록 넣을 페이지 고르기 → AI 정리 방식 고르기 */
+function NotionSection({
+  notion,
+  onChange,
+  setMsg,
+}: {
+  notion: NotionView;
+  onChange: (n: NotionView) => void;
+  setMsg: (m: { ok: boolean; text: string } | null) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<PageHit[] | null>(null);
+  const [searching, setSearching] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const login = () => {
+    window.location.href = "/api/notion/oauth/start";
+  };
+
+  async function patch(body: Record<string, string>) {
+    setBusy(true);
+    try {
+      const c = await api<Current>("/api/settings", { method: "POST", body });
+      onChange(c.notion);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function search(q = query) {
+    setSearching(true);
+    try {
+      const r = await api<{ pages: PageHit[] }>(`/api/notion/pages?q=${encodeURIComponent(q)}`);
+      setHits(r.pages);
+    } catch (err) {
+      setHits(null);
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setSearching(false);
+    }
+  }
+
+  async function disconnect() {
+    if (!confirm("노션 연결을 끊을까요? 노션에 이미 들어간 기록은 그대로 남아요.")) return;
+    await patch({ action: "notion-disconnect" });
+    setHits(null);
+  }
+
+  const radio = <T extends string>(name: string, value: T, cur: T, title: string, desc: string, key: string) => (
+    <label
+      key={value}
+      className={`flex cursor-pointer flex-col gap-0.5 rounded-xl border p-3 ${cur === value ? "border-accent bg-accent-soft" : "border-line"} ${busy ? "opacity-60" : ""}`}
+    >
+      <input type="radio" name={name} className="sr-only" checked={cur === value} disabled={busy} onChange={() => patch({ [key]: value })} />
+      <span className="text-sm font-medium">{title}</span>
+      <span className="text-xs text-muted">{desc}</span>
+    </label>
+  );
+
+  return (
+    <section className="card flex flex-col gap-4 p-5">
+      <div className="flex items-center gap-2">
+        <h2 className="text-base font-bold">노션 정리</h2>
+        <span className={`rounded-full px-2 py-0.5 text-xs ${notion.ready ? "bg-good-soft text-good" : "bg-surface-2 text-muted"}`}>
+          {notion.ready ? "준비됨" : notion.connected ? "페이지를 골라 주세요" : "선택 사항"}
+        </span>
+      </div>
+      <p className="text-sm text-muted">
+        노션에 로그인해 두면 기록 화면의 <b className="text-ink">노션으로 보내기</b>를 눌렀을 때 AI가 그날 공부한 내용을 골라 둔 페이지에 정리해 넣어요.
+      </p>
+
+      {/* ① 계정 */}
+      {notion.connected ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3.5 py-3">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-surface text-sm font-bold">N</span>
+          <div className="min-w-0 flex-1">
+            <p className="text-xs text-muted">연결된 노션 계정</p>
+            <p className="truncate text-sm font-medium">{notion.account || "노션 계정"}</p>
+          </div>
+          <button className="btn btn-sm" onClick={login} disabled={busy}>
+            다른 계정으로 로그인
+          </button>
+          <button className="text-xs text-muted underline" onClick={disconnect} disabled={busy}>
+            연결 해제
+          </button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <button className="btn btn-primary self-start" onClick={login}>
+            <span className="grid h-5 w-5 place-items-center rounded bg-white text-xs font-bold text-black">N</span>
+            노션으로 로그인
+          </button>
+          <p className="text-xs leading-relaxed text-muted">
+            노션 공식 연결(MCP)을 써요. 이 브라우저에서 이미 노션에 로그인돼 있으면 <b className="text-ink">지금 로그인된 계정</b>이 바로 보여서 허용만
+            누르면 되고, 아니면 노션 로그인 화면이 나와요.
+          </p>
+        </div>
+      )}
+
+      {notion.connected && (
+        <>
+          {/* ② 페이지 */}
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-medium">기록을 넣을 페이지</span>
+            {notion.pageId && (
+              <p className="flex items-center gap-2 rounded-lg border border-accent bg-accent-soft px-3 py-2 text-sm">
+                <span>📄</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{notion.pageTitle || notion.pageId}</span>
+                <span className="text-xs text-accent">선택됨</span>
+              </p>
+            )}
+            <form
+              className="flex gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                search();
+              }}
+            >
+              <input className="input min-w-0 flex-1" placeholder="페이지 이름으로 찾기 (예: 학습 기록)" value={query} onChange={(e) => setQuery(e.target.value)} />
+              <button className="btn shrink-0" disabled={searching}>
+                {searching ? "찾는 중…" : "찾기"}
+              </button>
+            </form>
+            {hits && (
+              <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
+                {hits.length === 0 && <li className="px-1 text-xs text-muted">찾은 페이지가 없어요. 다른 이름으로 찾아보세요.</li>}
+                {hits.map((h) => (
+                  <li key={h.id}>
+                    <button
+                      className={`flex w-full flex-col items-start rounded-lg px-3 py-2 text-left hover:bg-surface-2 ${h.id === notion.pageId ? "bg-accent-soft" : ""}`}
+                      disabled={busy}
+                      onClick={async () => {
+                        await patch({ notionPageId: h.id, notionPageTitle: h.title });
+                        setHits(null);
+                        setMsg({ ok: true, text: `"${h.title}" 페이지에 정리할게요.` });
+                      }}
+                    >
+                      <span className="text-sm font-medium">📄 {h.title}</span>
+                      {h.path && <span className="text-xs text-muted">{h.path}</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* ③ 넣는 방식 */}
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-medium">어떻게 넣을까요?</span>
+            <div className="grid gap-2 sm:grid-cols-3">{LAYOUTS.map(([v, t, d]) => radio("notionLayout", v, notion.layout, t, d, "notionLayout"))}</div>
+          </div>
+
+          {/* ④ 정리 스타일 */}
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-medium">AI 정리 스타일</span>
+            <div className="grid gap-2 sm:grid-cols-3">{STYLES.map(([v, t, d]) => radio("notionStyle", v, notion.style, t, d, "notionStyle"))}</div>
+            <div className="flex flex-wrap gap-3 pt-1">
+              {INCLUDES.map(([k, label]) => (
+                <label key={k} className="flex items-center gap-1.5 text-sm">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={notion.include.includes(k)}
+                    onChange={(e) => {
+                      const next = e.target.checked ? [...notion.include, k] : notion.include.filter((x) => x !== k);
+                      patch({ notionInclude: next.join(",") });
+                    }}
+                  />
+                  {label} 넣기
+                </label>
+              ))}
+            </div>
+            <p className="text-xs text-muted">바꾸면 바로 저장돼요. 다음에 노션으로 보낼 때부터 적용돼요.</p>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -325,17 +469,5 @@ function PasswordSection() {
       </div>
       {msg && <p className={`text-sm ${msg.ok ? "text-good" : "text-bad"}`}>{msg.text}</p>}
     </section>
-  );
-}
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <label className="flex flex-col gap-1.5">
-      <span className="flex items-baseline gap-2 text-[13px] font-medium">
-        {label}
-        {hint && <span className="text-xs font-normal text-muted">{hint}</span>}
-      </span>
-      {children}
-    </label>
   );
 }

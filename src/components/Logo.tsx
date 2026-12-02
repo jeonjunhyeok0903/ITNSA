@@ -1,16 +1,11 @@
-/** MySW 로고: 펼친 책 위의 반짝임 (공부 + AI). 색은 글자색(currentColor)을 따른다 */
-export const LOGO_PATHS = [
-  "M32 4c2.4 12.4 7.6 17.6 20 20-12.4 2.4-17.6 7.6-20 20-2.4-12.4-7.6-17.6-20-20 12.4-2.4 17.6-7.6 20-20z",
-  "M4 44c9-4 19-3 27 4v12c-8-6-18-7-27-4z",
-  "M60 44c-9-4-19-3-27 4v12c8-6 18-7 27-4z",
-];
+/** MySW 로고: 굽이진 길(S) — My Study Way. 색은 글자색(currentColor)을 따른다 */
+export const LOGO_PATH = "M44 10C26 10 18 18 22 26s22 6 22 16-10 12-26 12";
+export const LOGO_STROKE = 9;
 
 export default function Logo({ size = 24, className = "" }: { size?: number; className?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 64 64" fill="currentColor" className={className} aria-hidden>
-      {LOGO_PATHS.map((d) => (
-        <path key={d} d={d} />
-      ))}
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden>
+      <path d={LOGO_PATH} stroke="currentColor" strokeWidth={LOGO_STROKE} strokeLinecap="round" />
     </svg>
   );
 }
