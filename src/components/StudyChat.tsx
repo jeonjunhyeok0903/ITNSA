@@ -5,6 +5,7 @@ import Icon from "./Icon";
 import AttachmentChip, { chipMeta } from "./AttachmentChip";
 import { browserSupabase, stageUpload } from "@/lib/supabaseBrowser";
 import { clearDraft, loadDraft, saveDraft } from "@/lib/draft";
+import { claudeOpenPref, isAndroid, openClaude, setClaudeOpenPref } from "@/lib/openClaude";
 import type { AttachmentInfo, ChatMessage, Source, StudyStreamEvent } from "@/lib/types";
 
 const STARTERS = [
@@ -16,12 +17,9 @@ const STARTERS = [
 
 const ACCEPT = ".pdf,.docx,.txt,.md,.csv,.json,.log,.conf,.cfg,.py,.js,.ts,.html,.xml,.yaml,.yml,.sql,.sh,image/png,image/jpeg,image/gif,image/webp";
 
-/** 질문이 채워진 claude.ai 새 대화 주소 (Claude Pro 구독으로 바로 물어보기) */
+/** claude.ai 새 대화에 채울 질문 (Claude Pro 구독으로 바로 물어보기) */
 function claudePrompt(topic: string, question: string) {
   return `[공부 주제: ${topic}]\n${question}\n\n한국어로, 초보자도 이해하기 쉽게 예시를 들어 설명해줘.`.slice(0, 1800);
-}
-function claudeUrl(topic: string, question: string) {
-  return `https://claude.ai/new?q=${encodeURIComponent(claudePrompt(topic, question))}`;
 }
 
 type Pending = { key: string; name: string; status: "uploading" | "ready" | "error"; info?: AttachmentInfo; error?: string };
@@ -49,6 +47,13 @@ export default function StudyChat({
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const taRef = useRef<HTMLTextAreaElement>(null);
+  // 안드로이드면 Claude 앱으로 열기 (서버 렌더와 어긋나지 않게 마운트 뒤에 판단)
+  const [android, setAndroid] = useState(false);
+  const [openPref, setOpenPref] = useState<"app" | "browser">("app");
+  useEffect(() => {
+    setAndroid(isAndroid());
+    setOpenPref(claudeOpenPref());
+  }, []);
 
   // 임시저장: 쓰다 만 질문과 claude.ai에서 가져오던 답을 다시 열었을 때 되살린다
   const chatKey = `chat:${sessionId}`;
@@ -198,11 +203,10 @@ export default function StudyChat({
   function askClaude() {
     const lastQ = [...messages].reverse().find((m) => m.role === "user")?.content;
     const question = input.trim() || lastQ || `${topic}의 핵심 개념을 설명해줘`;
-    window.open(claudeUrl(topic, question), "_blank", "noopener");
-    // 질문이 자동으로 안 채워지는 기기를 위해 클립보드에도 복사 (Claude 입력창에 붙여넣기만 하면 됨)
-    navigator.clipboard?.writeText(claudePrompt(topic, question)).catch(() => {});
+    // 패널(답 붙여넣기)을 먼저 저장해 둔다 — 안드로이드는 Claude 앱으로 넘어가므로
     changeClaude({ question, answer: "", saving: false });
     changeInput("");
+    openClaude(claudePrompt(topic, question)); // 질문은 클립보드에도 복사됨
   }
 
   async function saveClaudeAnswer() {
@@ -297,7 +301,8 @@ export default function StudyChat({
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-semibold">Claude에서 받은 답 붙여넣기</p>
                 <p className="mt-0.5 text-xs text-muted">
-                  새 탭의 Claude에서 질문을 보내고, 답변 아래 <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요. 이 기록에 저장돼 카드·퀴즈 재료가 돼요.
+                  {android && openPref === "app" ? "Claude 앱" : "Claude 탭"}에서 질문을 보내고(입력칸이 비어 있으면 <b>붙여넣기</b> — 질문이 복사돼 있어요), 답변 아래{" "}
+                  <b>복사</b> 버튼으로 복사해 여기에 붙여넣으세요. 이 기록에 저장돼 카드·퀴즈 재료가 돼요.
                 </p>
                 <p className="mt-1 truncate text-xs text-muted">질문: {claude.question}</p>
               </div>
@@ -316,10 +321,24 @@ export default function StudyChat({
               <button
                 type="button"
                 className="text-xs text-accent underline underline-offset-2"
-                onClick={() => window.open(claudeUrl(topic, claude.question), "_blank", "noopener")}
+                onClick={() => openClaude(claudePrompt(topic, claude.question))}
               >
                 Claude 다시 열기
               </button>
+              {android && (
+                <label className="flex items-center gap-1 text-xs text-muted">
+                  <input
+                    type="checkbox"
+                    checked={openPref === "app"}
+                    onChange={(e) => {
+                      const v = e.target.checked ? "app" : "browser";
+                      setClaudeOpenPref(v);
+                      setOpenPref(v);
+                    }}
+                  />
+                  Claude 앱으로 열기
+                </label>
+              )}
               <button type="button" className="btn btn-primary btn-sm ml-auto" disabled={claude.saving || !claude.answer.trim()} onClick={saveClaudeAnswer}>
                 {claude.saving ? "저장 중…" : "기록에 추가"}
               </button>

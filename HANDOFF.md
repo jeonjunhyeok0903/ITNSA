@@ -60,6 +60,9 @@
   "비밀번호를 잊었어요" = 가입된 이메일에만 로그인 링크(`shouldCreateUser:false`) → 설정에서 비밀번호 바꾸기.
   Supabase "Confirm email"이 켜져 있으면(`/auth/v1/settings`의 `mailer_autoconfirm:false`) 가입 후 확인 메일을 눌러야 하고,
   기본 메일 서버는 프로젝트 팀원 주소로만 보내므로 다른 사람 가입엔 "Confirm email" 끄기 또는 custom SMTP 필요
+  → 2026-12-02 사용자가 "Confirm email" 끔 (`mailer_autoconfirm:true`, 가입 즉시 로그인)
+- 2026-12-02: "Claude로 물어보기"(`src/lib/openClaude.ts`) — 안드로이드는 intent로 로그인된 Claude 앱(`com.anthropic.claude`)을 열고
+  (없으면 브라우저), PC는 새 탭 대신 `mysw-claude` 탭 하나를 재사용. 질문은 항상 클립보드에도 복사. 안드로이드 패널에 "Claude 앱으로 열기" 체크
 
 ## 남은 일 (순서대로)
 1. 실제 사용하며 확인: Claude API 키로 각 모델 호출
