@@ -177,7 +177,8 @@ export async function notionSelf(ctx: Ctx): Promise<string> {
     };
     const user = (j.user ?? j.bot ?? j) as Record<string, unknown>;
     const ws = (j.workspace ?? {}) as Record<string, unknown>;
-    return [pick(user, "name", "email"), pick(ws, "name") || pick(j, "workspace_name")].filter(Boolean).join(" · ") || "노션 계정";
+    const names = [pick(user, "name", "email"), pick(ws, "name") || pick(j, "workspace_name")].filter(Boolean);
+    return [...new Set(names)].join(" · ") || "노션 계정"; // 이름과 워크스페이스가 같으면 한 번만
   } catch {
     return text.slice(0, 60) || "노션 계정";
   }

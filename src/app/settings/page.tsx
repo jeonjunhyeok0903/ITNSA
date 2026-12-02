@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
+import NotionIcon from "@/components/NotionIcon";
 
 type ProviderChoice = "auto" | "ollama" | "gemini";
 type Layout = "daily" | "topic" | "append";
@@ -324,10 +325,10 @@ function NotionSection({
       {/* ① 계정 */}
       {notion.connected ? (
         <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3.5 py-3">
-          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-md bg-surface text-sm font-bold">N</span>
+          <NotionIcon size={30} />
           <div className="min-w-0 flex-1">
             <p className="text-xs text-muted">연결된 노션 계정</p>
-            <p className="truncate text-sm font-medium">{notion.account || "노션 계정"}</p>
+            <p className="truncate text-sm font-medium">{[...new Set(notion.account.split(" · "))].join(" · ") || "노션 계정"}</p>
           </div>
           <button className="btn btn-sm" onClick={login} disabled={busy}>
             다른 계정으로 로그인
@@ -339,7 +340,7 @@ function NotionSection({
       ) : (
         <div className="flex flex-col gap-2">
           <button className="btn btn-primary self-start" onClick={login}>
-            <span className="grid h-5 w-5 place-items-center rounded bg-white text-xs font-bold text-black">N</span>
+            <NotionIcon size={20} className="rounded" />
             노션으로 로그인
           </button>
           <p className="text-xs leading-relaxed text-muted">
