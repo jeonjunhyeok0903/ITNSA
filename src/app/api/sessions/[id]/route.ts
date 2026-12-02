@@ -48,7 +48,7 @@ export async function POST(req: Request, { params }: Ctx) {
       if (!s) throw new Error("학습 세션을 찾을 수 없습니다.");
       // Gemini가 답하지 못하고 남은 질문을 이어서 물은 거면, 질문은 그대로 두고 답만 붙인다
       const last = s.messages.at(-1);
-      if (body.continueId && last?.id === body.continueId && last.role === "user") {
+      if (body.continueId && last?.role === "user" && (last.id === body.continueId || last.content.trim() === question)) {
         s.messages.push(added[1]);
         s.updatedAt = now;
         return [added[1]];
