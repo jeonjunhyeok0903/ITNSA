@@ -38,11 +38,16 @@ export type Settings = {
   notionStyle?: string;
   /** 함께 넣을 것: cards,quiz,sources (쉼표로) */
   notionInclude?: string;
+  // ── claude.ai 커넥터(MCP) ──
+  /** 커넥터 주소에 든 비밀 토큰 (설정 화면에서 주소를 다시 보여 주려고 암호화해 보관) */
+  mcpToken?: string;
+  /** 위 토큰의 sha256 — DB 함수가 이걸로 사용자를 찾는다 */
+  mcpTokenHash?: string;
 };
 export type SettingsPatch = Partial<Record<keyof Settings, string | null>>;
 
 /** 비밀 값 (화면에는 끝 4자리만, 클라우드 DB에는 암호화해서 저장) */
-export const SECRET_KEYS = ["anthropicKey", "geminiKey", "notionToken", "notionMcpToken", "notionMcpRefresh"] as const;
+export const SECRET_KEYS = ["anthropicKey", "geminiKey", "notionToken", "notionMcpToken", "notionMcpRefresh", "mcpToken"] as const;
 
 export function applyPatch(cur: Settings, patch: SettingsPatch): Settings {
   const out = { ...cur } as Record<string, string | undefined>;

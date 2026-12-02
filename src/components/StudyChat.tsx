@@ -18,8 +18,14 @@ const STARTERS = [
 const ACCEPT = ".pdf,.docx,.txt,.md,.csv,.json,.log,.conf,.cfg,.py,.js,.ts,.html,.xml,.yaml,.yml,.sql,.sh,image/png,image/jpeg,image/gif,image/webp";
 
 /** claude.ai 새 대화에 채울 질문 (Claude Pro 구독으로 바로 물어보기) */
-function claudePrompt(topic: string, question: string) {
-  return `[공부 주제: ${topic}]\n${question}\n\n한국어로, 초보자도 이해하기 쉽게 예시를 들어 설명해줘.`.slice(0, 1800);
+function claudePrompt(topic: string, question: string, saveTo?: string) {
+  const head = `[공부 주제: ${topic}]\n`;
+  // 커넥터를 만들어 뒀으면 답한 뒤 MySW에 바로 저장해 달라고 한다 (커넥터가 꺼져 있으면 Claude가 그냥 넘어감)
+  const save = saveTo
+    ? `\n\n(답한 뒤 MySW 커넥터가 켜져 있으면 save_answer 도구로 topic_id "${saveTo}"에 question은 위 질문 그대로, answer는 네 답 전체를 저장해줘.)`
+    : "";
+  const tail = `\n\n한국어로, 초보자도 이해하기 쉽게 예시를 들어 설명해줘.${save}`;
+  return head + question.slice(0, 1800 - head.length - tail.length) + tail;
 }
 
 /** Claude에 붙여넣을 첨부 자료 글의 최대 길이 (긴 글은 Claude가 첨부처럼 받아 준다) */
@@ -27,8 +33,8 @@ const CLAUDE_DOCS_MAX = 150_000;
 const KIND_LABEL: Record<string, string> = { pdf: "PDF", docx: "Word", text: "텍스트", image: "이미지" };
 
 /** 질문 + 첨부 파일에서 뽑은 글 (이미지는 따로 붙여넣기) */
-function claudeFullPrompt(topic: string, question: string, files: AttachmentInfo[], texts: Record<string, string>) {
-  const base = claudePrompt(topic, question);
+function claudeFullPrompt(topic: string, question: string, files: AttachmentInfo[], texts: Record<string, string>, saveTo?: string) {
+  const base = claudePrompt(topic, question, saveTo);
   const docs = files.filter((f) => f.kind !== "image" && texts[f.id]?.trim());
   const images = files.filter((f) => f.kind === "image");
   if (!docs.length && !images.length) return base;
@@ -83,13 +89,18 @@ export default function StudyChat({
   topic,
   initialMessages,
   onAssistantMessage,
+  connector = false,
 }: {
   sessionId: string;
   topic: string;
   initialMessages: ChatMessage[];
   onAssistantMessage?: () => void;
+  /** claude.ai 커넥터를 만들어 뒀으면 Claude에게 답을 MySW에 바로 저장하라고 부탁한다 */
+  connector?: boolean;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -283,6 +294,8 @@ export default function StudyChat({
    * claude.ai 새 대화를 연다. 첨부가 없으면 질문을 입력칸에 채워서,
    * 첨부가 있으면 질문 + 첨부 글 전체를 클립보드에 복사하고 빈 대화를 연다 (주소에는 다 못 넣으므로)
    */
+  const saveTo = connector ? sessionId : undefined;
+
   /** 아직 안 받아 둔 첨부 글을 받아서 (기다렸다가) 전체 글 목록을 돌려준다 */
   async function ensureTexts(files: AttachmentInfo[]) {
     const missing = files.filter((f) => f.kind !== "image" && texts[f.id] === undefined);
@@ -301,7 +314,7 @@ export default function StudyChat({
   }
 
   async function openClaudeFor(question: string, files: AttachmentInfo[]) {
-    const full = claudeFullPrompt(topic, question, files, await ensureTexts(files));
+    const full = claudeFullPrompt(topic, question, files, await ensureTexts(files), saveTo);
     openClaude(full, files.length ? null : full);
   }
 
@@ -328,12 +341,47 @@ export default function StudyChat({
       if (!auto) setError("클립보드를 읽지 못했어요. 주소창 옆에서 클립보드 권한을 허용하거나 칸에 직접 붙여넣어 주세요.");
     }
   }
+  /** 커넥터로 Claude가 이미 MySW에 저장했으면 기록을 새로 받아오고 패널을 닫는다 */
+  const [savedNote, setSavedNote] = useState(false);
+  async function pickUpConnectorSave() {
+    const c = claudeRef.current;
+    if (!c || !connector) return false;
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}`, { cache: "no-store" });
+      if (!res.ok) return false;
+      const { session } = (await res.json()) as { session: { messages: ChatMessage[] } };
+      const known = new Set(messagesRef.current.map((m) => m.id));
+      const i = session.messages.findIndex((m) => !known.has(m.id) && m.role === "assistant" && m.via === "claude.ai");
+      if (i < 0) return false;
+      // 같이 보냈던 첨부를 그 질문에 붙여 둔다 (Claude는 MySW 첨부를 모르므로)
+      const q = session.messages[i - 1];
+      if (c.files?.length && q?.role === "user" && !q.attachments?.length) {
+        await fetch(`/api/sessions/${sessionId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ attach: { messageId: q.id, attachmentIds: c.files.map((f) => f.id) } }),
+        }).catch(() => {});
+        q.attachments = c.files;
+      }
+      setMessages(session.messages);
+      changeClaude(null);
+      setSavedNote(true);
+      setTimeout(() => setSavedNote(false), 6000);
+      onAssistantMessage?.();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   const claudeOpen = !!claude;
   useEffect(() => {
     setPulled(false);
     if (!claudeOpen) return;
-    const onBack = () => {
-      if (document.visibilityState === "visible") pasteFromClipboard(true);
+    const onBack = async () => {
+      if (document.visibilityState !== "visible") return;
+      if (await pickUpConnectorSave()) return;
+      pasteFromClipboard(true);
     };
     window.addEventListener("focus", onBack);
     document.addEventListener("visibilitychange", onBack);
@@ -404,7 +452,7 @@ export default function StudyChat({
     if (!claude || !shareFiles) return;
     const docsLeft = (claude.files ?? []).filter((f) => !SHAREABLE(f));
     // 파일은 그대로 넘기므로 글에는 질문(+공유 못 하는 문서의 글)만 넣는다
-    const text = claudeFullPrompt(topic, claude.question, docsLeft, texts);
+    const text = claudeFullPrompt(topic, claude.question, docsLeft, texts, saveTo);
     navigator.clipboard?.writeText(text).catch(() => {});
     try {
       await navigator.share({ files: shareFiles, text });
@@ -420,7 +468,7 @@ export default function StudyChat({
     if (!claude) return;
     const files = claude.files ?? [];
     try {
-      await navigator.clipboard.writeText(claudeFullPrompt(topic, claude.question, files, await ensureTexts(files)));
+      await navigator.clipboard.writeText(claudeFullPrompt(topic, claude.question, files, await ensureTexts(files), saveTo));
       setCopied("text");
       setTimeout(() => setCopied((c) => (c === "text" ? null : c)), 2500);
     } catch {
@@ -538,6 +586,9 @@ export default function StudyChat({
 
       {/* 입력창 (Figma: Composer) */}
       <div className="px-3 pb-3 sm:px-6 sm:pb-5">
+        {savedNote && (
+          <p className="mx-auto mb-2 max-w-[680px] rounded-xl bg-good-soft px-4 py-2.5 text-sm text-good">✓ Claude가 커넥터로 MySW에 답을 저장했어요.</p>
+        )}
         {claude && (
           <div className="card mx-auto mb-2 flex max-w-[680px] flex-col gap-2 p-3.5">
             <div className="flex items-start gap-2">
@@ -596,7 +647,16 @@ export default function StudyChat({
                 ))}
               <Step n={2 + (claude.files?.filter((f) => f.kind === "image").length ?? 0)}>
                 <span className="min-w-0 flex-1">
-                  Claude에서 보내기 → 답 아래 <b>복사</b> 버튼 → 이 창으로 돌아오면 답이 저절로 채워져요 → <b>기록에 추가</b>
+                  {connector ? (
+                    <>
+                      Claude에서 보내기 → MySW 커넥터가 켜져 있으면 Claude가 <b>바로 저장</b>해요. 이 창으로 돌아오기만 하면 돼요 (커넥터가 꺼져 있으면 답 아래{" "}
+                      <b>복사</b> → 돌아오기 → <b>기록에 추가</b>)
+                    </>
+                  ) : (
+                    <>
+                      Claude에서 보내기 → 답 아래 <b>복사</b> 버튼 → 이 창으로 돌아오면 답이 저절로 채워져요 → <b>기록에 추가</b>
+                    </>
+                  )}
                 </span>
               </Step>
             </ol>

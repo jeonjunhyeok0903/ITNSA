@@ -19,5 +19,5 @@ export default async function SessionPage({ params }: { params: Promise<{ id: st
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .map(hideAnswers);
   const categories = categoriesOf(db.sessions).map((c) => c.name);
-  return <Workspace key={session.id} session={session} initialCards={cards} initialQuizzes={quizzes} categories={categories} />;
+  return <Workspace key={session.id} session={session} initialCards={cards} initialQuizzes={quizzes} categories={categories} connector={!!ctx.settings.mcpTokenHash} />;
 }

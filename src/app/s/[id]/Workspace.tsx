@@ -17,11 +17,14 @@ export default function Workspace({
   initialCards,
   initialQuizzes,
   categories = [],
+  connector = false,
 }: {
   session: StudySession;
   initialCards: Flashcard[];
   initialQuizzes: Quiz[];
   categories?: string[];
+  /** claude.ai 커넥터 주소를 만들어 뒀는지 */
+  connector?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("study");
   const [cards, setCards] = useState(initialCards);
@@ -152,6 +155,7 @@ export default function Workspace({
               topic={session.topic}
               initialMessages={session.messages}
               onAssistantMessage={() => setHasStudied(true)}
+              connector={connector}
             />
           </section>
           <aside

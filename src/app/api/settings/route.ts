@@ -5,6 +5,7 @@ import { fail, json } from "@/lib/http";
 import { NotionAuthError, notionMcpConnected, notionReady, notionSelf } from "@/lib/notionMcp";
 import { notionPrefs } from "@/lib/notionExport";
 import { mask, toAiConfig, type Settings, type SettingsPatch } from "@/lib/settings";
+import { newConnectorToken, tokenHash } from "@/lib/mcpStore";
 
 async function view(ctx: Ctx, s: Settings) {
   const prefs = notionPrefs(s);
@@ -25,6 +26,8 @@ async function view(ctx: Ctx, s: Settings) {
       style: prefs.style,
       include: Object.entries(prefs.include).filter(([, v]) => v).map(([k]) => k),
     },
+    // claude.ai 커넥터 주소 (앞에 사이트 주소를 붙여 쓴다). 본인 설정 화면에만 보여 준다
+    connectorPath: s.mcpToken ? `/api/mcp/${s.mcpToken}` : null,
   };
 }
 
@@ -70,6 +73,14 @@ export async function POST(req: Request) {
       } catch (err) {
         return json({ ok: false, message: err instanceof Error ? err.message : String(err), relogin: err instanceof NotionAuthError }, 400);
       }
+    }
+    // claude.ai 커넥터: 새 주소 만들기(예전 주소는 바로 끊김) / 끊기
+    if (body.action === "connector-create") {
+      const token = newConnectorToken();
+      return json(await view(ctx, await ctx.saveSettings({ mcpToken: token, mcpTokenHash: tokenHash(token) })));
+    }
+    if (body.action === "connector-delete") {
+      return json(await view(ctx, await ctx.saveSettings({ mcpToken: null, mcpTokenHash: null })));
     }
     if (body.action === "notion-disconnect") {
       const next = await ctx.saveSettings({ notionMcpToken: null, notionMcpRefresh: null, notionMcpExpires: null, notionAccount: null });

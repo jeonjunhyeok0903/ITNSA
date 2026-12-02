@@ -25,6 +25,7 @@ type Current = {
   geminiKey: string;
   ai: { provider: string; model: string; ready: boolean; detail: string };
   notion: NotionView;
+  connectorPath: string | null;
 };
 type PageHit = { id: string; title: string; path?: string };
 
@@ -251,6 +252,8 @@ export default function SettingsPage() {
 
       <NotionSection notion={cur.notion} onChange={(n) => setCur({ ...cur, notion: n })} setMsg={setMsg} />
 
+      <ConnectorSection path={cur.connectorPath} onChange={(p) => setCur({ ...cur, connectorPath: p })} setMsg={setMsg} />
+
       <section className="card flex flex-col gap-3 p-5">
         <h2 className="text-base font-bold">앱 설치</h2>
         <InstallApp variant="card" />
@@ -269,6 +272,118 @@ export default function SettingsPage() {
 
       {cur.mode === "cloud" && <PasswordSection />}
     </main>
+  );
+}
+
+/** claude.ai 커넥터: Claude가 대화 중에 MySW 기록을 읽고, 답을 바로 저장하게 */
+function ConnectorSection({
+  path,
+  onChange,
+  setMsg,
+}: {
+  path: string | null;
+  onChange: (p: string | null) => void;
+  setMsg: (m: { ok: boolean; text: string } | null) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  const url = path ? `${origin}${path}` : "";
+
+  async function act(action: "connector-create" | "connector-delete") {
+    if (action === "connector-create" && path && !confirm("새 주소를 만들면 지금 주소는 바로 끊겨요. claude.ai에도 새 주소를 다시 넣어야 해요. 만들까요?")) return;
+    if (action === "connector-delete" && !confirm("커넥터 주소를 지울까요? claude.ai에서 MySW를 더 쓸 수 없게 돼요.")) return;
+    setBusy(true);
+    try {
+      const c = await api<Current>("/api/settings", { method: "POST", body: { action } });
+      onChange(c.connectorPath);
+    } catch (err) {
+      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setMsg({ ok: false, text: "복사하지 못했어요. 주소를 직접 선택해서 복사해 주세요." });
+    }
+  }
+
+  return (
+    <section className="card flex flex-col gap-3 p-5">
+      <div className="flex items-center gap-2.5">
+        <ClaudeMark />
+        <h2 className="text-base font-bold">Claude 커넥터</h2>
+        <span className={`ml-auto rounded-full px-2 py-0.5 text-xs ${path ? "bg-good-soft text-good" : "bg-surface-2 text-muted"}`}>
+          {path ? "주소 있음" : "안 만듦"}
+        </span>
+      </div>
+      <p className="text-sm leading-relaxed text-muted">
+        claude.ai에 MySW를 연결하면 Claude가 답한 뒤 <b className="text-ink">바로 MySW 기록에 저장</b>해요 (복사·붙여넣기 필요 없음). Claude에게
+        &quot;MySW에 저장해&quot;, &quot;MySW FHRP 내용으로 문제 내줘&quot;처럼 말하면 돼요.
+      </p>
+
+      {path ? (
+        <>
+          <div className="flex items-center gap-2">
+            <input className="input min-w-0 flex-1 font-mono text-xs" readOnly value={url} onFocus={(e) => e.target.select()} />
+            <button className="btn btn-primary btn-sm shrink-0" onClick={copy}>
+              {copied ? "✓ 복사됨" : "주소 복사"}
+            </button>
+          </div>
+          <ol className="flex list-decimal flex-col gap-1 pl-5 text-sm leading-relaxed">
+            <li>
+              위 <b>주소 복사</b> →{" "}
+              <a href="https://claude.ai/settings/connectors" target="_blank" rel="noreferrer" className="text-accent underline underline-offset-2">
+                claude.ai 커넥터 설정
+              </a>{" "}
+              열기
+            </li>
+            <li>
+              <b>사용자 지정 커넥터 추가</b> → 이름 <b>MySW</b>, 주소 칸에 붙여넣기 → <b>추가</b>
+            </li>
+            <li>
+              Claude 대화창 <b>+</b> → 커넥터에서 <b>MySW</b>가 켜져 있는지 확인
+            </li>
+          </ol>
+          <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn">
+            이 주소는 비밀번호와 같아요. 주소를 아는 사람은 내 MySW 기록을 읽고 쓸 수 있으니 다른 곳에 올리지 마세요. 새어 나갔다면 <b>새 주소 만들기</b>로
+            바꾸세요.
+          </p>
+          <div className="flex gap-2">
+            <button className="btn btn-sm" disabled={busy} onClick={() => act("connector-create")}>
+              새 주소 만들기
+            </button>
+            <button className="btn btn-sm text-bad" disabled={busy} onClick={() => act("connector-delete")}>
+              끊기
+            </button>
+          </div>
+        </>
+      ) : (
+        <button className="btn btn-primary self-start" disabled={busy} onClick={() => act("connector-create")}>
+          {busy ? "만드는 중…" : "커넥터 주소 만들기"}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function ClaudeMark() {
+  // Claude 느낌의 주황 별 (상표 그림이 아닌 간단한 표시)
+  return (
+    <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#d97757] text-white" aria-hidden>
+      <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+        {[0, 30, 60, 90, 120, 150].map((a) => (
+          <line key={a} x1="12" y1="3" x2="12" y2="21" transform={`rotate(${a} 12 12)`} />
+        ))}
+      </svg>
+    </span>
   );
 }
 

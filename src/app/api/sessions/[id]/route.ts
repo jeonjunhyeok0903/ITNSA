@@ -71,10 +71,20 @@ export async function PATCH(req: Request, { params }: Ctx) {
   try {
     const ctx = await requireCtx();
     const { id } = await params;
-    const { topic, category } = (await req.json()) as { topic?: string; category?: string };
+    const { topic, category, attach } = (await req.json()) as {
+      topic?: string;
+      category?: string;
+      /** Claude가 커넥터로 저장한 질문에, MySW에서 같이 보냈던 첨부를 붙인다 */
+      attach?: { messageId: string; attachmentIds: string[] };
+    };
     const session = await ctx.db.write((db) => {
       const s = db.sessions.find((x) => x.id === id);
       if (!s) throw new Error("학습 세션을 찾을 수 없습니다.");
+      if (attach?.messageId && Array.isArray(attach.attachmentIds)) {
+        const m = s.messages.find((x) => x.id === attach.messageId && x.role === "user");
+        const files = db.attachments.filter((a) => a.sessionId === id && attach.attachmentIds.includes(a.id)).map(info);
+        if (m && files.length) m.attachments = files;
+      }
       if (topic?.trim()) s.topic = topic.trim().slice(0, 200);
       // category: 문자열이면 바꾸고, 빈 문자열이면 미분류로
       if (typeof category === "string") {

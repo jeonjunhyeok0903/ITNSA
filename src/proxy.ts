@@ -6,7 +6,15 @@ import { isAllowedEmail } from "@/lib/allowed";
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
 
-const PUBLIC = (p: string) => p === "/login" || p.startsWith("/auth/") || p === "/api/login" || p === "/api/auth" || p.startsWith("/api/auth/");
+// /api/mcp/: claude.ai 커넥터 (로그인 쿠키 대신 주소 속 비밀 토큰으로 확인) · /.well-known/: 커넥터가 찾아보는 주소 (없음 404)
+const PUBLIC = (p: string) =>
+  p === "/login" ||
+  p.startsWith("/auth/") ||
+  p === "/api/login" ||
+  p === "/api/auth" ||
+  p.startsWith("/api/auth/") ||
+  p.startsWith("/api/mcp/") ||
+  p.startsWith("/.well-known/");
 
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
