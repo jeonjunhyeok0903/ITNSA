@@ -305,6 +305,45 @@ export default function StudyChat({
     openClaude(full, files.length ? null : full);
   }
 
+  // ── Claude에서 답을 복사하고 돌아오면 클립보드에서 바로 가져와 채운다 ──
+  const [pulled, setPulled] = useState(false);
+  const claudeRef = useRef(claude);
+  claudeRef.current = claude;
+  /** auto: 창으로 돌아왔을 때 저절로 (조용히 실패), 아니면 버튼으로 */
+  async function pasteFromClipboard(auto: boolean) {
+    const c = claudeRef.current;
+    if (!c || (auto && c.answer.trim())) return;
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      // 우리가 복사해 둔 질문은 답이 아니다
+      const ours = !text || text.startsWith("[공부 주제:") || text === c.question.trim();
+      if (ours) {
+        if (!auto) setError("클립보드에 Claude 답이 없어요. Claude 답변 아래 복사 버튼을 먼저 눌러 주세요.");
+        return;
+      }
+      if (auto && text.length < 20) return;
+      changeClaude({ ...c, answer: text });
+      setPulled(true);
+    } catch {
+      if (!auto) setError("클립보드를 읽지 못했어요. 주소창 옆에서 클립보드 권한을 허용하거나 칸에 직접 붙여넣어 주세요.");
+    }
+  }
+  const claudeOpen = !!claude;
+  useEffect(() => {
+    setPulled(false);
+    if (!claudeOpen) return;
+    const onBack = () => {
+      if (document.visibilityState === "visible") pasteFromClipboard(true);
+    };
+    window.addEventListener("focus", onBack);
+    document.addEventListener("visibilitychange", onBack);
+    return () => {
+      window.removeEventListener("focus", onBack);
+      document.removeEventListener("visibilitychange", onBack);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claudeOpen]);
+
   function askClaude() {
     if (textsLoading || uploading) return;
     let question = input.trim();
@@ -557,17 +596,29 @@ export default function StudyChat({
                 ))}
               <Step n={2 + (claude.files?.filter((f) => f.kind === "image").length ?? 0)}>
                 <span className="min-w-0 flex-1">
-                  Claude에서 보내기 → 답 아래 <b>복사</b> 버튼 → 아래 칸에 붙여넣고 <b>기록에 추가</b>
+                  Claude에서 보내기 → 답 아래 <b>복사</b> 버튼 → 이 창으로 돌아오면 답이 저절로 채워져요 → <b>기록에 추가</b>
                 </span>
               </Step>
             </ol>
             <textarea
               className="input min-h-[96px] text-sm"
-              placeholder="Claude 답변을 여기에 붙여넣기"
+              placeholder="Claude 답변 아래 복사 버튼을 누르고 이 창으로 돌아오면 저절로 채워져요 (안 되면 여기에 붙여넣기)"
               value={claude.answer}
-              onChange={(e) => changeClaude({ ...claude, answer: e.target.value })}
+              onChange={(e) => {
+                setPulled(false);
+                changeClaude({ ...claude, answer: e.target.value });
+              }}
               autoFocus
             />
+            {pulled ? (
+              <p className="-mt-1 text-xs text-good">✓ Claude 답을 클립보드에서 가져왔어요. 확인하고 기록에 추가를 누르세요.</p>
+            ) : (
+              !claude.answer.trim() && (
+                <button type="button" className="btn btn-sm -mt-1 self-start" onClick={() => pasteFromClipboard(false)}>
+                  📋 복사한 Claude 답 가져오기
+                </button>
+              )
+            )}
             <div className="flex items-center gap-2">
               <button
                 type="button"
