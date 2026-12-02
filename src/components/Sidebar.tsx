@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Icon, { type IconName } from "./Icon";
+import Logo from "./Logo";
 
 type Props = {
   sessions: { id: string; topic: string }[];
@@ -27,7 +28,7 @@ export function Sidebar({ sessions, ai }: Props) {
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-6 border-r border-line bg-surface px-4 py-5 lg:flex">
       <Link href="/" className="flex items-center gap-2.5 px-2">
-        <span className="grid h-7 w-7 place-items-center rounded-lg bg-accent text-[13px] font-bold text-accent-fg">M</span>
+        <Logo size={26} className="text-accent" />
         <span className="text-base font-bold tracking-tight">MySW</span>
       </Link>
 
