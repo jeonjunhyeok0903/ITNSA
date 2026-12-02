@@ -75,7 +75,9 @@
   `/api/notion/oauth/callback`에서 토큰(암호화 저장, 자동 갱신). 페이지 고르기 `GET /api/notion/pages?q=`(notion-search),
   정리 방식(설정 notionLayout: daily/topic/append, notionStyle: summary/detailed/qa, notionInclude) → `src/lib/notionExport.ts`가
   AI(`organizeForNotion`)로 노션 마크다운을 만들어 notion-create-pages / notion-update-page로 넣음. 예전 토큰 방식은 로컬용으로만 남김
-  → **실제 노션 로그인·보내기는 사용자 로그인이 필요해 아직 미확인**
+  → 2026-12-02 실제 확인: 노션 로그인·페이지 검색·날짜별 보내기(약 8초)·다시 보내기(같은 페이지 내용 교체). 굵게는 <b>로 바꾸고(tidy), 플래시카드는 AI 대신 전부 토글로 붙임
+  → 주제별·한 페이지에 계속 방식은 아직 실제로 안 보내 봄
+- 2026-12-02: 설정에 "Gemini 키는 개인 Gmail로" 경고 상자
 
 ## 남은 일 (순서대로)
 1. 실제 사용하며 확인: Claude API 키로 각 모델 호출
