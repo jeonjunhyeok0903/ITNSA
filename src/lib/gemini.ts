@@ -389,3 +389,35 @@ export function geminiBackend(cfg: AiConfig): Backend {
     },
   };
 }
+
+/**
+ * 음성 받아쓰기 (퀴즈를 말로 답하기).
+ * 주제와 문제를 같이 알려 줘서 OSPF·VLAN 같은 네트워크 용어를 정확히 적게 한다.
+ */
+export async function transcribeAudio(cfg: AiConfig, audio: Buffer, mimeType: string, context: { topic: string; question: string }) {
+  const models = await liveFirst(cfg.geminiKey, await candidateModels(cfg.geminiKey, cfg.geminiModel || DEFAULT_GEMINI_MODEL));
+  const prompt = `다음은 학습자가 서술형 문제에 말로 답한 녹음입니다. 한국어로 받아쓰기 해 주세요.
+- 학습 주제: ${context.topic}
+- 문제: ${context.question}
+규칙:
+- 말한 내용을 빠짐없이, 뜻을 바꾸지 말고 적기. 내용을 고치거나 보충하지 말 것 (채점용이라 틀린 말도 그대로)
+- "음", "어", "그…" 같은 군말과 반복은 빼고 자연스러운 문장으로 문장부호를 넣기
+- 전문 용어는 흔히 쓰는 표기로 (예: 오에스피에프 → OSPF, 브이랜 → VLAN, 티씨피 → TCP, 신 패킷 → SYN 패킷)
+- 받아쓴 글만 출력. 말소리가 없으면 빈 문자열`;
+  let lastErr: unknown = null;
+  for (const m of models.slice(0, 3)) {
+    try {
+      const res = await client(cfg.geminiKey).models.generateContent({
+        model: m,
+        contents: [{ role: "user", parts: [{ text: prompt }, { inlineData: { mimeType, data: audio.toString("base64") } }] }],
+        config: { temperature: 0, abortSignal: AbortSignal.timeout(45_000) },
+      });
+      return (res.text ?? "").trim();
+    } catch (err) {
+      lastErr = err;
+      if (!tryNextModel(err)) break;
+      markBad(m);
+    }
+  }
+  throw friendly(lastErr);
+}

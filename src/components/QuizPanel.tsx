@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { clearDraft, loadDraft, pullDraft, saveDraft } from "@/lib/draft";
 import Icon from "./Icon";
+import VoiceAnswer from "./VoiceAnswer";
 import type { Flashcard, Quiz, QuizQuestion, Verdict } from "@/lib/types";
 
 /** Figma: Verdict Badge */
@@ -252,6 +253,7 @@ export default function QuizPanel({
                 sessionId={sessionId}
                 onCardAdded={onCardAdded}
                 inCards={cardFronts.has(q.question.trim())}
+                topic={topic}
               />
             ))}
           </ol>
@@ -276,6 +278,7 @@ function QuestionCard({
   sessionId,
   onCardAdded,
   inCards,
+  topic,
 }: {
   index: number;
   q: QuizQuestion;
@@ -285,6 +288,7 @@ function QuestionCard({
   sessionId: string;
   onCardAdded: (card: Flashcard) => void;
   inCards: boolean;
+  topic: string;
 }) {
   const [added, setAdded] = useState(false);
   const g = q.grading;
@@ -317,7 +321,10 @@ function QuestionCard({
           value={value}
           onChange={(e) => onChange(e.target.value)}
         />
-      ) : (
+      ) : null}
+      {!graded && <VoiceAnswer topic={topic} question={q.question} onText={(t) => onChange(value.trim() ? `${value.trimEnd()}
+${t}` : t)} />}
+      {!graded ? null : (
         <div className="flex flex-col gap-2.5 text-[15px] leading-relaxed">
           <Section title="내 답안">
             <p className="whitespace-pre-wrap">{q.userAnswer || "(미작성)"}</p>
