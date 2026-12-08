@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>2027 WSC — 랜덤 과제 생성기</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e3e6eb; --acc:#2f5bea; --acc-soft:#e8eefd; --warn:#b54708; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:'Malgun Gothic','맑은 고딕',system-ui,sans-serif; background:var(--bg); color:var(--ink); font-size:14px; }
+  header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:5; }
+  header h1 { font-size:17px; margin:0; }
+  header .sub { color:var(--muted); font-size:12px; }
+  nav { margin-left:auto; display:flex; gap:6px; }
+  nav button { border:1px solid var(--line); background:#fff; padding:7px 14px; border-radius:8px; cursor:pointer; font:inherit; }
+  nav button.on { background:var(--acc); color:#fff; border-color:var(--acc); }
+  main { max-width:1180px; margin:0 auto; padding:20px 24px 60px; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:16px; }
+  .row { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; }
+  .field { display:flex; flex-direction:column; gap:6px; }
+  .field > label { font-weight:bold; font-size:12px; color:var(--muted); }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { border:1px solid var(--line); border-radius:999px; padding:5px 11px; cursor:pointer; user-select:none; background:#fff; }
+  .chip.on { background:var(--acc-soft); border-color:var(--acc); color:var(--acc); font-weight:bold; }
+  .chip.off { text-decoration:line-through; color:#98a2b3; }
+  input[type=number], input[type=text] { border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; width:110px; }
+  .btn { border:none; background:var(--acc); color:#fff; padding:9px 18px; border-radius:8px; cursor:pointer; font:inherit; font-weight:bold; }
+  .btn.ghost { background:#fff; color:var(--acc); border:1px solid var(--acc); }
+  .btn.small { padding:4px 9px; font-weight:normal; font-size:12px; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { border-bottom:1px solid var(--line); padding:8px 8px; text-align:left; vertical-align:top; }
+  th { font-size:12px; color:var(--muted); font-weight:bold; }
+  .tag { display:inline-block; font-size:11px; padding:2px 7px; border-radius:6px; background:#eef1f5; color:#344054; white-space:nowrap; }
+  .yr { font-variant-numeric:tabular-nums; font-weight:bold; }
+  details pre { white-space:pre-wrap; background:#f8f9fb; border:1px solid var(--line); border-radius:8px; padding:10px; font-family:Consolas,monospace; font-size:12px; margin:6px 0 0; max-height:320px; overflow:auto; }
+  .meta { color:var(--muted); font-size:12px; margin:6px 0 10px; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#1d2330; color:#fff; padding:9px 16px; border-radius:8px; opacity:0; transition:opacity .2s; }
+  .toast.show { opacity:1; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(340px,1fr)); gap:12px; }
+  .card h3 { margin:0 0 4px; font-size:14px; }
+  .card .env { color:var(--muted); font-size:12px; margin-bottom:6px; }
+  .card .hosts { font-size:12px; margin-bottom:8px; }
+  .card .svc { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; }
+  .card .pt { font-size:12px; color:var(--warn); }
+  .sec1 { border-left:4px solid #12b76a; } .sec2 { border-left:4px solid #2e90fa; } .sec3 { border-left:4px solid #f79009; } .sec4 { border-left:4px solid #9e77ed; }
+  .hidden { display:none; }
+  .warn { color:var(--warn); font-size:12px; }
+  .pkg h3 { margin:0 0 6px; font-size:15px; }
+  .pkg iframe { width:100%; height:760px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
+  .pkg .grp { font-size:12px; color:#666; align-self:center; margin-left:6px; }
+</style>
+</head>
+<body>
+<header>
+  <div><h1>2027 WSC — 랜덤 과제 생성기</h1><div class="sub" id="built"></div></div>
+  <nav><button data-tab="gen" class="on">랜덤 생성</button><button data-tab="sum">과제별 요약</button></nav>
+</header>
+<main>
+  <section id="tab-gen">
+    <div class="panel">
+      <div class="row">
+        <div class="field"><label>과제(섹션)</label><div class="chips" id="sections"></div></div>
+        <div class="field"><label>연도 (여러 개 선택)</label><div class="chips" id="years"></div></div>
+      </div>
+      <div class="row" style="margin-top:14px">
+        <div class="field"><label>모듈 수</label><input type="number" id="count" min="3" max="20"></div>
+        <div class="field"><label>섞을 기출 수(최대)</label><input type="number" id="maxTasks" min="1" max="6"></div>
+        <div class="field"><label>seed (비우면 랜덤)</label><input type="text" id="seed" placeholder="예: 2027"></div>
+        <div class="field"><label>핵심 서비스 포함</label><div class="chips"><span class="chip on" id="core">매년 나온 핵심 분류 반드시 포함</span></div></div>
+      </div>
+      <div class="field" style="margin-top:14px"><label>제외할 분류 (클릭해서 끄기)</label><div class="chips" id="cats"></div></div>
+      <div class="actions"><button class="btn" id="go">랜덤 과제 생성</button></div>
+    </div>
+    <div class="panel hidden" id="result">
+      <div class="meta" id="resMeta"></div>
+      <table><thead><tr><th>#</th><th>분류</th><th>출처</th><th>모듈 (클릭하면 원문)</th><th></th></tr></thead><tbody id="resBody"></tbody></table>
+      <div class="actions">
+        <button class="btn" id="copyReq">Claude 요청문 복사</button>
+        <button class="btn ghost" id="copyMd">레시피(Markdown) 복사</button>
+        <button class="btn ghost" id="dlMd">레시피 .md 저장</button>
+      </div>
+      <p class="meta">요청문을 Claude Code에 붙여넣으면 이 조합으로 과제지·채점기준표(PDF)·채점스크립트(txt)·모범답안을 만듭니다. 원문 문구는 유지하고 토폴로지·IP만 새로 설계합니다.</p>
+    </div>
+    <div class="panel pkg hidden" id="pkg">
+      <h3>출제 패키지 — 과제지 · 채점기준표 · 채점스크립트 · 모범답안(초안)</h3>
+      <div class="meta" id="pkgMeta"></div>
+      <div class="actions">
+        <button class="btn" id="pTask">과제지 PDF</button>
+        <button class="btn" id="pGrade">채점기준표 PDF</button>
+        <button class="btn" id="pScript">채점스크립트 .txt</button>
+        <button class="btn" id="pSol">모범답안(초안) .md</button>
+        <span class="grp">원본(md)</span>
+        <button class="btn ghost small" id="mTask">과제지.md</button>
+        <button class="btn ghost small" id="mGrade">채점기준표.md</button>
+        <button class="btn ghost small" id="mSrc">출처.md</button>
+        <button class="btn ghost small" id="mTopo">구성도 그림</button>
+        <span class="grp">미리보기</span>
+        <button class="btn ghost small" id="vTask">과제지</button>
+        <button class="btn ghost small" id="vGrade">채점기준표</button>
+        <button class="btn ghost small" id="vScript">스크립트</button>
+        <button class="btn ghost small" id="vSol">모범답안</button>
+      </div>
+      <p class="meta">PDF 버튼 → 인쇄 창에서 대상 "PDF로 저장"을 고르세요(여백 기본값, 머리글/바닥글 끄기). 1~3과제 구성도는 섞은 기출의 장비·구간을 새 IP 대역으로 다시 그린 것이고, 4과제는 기준 기출의 원본 구성도입니다. 모범답안은 기출솔루션의 해당 절을 새 이름·도메인·암호·IP로 바꿔 모은 초안이라 "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증해야 합니다. 명령줄: <code>node tools/random_task.js --section N --seed S --package</code></p>
+      <iframe id="pView" class="hidden"></iframe>
+    </div>
+  </section>
+
+  <section id="tab-sum" class="hidden">
+    <div class="panel"><div class="row">
+      <div class="field"><label>과제</label><div class="chips" id="fSec"></div></div>
+      <div class="field"><label>연도</label><div class="chips" id="fYear"></div></div>
+    </div></div>
+    <div class="grid" id="cards"></div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="data.js"></script>
+<script src="gen-core.js"></script>
+<script src="package-core.js"></script>
+<script>
+(function () {
+  const D = window.WSC_DATA, G = window.WSCGen;
+  const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
+  const SEC = { 1: '1과제 Linux', 2: '2과제 Windows', 3: '3과제 Network', 4: '4과제 Secret(PT)' };
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 ${D.built}`;
+  const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600); };
+  const copy = s => navigator.clipboard.writeText(s).then(() => toast('복사했습니다'), () => { prompt('복사해서 쓰세요', s); });
+
+  // 탭
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+    $('tab-gen').classList.toggle('hidden', b.dataset.tab !== 'gen');
+    $('tab-sum').classList.toggle('hidden', b.dataset.tab !== 'sum');
+  });
+
+  // 상태
+  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null };
+  function chip(parent, label, on, onclick, cls) { const c = document.createElement('span'); c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.onclick = onclick; parent.appendChild(c); return c; }
+  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = G.DEFAULT_COUNT[s]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; drawSections(); drawCats(); }); }
+  function drawYears() { $('years').innerHTML = ''; for (const y of YEARS) chip($('years'), y + (y === 2022 ? ' (채점지X)' : ''), st.years.has(y), () => { st.years.has(y) ? st.years.delete(y) : st.years.add(y); drawYears(); drawCats(); }); }
+  function pool() { return D.modules.filter(m => m.section === st.section && st.years.has(m.year)); }
+  function drawCats() {
+    const cats = [...new Set(pool().map(m => m.cat))].filter(c => c !== '기타').sort();
+    $('cats').innerHTML = '';
+    for (const c of cats) {
+      const n = pool().filter(m => m.cat === c).length;
+      chip($('cats'), `${c} ${n}`, !st.excl.has(c), () => { st.excl.has(c) ? st.excl.delete(c) : st.excl.add(c); drawCats(); }, st.excl.has(c) ? 'off' : '');
+    }
+  }
+  $('core').onclick = () => { st.core = !st.core; $('core').classList.toggle('on', st.core); $('core').textContent = st.core ? '매년 나온 핵심 분류 반드시 포함' : '핵심 분류 강제 안 함'; };
+  $('count').value = G.DEFAULT_COUNT[1]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[1];
+  drawSections(); drawYears(); drawCats();
+
+  function render() {
+    const r = st.res;
+    $('result').classList.remove('hidden');
+    const ys = {}; r.picks.forEach(p => ys[p.year] = (ys[p.year] || 0) + 1);
+    $('resMeta').innerHTML = `seed <b>${r.seed}</b> · ${SEC[r.section]} · 모듈 ${r.picks.length}개 (후보 ${r.poolSize}) · 연도 분포 ${Object.entries(ys).map(([y, n]) => y + '×' + n).join(', ')} · 배점 합계 ${r.total}점`
+      + (r.section === 3 || r.section === 4 ? '' : '') + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '');
+    $('resBody').innerHTML = '';
+    r.picks.forEach((p, i) => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${i + 1}</td><td><span class="tag">${esc(p.cat)}</span></td><td class="yr">${esc(p.task)}</td>
+        <td><details><summary>${p.host ? esc(p.host) + ' › ' : ''}${esc(p.title)}</summary><pre>${esc(p.text)}</pre></details></td>
+        <td><button class="btn ghost small">다른 연도로</button></td>`;
+      tr.querySelector('button').onclick = () => {
+        const alt = D.modules.filter(m => m.section === r.section && st.years.has(m.year) && m.cat === p.cat && m.id !== p.id);
+        if (!alt.length) return toast('같은 분류의 다른 모듈이 없습니다');
+        r.picks[i] = alt[Math.floor(Math.random() * alt.length)]; r.seed = r.seed + '*'; render();
+      };
+      $('resBody').appendChild(tr);
+    });
+    buildPkg();
+  }
+
+  // 출제 패키지 (package-core.js)
+  let pk = null;
+  function buildPkg() {
+    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg); }
+    catch (e) { pk = null; $('pkg').classList.add('hidden'); console.error(e); return toast('패키지 생성 오류: ' + e.message); }
+    $('pkg').classList.remove('hidden');
+    const ph = pk.flat.filter(f => f.src.placeholder).length;
+    $('pkgMeta').innerHTML = `기준 기출 <b>${esc(pk.baseTask)}</b> · 채점 항목 ${pk.flat.length}개` + (pk.topo ? ` · 장비 ${pk.topo.hosts.length}대 / 구간 ${pk.topo.segs.length}개` : ' · 4과제 원본 구성도')
+      + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '');
+    if (!$('pView').classList.contains('hidden')) $('pView').srcdoc = viewHtml($('pView').dataset.kind);
+  }
+  const fname = (n, ext) => `${n}_${st.res.section}과제_${String(st.res.seed).replace('*', 'm')}.${ext}`;
+  const download = (name, content, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
+  function printDoc(html) {
+    const w = window.open('', '_blank');
+    if (!w) return toast('팝업이 막혔습니다 — 이 파일의 팝업을 허용하세요');
+    w.document.open(); w.document.write(html.replace('</body>', '<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script></body>')); w.document.close();
+  }
+  const scriptHtml = () => `<pre style="font:12px Consolas,monospace;white-space:pre-wrap;margin:16px">${esc(pk.scriptTxt)}</pre>`;
+  const solHtml = () => `<pre style="font:12px Consolas,'GulimChe',monospace;white-space:pre-wrap;margin:16px">${esc(pk.solutionMd || '(data/solutions.json 없음 — node tools/solutions.js 후 다시 빌드)')}</pre>`;
+  const viewHtml = k => k === 'grade' ? pk.gradeHtml : k === 'script' ? scriptHtml() : k === 'sol' ? solHtml() : pk.taskHtml;
+  function view(kind) {
+    const f = $('pView');
+    if (!f.classList.contains('hidden') && f.dataset.kind === kind) { f.classList.add('hidden'); return; }
+    f.dataset.kind = kind; f.classList.remove('hidden');
+    f.srcdoc = viewHtml(kind);
+  }
+  $('pTask').onclick = () => pk && printDoc(pk.taskHtml);
+  $('pGrade').onclick = () => pk && printDoc(pk.gradeHtml);
+  $('pScript').onclick = () => pk && download(fname('채점스크립트', 'txt'), pk.scriptTxt, 'text/plain;charset=utf-8');
+  $('mTask').onclick = () => pk && download(fname('과제지', 'md'), pk.taskMd, 'text/markdown;charset=utf-8');
+  $('mGrade').onclick = () => pk && download(fname('채점기준표', 'md'), pk.gradeMd, 'text/markdown;charset=utf-8');
+  $('mSrc').onclick = () => pk && download(fname('출처', 'md'), pk.sourceMd, 'text/markdown;charset=utf-8');
+  $('mTopo').onclick = () => { if (!pk) return; if (pk.svg) download(fname('토폴로지', 'svg'), pk.svg, 'image/svg+xml'); else if (pk.topoImg) { const a = document.createElement('a'); a.href = pk.topoImg; a.download = fname('토폴로지', 'jpg'); a.click(); } };
+  $('vTask').onclick = () => pk && view('task');
+  $('vGrade').onclick = () => pk && view('grade');
+  $('vScript').onclick = () => pk && view('script');
+  $('vSol').onclick = () => pk && view('sol');
+  $('pSol').onclick = () => pk && download(fname('모범답안', 'md'), pk.solutionMd, 'text/markdown;charset=utf-8');
+  $('go').onclick = () => {
+    if (!st.years.size) return toast('연도를 하나 이상 선택하세요');
+    st.res = G.generate(D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed: $('seed').value.trim(), core: st.core, exclude: [...st.excl] });
+    render();
+  };
+  const recipe = () => G.toRecipe(st.res);
+  $('copyMd').onclick = () => copy(recipe());
+  $('copyReq').onclick = () => copy(`/wsc-create 아래 랜덤 조합 레시피로 제${st.res.section}과제 출제안을 만들어줘. 레시피는 tasks/${st.res.section}과제/R-${String(st.res.seed).replace('*', 'm')}/레시피.md 로 저장하고 시작해.\n\n` + recipe());
+  $('dlMd').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([recipe()], { type: 'text/markdown' })); a.download = `레시피_${st.res.section}과제_${st.res.seed}.md`; a.click(); };
+
+  // 요약 탭
+  const fs = { sec: new Set([1, 2, 3, 4]), year: new Set(YEARS) };
+  function drawFilters() {
+    $('fSec').innerHTML = ''; $('fYear').innerHTML = '';
+    for (const s of [1, 2, 3, 4]) chip($('fSec'), SEC[s], fs.sec.has(s), () => { fs.sec.has(s) ? fs.sec.delete(s) : fs.sec.add(s); drawFilters(); drawCards(); });
+    for (const y of YEARS) chip($('fYear'), y, fs.year.has(y), () => { fs.year.has(y) ? fs.year.delete(y) : fs.year.add(y); drawFilters(); drawCards(); });
+  }
+  function drawCards() {
+    $('cards').innerHTML = '';
+    for (const [id, s] of Object.entries(D.services)) {
+      const [y, sec] = id.split('-').map(Number);
+      if (!fs.sec.has(sec) || !fs.year.has(y)) continue;
+      const d = document.createElement('div'); d.className = 'panel card sec' + sec;
+      d.innerHTML = `<h3>${esc(id)} · ${esc(s.title)}</h3><div class="env">${esc(s.env)}</div><div class="hosts"><b>호스트</b> ${esc(s.hosts)}</div>
+        <div class="svc">${s.services.map(x => `<span class="tag">${esc(x)}</span>`).join('')}</div><div class="pt">${esc(s.point)}</div>`;
+      $('cards').appendChild(d);
+    }
+  }
+  drawFilters(); drawCards();
+})();
+</script>
+</body>
+</html>

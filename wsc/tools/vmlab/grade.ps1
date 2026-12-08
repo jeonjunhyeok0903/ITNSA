@@ -1,0 +1,165 @@
+﻿# vmlab 채점 수집: 채점스크립트.txt의 번호별 명령을 "# 장비:" VM 안에서 실행하고 출력을 모은다
+#   powershell -ExecutionPolicy Bypass -File tools\vmlab\grade.ps1 -Plan <계획.json> [-Out <폴더>] [-Items 1,3,5]
+#   결과: <Out>\채점출력.txt  (번호 · 장비 · 명령 · 출력) → /wsc-grade 로 채점
+#   - "# 장비:" 줄이 없는 번호는 <계획 폴더>\채점장비.json {"3":"A-M", ...} 으로 정한다. 그래도 모르면 "수동 확인"으로 남긴다
+#   - -Attempt : 결과를 2027_WSC\solutions\<과제ID>\시도-NN 에 저장
+#   - 대화형 명령(kinit, passwd 등)은 입력 없이 실행되므로 실패할 수 있다 → 채점자가 출력 보고 판단
+#   - 명령마다 시간 제한(-TimeoutSec, 기본 20초)
+#   - 번호 블록에 "# 기대: <정규식>" 줄이 있으면 출력과 대조해 O/X 판정 ("# 배점: 1.0" 선택) → <Out>\채점요약.txt
+#     기대 줄이 없는 번호는 '-'(출력만 수집 — 채점기준표 보고 사람 또는 /wsc-grade가 판정)
+param(
+  [Parameter(Mandatory = $true)][string]$Plan,
+  [string]$Out,
+  [switch]$Attempt,
+  [string[]]$Items,
+  [int]$TimeoutSec = 20,
+  [string]$TaskDir
+)
+$ErrorActionPreference = 'Continue'
+$here = $PSScriptRoot
+$cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $here 'config.json') | ConvertFrom-Json
+$planPath = (Resolve-Path $Plan).Path
+$P = Get-Content -Raw -Encoding UTF8 $planPath | ConvertFrom-Json
+$taskDir = if ($TaskDir) { $TaskDir } else { Split-Path (Split-Path $planPath) }
+$vmrun = $cfg.vmrun
+$root = Join-Path $cfg.vmRoot $P.task
+$utf8 = New-Object Text.UTF8Encoding $false
+if ($Attempt) {
+  # solutions\<과제ID>\시도-NN (다음 번호) — /wsc-grade 풀이 공간
+  $sol = Join-Path (Split-Path (Split-Path $here)) ("solutions\" + (Split-Path $taskDir -Leaf)); $n = 1
+  while (Test-Path (Join-Path $sol ("시도-{0:D2}" -f $n))) { $n++ }
+  $Out = Join-Path $sol ("시도-{0:D2}" -f $n)
+}
+if (-not $Out) { $Out = Join-Path (Split-Path $planPath) ("채점-" + (Get-Date -Format 'yyyyMMdd-HHmm')) }
+New-Item -ItemType Directory -Force $Out | Out-Null
+if ($Items) { $Items = @($Items | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }) }
+
+function GuestOp($h, [string[]]$a) {
+  $t = $cfg.templates.($h.template); $k = if ($t.account) { $t.account } else { $t.os }; $ac = $cfg.accounts.$k
+  $pw = if ($ac.password) { $ac.password } else { '""' }
+  $r = & $vmrun -T ws -gu $ac.user -gp $pw @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n")
+}
+
+# 채점스크립트.txt → [{no, score, parts[{dev, cmds[], expect[]}]}]
+#   번호 하나에 장비가 여러 대면 "# 장비: X" (또는 "## X") 줄마다 새 부분이 시작된다. "# 기대:"는 바로 앞 장비 부분에 붙는다
+#   번호의 판정 = 모든 부분이 O일 때 O (기대 줄 없는 부분은 판정에서 뺌)
+$scF = Get-ChildItem -LiteralPath $taskDir -Filter '채점스크립트*.txt' | Select-Object -First 1
+if (-not $scF) { Write-Host "채점스크립트*.txt 없음: $taskDir" -ForegroundColor Red; exit 1 }
+$lines = Get-Content -Encoding UTF8 $scF.FullName
+function NewPart($d) { [pscustomobject]@{ dev = $d; cmds = @(); expect = @() } }
+$blocks = @(); $cur = $null
+foreach ($l in $lines) {
+  if ($l -match '^#\s*(\d+)번') { if ($cur) { $blocks += $cur }; $cur = [pscustomobject]@{ no = $Matches[1]; score = 1.0; parts = @() }; continue }
+  if (-not $cur) { continue }
+  $dv = $null
+  if ($l -match '^#\s*장비\s*:\s*(.+)$') { $dv = ($Matches[1] -split '[,/ ]+')[0].Trim() }
+  elseif ($l -match '^##\s+([A-Za-z][\w.-]*)\s*$') { $dv = $Matches[1] }
+  if ($dv) {
+    $lp = if ($cur.parts.Count) { $cur.parts[-1] } else { $null }
+    if ($lp -and -not $lp.dev -and -not $lp.cmds.Count) { $lp.dev = $dv } else { $cur.parts += NewPart $dv }
+    continue
+  }
+  if (-not $cur.parts.Count) { $cur.parts += NewPart $null }
+  $pt = $cur.parts[-1]
+  if ($l -match '^#\s*기대\s*:\s*(.+)$') { $pt.expect += $Matches[1].Trim(); continue }
+  if ($l -match '^#\s*배점\s*:\s*([\d.]+)') { $cur.score = [double]$Matches[1]; continue }
+  if ($l -match '^\s*#' -or -not $l.Trim()) { continue }
+  # 줄이 , | ` 로 끝나거나 다음 줄이 | 로 시작하면 한 명령으로 합친다 (채점지에서 줄바꿈된 명령)
+  $n = $pt.cmds.Count
+  if ($n -and ($pt.cmds[$n - 1] -match '[,|`]\s*$' -or $l -match '^\s*\|')) { $pt.cmds[$n - 1] = ($pt.cmds[$n - 1].TrimEnd().TrimEnd('`')) + ' ' + $l.Trim() }
+  else { $pt.cmds += $l }
+}
+if ($cur) { $blocks += $cur }
+# "# 장비:" 줄이 없는 번호는 vmlab\채점장비.json {"번호":"장비"} 로 보충 (없으면 수동 확인)
+$mapF = Join-Path (Split-Path $planPath) '채점장비.json'
+$map = if (Test-Path $mapF) { Get-Content -Raw -Encoding UTF8 $mapF | ConvertFrom-Json } else { $null }
+foreach ($b in $blocks) {
+  foreach ($pt in $b.parts) {
+    if (-not $pt.dev -and $map -and $map.($b.no)) { $pt.dev = $map.($b.no) }
+    if ($pt.dev) { $pt.dev = ($pt.dev -split '\.')[0] }
+  }
+}
+
+$cmlF = Join-Path (Split-Path $planPath) 'cml-mgmt.json'
+$cmlMgmt = if (Test-Path $cmlF) { Get-Content -Raw -Encoding UTF8 $cmlF | ConvertFrom-Json } else { $null }
+$report = New-Object Collections.Generic.List[string]
+$summary = New-Object Collections.Generic.List[object]
+$report.Add("# $($P.task) 채점 출력 ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))")
+$report.Add("# 채점스크립트.txt 명령을 VM 안에서 실행한 결과. 판정은 채점기준표 기준으로 /wsc-grade 에서")
+
+# 장비 하나에서 명령 실행 → @{ r = 'O'|'X'|'-'|'수동'; miss = @() }
+function RunPart($no, $pt, [int]$k) {
+  $dev = $pt.dev
+  $report.Add(''); $report.Add("===== $($no)번 · 장비: $(if ($dev) { $dev } else { '?' }) =====")
+  if (-not $pt.cmds.Count) { $report.Add('(명령 없음 — 수동 확인)'); return @{ r = '수동'; miss = @() } }
+  $h = $P.hosts | Where-Object { $_.name -eq $dev } | Select-Object -First 1
+  # CML 장비(3과제): cml.js가 남긴 관리 주소로 telnet
+  $mip = if ($cmlMgmt -and $dev) { $cmlMgmt.($dev) } else { $null }
+  if (-not $mip -and $cmlMgmt -and $dev) { $kk = $cmlMgmt.PSObject.Properties | Where-Object { $_.Name -ieq $dev } | Select-Object -First 1; if ($kk) { $mip = $kk.Value } }
+  if ($mip) {
+    $o = & node (Join-Path $here 'tel.js') $mip @($pt.cmds) 2>&1 | ForEach-Object { "$_" }
+    $txt = ($o -join "`n"); $o | ForEach-Object { $report.Add($_) }
+    if ($txt -match '^ERR ') { $report.Add("(접속 실패 $mip — CML에서 랩이 START 됐는지, 관리망 bridge0 확인)") }
+    # 프롬프트 줄(R1#show ...)은 빼고 대조
+    $body = (($txt -split "`n") | Where-Object { $_ -notmatch '^\S+[#>]' }) -join "`n"
+    Write-Host ("{0}번 ({1}, telnet {2}) collected" -f $no, $dev, $mip)
+  } else {
+    $v = if ($h) { Join-Path (Join-Path $root $h.name) "$($h.name).vmx" }
+    if (-not $h -or -not $cfg.templates.($h.template) -or -not (Test-Path -LiteralPath $v)) {
+      $report.Add("(VM 없음 — 수동 확인: 아래 명령을 $dev 에서 실행)"); $pt.cmds | ForEach-Object { $report.Add("  $ $_") }; return @{ r = '수동'; miss = @() }
+    }
+    $os = $cfg.templates.($h.template).os
+    if ($os -eq 'linux') {
+      $sh = @('#!/bin/bash', 'exec > /root/wsc-grade.out 2>&1', 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
+      foreach ($c in $pt.cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $TimeoutSec bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }
+      $f = Join-Path $Out "_g$($no)-$k.sh"; [IO.File]::WriteAllText($f, ($sh -join "`n") + "`n", $utf8)
+      GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-grade.sh') | Out-Null
+      GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-grade.sh') | Out-Null
+      $o = Join-Path $Out "_g$($no)-$k.out"; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-grade.out', $o) | Out-Null
+    } else {
+      $ps = @('$ProgressPreference = "SilentlyContinue"', '& {')
+      foreach ($c in $pt.cmds) { $q = $c.Replace("'", "''"); $ps += "'PS> $q'"; $ps += "`$j = Start-Job -ScriptBlock { Invoke-Expression '$q' 2>&1 | Out-String -Width 200 }; if (Wait-Job `$j -Timeout $TimeoutSec) { Receive-Job `$j } else { '(timeout)'; Stop-Job `$j }"; $ps += "''" }
+      $ps += '} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-grade.out'; $f = Join-Path $Out "_g$($no)-$k.ps1"; [IO.File]::WriteAllText($f, ($ps -join "`r`n"), (New-Object Text.UTF8Encoding $true))
+      GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-grade.ps1') | Out-Null
+      GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-grade.ps1') | Out-Null
+      $o = Join-Path $Out "_g$($no)-$k.out"; GuestOp $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-grade.out', $o) | Out-Null
+    }
+    $txt = ''
+    if (Test-Path $o) { $txt = Get-Content -Raw -Encoding UTF8 $o; Get-Content -Encoding UTF8 $o | ForEach-Object { $report.Add($_) }; Remove-Item $o, $f -ErrorAction SilentlyContinue }
+    else { $report.Add('(출력 회수 실패 — VM이 켜져 있고 로그인 가능한지 확인)') }
+    # 명령 메아리 줄($ … / PS> …)은 빼고 대조
+    $body = (($txt -split "`n") | Where-Object { $_ -notmatch '^(\$ |PS> )' }) -join "`n"
+    Write-Host ("{0}번 ({1}) collected" -f $no, $dev)
+  }
+  if (-not $pt.expect.Count) { return @{ r = '-'; miss = @() } }
+  $miss = @($pt.expect | Where-Object { $body -notmatch "(?im)$_" }); $r = if ($miss.Count) { 'X' } else { 'O' }
+  $report.Add("[판정] $r" + $(if ($miss.Count) { '  (안 맞음: ' + ($miss -join ' / ') + ')' } else { '' }))
+  return @{ r = $r; miss = @($miss | ForEach-Object { "${dev}: $_" }) }
+}
+
+foreach ($b in $blocks) {
+  if ($Items -and $Items -notcontains $b.no) { continue }
+  if (-not $b.parts.Count) { $b.parts = @(NewPart $null) }
+  $rs = @(); $k = 0
+  foreach ($pt in $b.parts) { $k++; $rs += RunPart $b.no $pt $k }
+  $judged = @($rs | Where-Object { $_.r -in 'O', 'X' })
+  $r = if (@($rs | Where-Object r -eq 'X').Count) { 'X' } elseif ($judged.Count -and $judged.Count -eq $rs.Count) { 'O' } elseif (@($rs | Where-Object r -eq '수동').Count) { '수동' } elseif ($judged.Count) { 'O' } else { '-' }
+  # 일부만 수동(VM 없음 등)이고 나머지가 O면 '수동'으로 남겨 사람이 확인
+  if ($r -eq 'O' -and @($rs | Where-Object r -eq '수동').Count) { $r = '수동' }
+  $devs = (@($b.parts | ForEach-Object { $_.dev } | Where-Object { $_ } | Select-Object -Unique) -join ',')
+  if ($devs.Length -gt 24) { $devs = $devs.Substring(0, 21) + '...' }
+  $summary.Add([pscustomobject]@{ no = $b.no; dev = $devs; r = $r; score = $b.score; miss = (@($rs | ForEach-Object { $_.miss }) -join ' / ') })
+}
+$rp = Join-Path $Out '채점출력.txt'
+[IO.File]::WriteAllLines($rp, $report, $utf8)
+Write-Host "saved: $rp"
+if ($summary.Count) {
+  $sum = New-Object Collections.Generic.List[string]
+  $tot = ($summary | Measure-Object score -Sum).Sum; $got = ($summary | Where-Object r -eq 'O' | Measure-Object score -Sum).Sum; if (-not $got) { $got = 0 }
+  $sum.Add("# $($P.task) 채점 요약 ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))  O=맞음 X=틀림 -=판정 없음(출력만) 수동=직접 확인")
+  foreach ($x in $summary) { $sum.Add(("{0,4}번  {1}  {2,-10} {3,4}점  {4}" -f $x.no, $x.r, $x.dev, $x.score, $x.miss)) }
+  $sum.Add(("합계(자동 판정): {0} / {1}점   (판정 없음·수동 {2}개)" -f $got, $tot, @($summary | Where-Object { $_.r -in '-', '수동' }).Count))
+  [IO.File]::WriteAllLines((Join-Path $Out '채점요약.txt'), $sum, $utf8)
+  Write-Host ''
+  foreach ($l in $sum) { $c = if ($l -match '번  O') { 'Green' } elseif ($l -match '번  X') { 'Red' } else { 'Gray' }; Write-Host $l -ForegroundColor $c }
+}

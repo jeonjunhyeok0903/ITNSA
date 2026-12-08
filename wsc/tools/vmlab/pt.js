@@ -1,0 +1,143 @@
+// 4과제 Packet Tracer 풀이 랩
+//   node tools/vmlab/pt.js build --base <지급.pkt> --steps <단계-장비.json> --out <랩\ID.pkt>
+//       장비(<NAME>)별로 고른 요구사항까지의 모범답안(ios 블록)을 RUNNINGCONFIG·STARTUPCONFIG 뒤에 붙여 다시 암호화 → PT로 열기
+//   node tools/vmlab/pt.js grade --pkt <저장한.pkt> --script <채점스크립트.txt> --out <폴더>
+//       저장된 파일의 장비별 running-config로 "# 기대:" 정규식 판정 (show 명령의 동작 결과는 볼 수 없음 — 설정 기준)
+//   node tools/vmlab/pt.js selftest <파일.pkt>   해독 → 다시 암호화 → 해독이 같은지, EAX 태그가 원본과 같은지
+// 형식(ptdecode.js와 같음): 역순+XOR(n-i·n) → Twofish-EAX(key 0x89×16, nonce 0x10×16, 태그 16) → XOR(m-i) → BE 길이 4바이트 + zlib
+'use strict';
+const fs = require('fs'), path = require('path'), zlib = require('zlib');
+const TF = require(path.join(__dirname, '..', 'node_modules', 'twofish')).twofish();
+const { decode, configs } = require(path.join(__dirname, '..', 'ptdecode.js'));
+const args = process.argv.slice(2);
+const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : null; };
+
+const KEY = new Array(16).fill(0x89), NONCE = new Array(16).fill(0x10);
+const E = a => TF.encrypt(KEY, a);
+const dbl = b => { const o = new Array(16); let c = 0; for (let i = 15; i >= 0; i--) { const v = (b[i] << 1) | c; o[i] = v & 0xff; c = (b[i] >> 7) & 1; } if (b[0] & 0x80) o[15] ^= 0x87; return o; };
+const L0 = E(new Array(16).fill(0)), K1 = dbl(L0), K2 = dbl(K1);
+// OMAC^t(M) = CMAC(K, [t]_16 || M)
+function omac(t, msg) {
+  const tb = new Array(16).fill(0); tb[15] = t;
+  const data = Buffer.concat([Buffer.from(tb), Buffer.from(msg)]);
+  const nb = Math.ceil(data.length / 16); let x = new Array(16).fill(0);
+  for (let b = 0; b < nb; b++) {
+    const blk = Array.from(data.subarray(b * 16, b * 16 + 16));
+    if (b === nb - 1) {
+      if (blk.length === 16) for (let k = 0; k < 16; k++) blk[k] ^= K1[k];
+      else { blk.push(0x80); while (blk.length < 16) blk.push(0); for (let k = 0; k < 16; k++) blk[k] ^= K2[k]; }
+    }
+    x = E(x.map((v, k) => v ^ blk[k]));
+  }
+  return x;
+}
+function keystream(len) {
+  const N = omac(0, NONCE), blocks = Math.ceil(len / 16), ctr = new Array(blocks * 16), c = N.slice();
+  for (let b = 0; b < blocks; b++) { for (let k = 0; k < 16; k++) ctr[b * 16 + k] = c[k]; for (let k = 15; k >= 0; k--) { c[k] = (c[k] + 1) & 0xff; if (c[k] !== 0) break; } }
+  return { N, ks: E(ctr) };
+}
+function encode(xml) {
+  const raw = Buffer.from(xml, 'utf8'), comp = zlib.deflateSync(raw);
+  const pt = Buffer.alloc(4 + comp.length); pt.writeUInt32BE(raw.length, 0); comp.copy(pt, 4);
+  const m = pt.length, { N, ks } = keystream(m), ct = Buffer.alloc(m);
+  for (let i = 0; i < m; i++) ct[i] = pt[i] ^ ks[i] ^ ((((m - i) % 256) + 256) % 256);
+  const H = omac(1, []), C = omac(2, ct), tag = Buffer.from(N.map((v, k) => v ^ H[k] ^ C[k]));
+  const s1 = Buffer.concat([ct, tag]), n = s1.length, out = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) out[n - 1 - i] = s1[i] ^ ((((n - i * n) % 256) + 256) % 256);
+  return out;
+}
+function tagOf(buf) { // 원본 파일의 저장된 태그와 계산한 태그
+  const n = buf.length, s1 = Buffer.alloc(n);
+  for (let i = 0; i < n; i++) s1[i] = buf[n - 1 - i] ^ ((((n - i * n) % 256) + 256) % 256);
+  const ct = s1.subarray(0, n - 16), N = omac(0, NONCE), H = omac(1, []), C = omac(2, ct);
+  return { stored: s1.subarray(n - 16).toString('hex'), calc: Buffer.from(N.map((v, k) => v ^ H[k] ^ C[k])).toString('hex') };
+}
+
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function inject(xml, byHost) {
+  let done = [];
+  const out = xml.replace(/<DEVICE>([\s\S]*?)<\/DEVICE>/g, (all, body) => {
+    const name = (body.match(/<NAME[^>]*>([^<]*)<\/NAME>/) || [])[1] || '';
+    const add = byHost[name.toLowerCase()]; if (!add) return all;
+    const lines = add.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim() && !/^\s*!/.test(l) && !/^(end|write( memory)?|wr|exit|configure terminal|conf t|enable)$/i.test(l.trim()));
+    const put = (b, tag) => b.replace(new RegExp(`(<${tag}>)([\\s\\S]*?)(\\s*)(</${tag}>)`), (m, a, inner, ws, z) => {
+      const indent = (inner.match(/\n(\s*)<LINE>/) || [, '      '])[1];
+      inner = inner.replace(/\s*<LINE>end<\/LINE>\s*$/, '');
+      return a + inner + lines.concat(['end']).map(l => `\n${indent}<LINE>${esc(l)}</LINE>`).join('') + ws + z;
+    });
+    let b = put(body, 'RUNNINGCONFIG'); b = put(b, 'STARTUPCONFIG');
+    const hn = lines.map(l => l.match(/^hostname\s+(\S+)/)).filter(Boolean).pop();
+    if (hn) b = b.replace(/<SYS_NAME>[^<]*<\/SYS_NAME>/, `<SYS_NAME>${esc(hn[1])}</SYS_NAME>`);
+    done.push(`${name}(${lines.length}줄)`);
+    return `<DEVICE>${b}</DEVICE>`;
+  });
+  return { xml: out, done };
+}
+
+function build() {
+  const base = opt('base'), outF = opt('out'), stepsF = opt('steps');
+  const xml = decode(fs.readFileSync(base));
+  const steps = stepsF && fs.existsSync(stepsF) ? [].concat(JSON.parse(fs.readFileSync(stepsF, 'utf8').replace(/^﻿/, ''))) : [];
+  const byHost = {};
+  for (const s of steps) { if (s.type !== 'ios' || !s.host) continue; const k = s.host.toLowerCase(); byHost[k] = (byHost[k] ? byHost[k] + '\n' : '') + s.text.replace(/\r/g, ''); }
+  const names = configs(xml).map(c => c.name.toLowerCase());
+  const miss = Object.keys(byHost).filter(k => !names.includes(k));
+  const r = inject(xml, byHost);
+  const enc = encode(r.xml);
+  if (decode(enc) !== r.xml) { console.error('다시 해독한 결과가 다릅니다 — 저장하지 않음'); process.exit(1); }
+  fs.mkdirSync(path.dirname(path.resolve(outF)), { recursive: true });
+  fs.writeFileSync(outF, enc);
+  console.log(`PT 파일: ${path.resolve(outF)}  (${Math.round(enc.length / 1024)}KB)`);
+  console.log(`  설정 넣은 장비: ${r.done.join(' ') || '없음(주소만 — 지급 파일 그대로)'}`);
+  if (miss.length) console.log(`  ⚠ 파일에 없는 장비: ${miss.join(', ')}`);
+}
+
+function grade() {
+  const f = opt('pkt'), sc = opt('script'), out = path.resolve(opt('out') || '.');
+  const cs = configs(decode(fs.readFileSync(f)));
+  const cfgOf = d => (cs.find(c => c.name.toLowerCase() === (d || '').toLowerCase()) || {}).config;
+  const blocks = []; let cur = null;
+  for (const l of fs.readFileSync(sc, 'utf8').replace(/^﻿/, '').replace(/\r/g, '').split('\n')) {
+    let m;
+    if ((m = l.match(/^#\s*(\d+)번/))) { cur = { no: m[1], dev: null, cmds: [], expect: [], score: 1 }; blocks.push(cur); continue; }
+    if (!cur) continue;
+    if ((m = l.match(/^#\s*장비\s*:\s*(.+)$/))) { cur.dev = m[1].split(/[,/ ]+/)[0].trim(); continue; }
+    if ((m = l.match(/^#\s*기대\s*:\s*(.+)$/))) { cur.expect.push(m[1].trim()); continue; }
+    if ((m = l.match(/^#\s*배점\s*:\s*([\d.]+)/))) { cur.score = +m[1]; continue; }
+    if (l.trim() && !/^\s*#/.test(l)) cur.cmds.push(l);
+  }
+  const rep = [`# ${path.basename(f)} 채점 출력 (${new Date().toLocaleString('ko-KR')})`, '# Packet Tracer 파일의 장비별 running-config 기준 판정 (show 결과가 필요한 항목은 PT에서 직접 확인)'];
+  const sum = [`# ${path.basename(f)} 채점 요약  O=맞음 X=틀림 -=판정 없음 수동=직접 확인`]; let tot = 0, got = 0, man = 0;
+  for (const b of blocks) {
+    const c = cfgOf(b.dev); tot += b.score;
+    rep.push('', `===== ${b.no}번 · 장비: ${b.dev || '?'} =====`, ...b.cmds.map(x => `(채점 명령) ${x}`));
+    let r;
+    if (!c) { r = '수동'; man++; rep.push('(파일에서 이 장비의 설정을 찾지 못함 — PT에서 직접 확인)'); }
+    else if (!b.expect.length) { r = '-'; man++; rep.push('(기대 줄 없음 — 아래 설정 보고 판단)', c); }
+    else {
+      const miss = b.expect.filter(e => !new RegExp(e, 'im').test(c)); r = miss.length ? 'X' : 'O'; if (!miss.length) got += b.score;
+      rep.push(...b.expect.map(e => `${new RegExp(e, 'im').test(c) ? '  ✓' : '  ✗'} ${e}`), `[판정] ${r}`);
+    }
+    sum.push(`${b.no.padStart(4)}번  ${r}  ${(b.dev || '?').padEnd(10)} ${String(b.score).padStart(4)}점`);
+  }
+  sum.push(`합계(자동 판정): ${got} / ${tot}점   (판정 없음·수동 ${man}개)`);
+  fs.mkdirSync(out, { recursive: true });
+  fs.writeFileSync(path.join(out, '채점출력.txt'), rep.join('\n') + '\n', 'utf8');
+  fs.writeFileSync(path.join(out, '채점요약.txt'), sum.join('\n') + '\n', 'utf8');
+  const cdir = path.join(out, 'configs'); fs.mkdirSync(cdir, { recursive: true });
+  for (const c of cs) if (c.config) fs.writeFileSync(path.join(cdir, c.name.replace(/[\\/:*?"<>|]/g, '_') + '.txt'), c.config + '\n', 'utf8');
+  console.log(sum.join('\n')); console.log(`saved: ${path.join(out, '채점출력.txt')}`);
+}
+
+function selftest() {
+  const buf = fs.readFileSync(args[1]); const t = tagOf(buf);
+  const xml = decode(buf), enc = encode(xml), back = decode(enc);
+  console.log(`태그 저장=${t.stored}\n태그 계산=${t.calc}  ${t.stored === t.calc ? '일치' : '불일치'}`);
+  console.log(`재암호화 후 해독 ${back === xml ? '일치' : '불일치'} (${xml.length}자)`);
+}
+
+module.exports = { encode, inject };
+if (require.main === module) {
+  if (args[0] === 'build') build(); else if (args[0] === 'grade') grade(); else if (args[0] === 'selftest') selftest();
+  else { console.error('usage: pt.js build|grade|selftest ...'); process.exit(1); }
+}

@@ -1,0 +1,97 @@
+﻿# 모범답안 단계 적용 (vmrun 게스트 작업만 사용)
+#   powershell -File tools\vmlab\apply.ps1 -Plan <계획.json> -Steps <단계.json> [-Log <파일>]
+#   단계.json = [{sec, title, host, type: sh|ps|file|reboot|manual, text, path}]  (run.ps1이 고른 절만 넘김)
+param(
+  [Parameter(Mandatory = $true)][string]$Plan,
+  [Parameter(Mandatory = $true)][string]$Steps,
+  [string]$Log,
+  [switch]$NoGui
+)
+$ErrorActionPreference = 'Continue'
+$here = $PSScriptRoot
+$cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $here 'config.json') | ConvertFrom-Json
+$P = Get-Content -Raw -Encoding UTF8 $Plan | ConvertFrom-Json
+# PS 5.1의 ConvertFrom-Json은 JSON 배열을 한 덩어리로 넘긴다 → 풀어서 한 단계씩
+$all = @((Get-Content -Raw -Encoding UTF8 $Steps | ConvertFrom-Json) | ForEach-Object { $_ })
+$vmrun = $cfg.vmrun; $root = Join-Path $cfg.vmRoot $P.task
+$utf8 = New-Object Text.UTF8Encoding $false
+$tmp = Join-Path (Split-Path $Plan) 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
+if (-not $Log) { $Log = Join-Path (Split-Path $Plan) 'apply.log' }
+
+function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c; Add-Content -LiteralPath $Log -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8 }
+function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
+function VmxOf($h) { Join-Path (Join-Path $root $h.name) ("{0}.vmx" -f $h.name) }
+function Acct($h) { $t = $cfg.templates.($h.template); $k = if ($t.account) { $t.account } else { $t.os }; $cfg.accounts.$k }
+function G($h, [string[]]$a) { $ac = Acct $h; $r = & $vmrun -T ws -gu $ac.user -gp $ac.password @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
+function WaitGuest($h, [int]$timeout = 900) {
+  $v = VmxOf $h; $t0 = Get-Date; $probe = if ($cfg.templates.($h.template).os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\explorer.exe' }
+  while (((Get-Date) - $t0).TotalSeconds -lt $timeout) { if ((G $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }; Start-Sleep 10 }
+  return -1
+}
+function ConnectNics($h) { $v = VmxOf $h; for ($i = 0; $i -lt @($h.nics).Count; $i++) { if ($h.nics[$i].segment) { VR @('connectNamedDevice', $v, "ethernet$i") | Out-Null } } }
+
+$manual = @(); $fail = 0; $n = 0; $lastSec = ''
+foreach ($s in $all) {
+  $n++
+  if ($s.title -ne $lastSec) { Say ""; Say ("■ {0}" -f $s.title) 'Cyan'; $lastSec = $s.title }
+  if ($s.type -eq 'manual') { $manual += "$($s.title) / $($s.host): $($s.text)"; Say ("  - 수동: {0}" -f $s.text) 'Yellow'; continue }
+  $h = $P.hosts | Where-Object { $_.name -eq $s.host } | Select-Object -First 1
+  if (-not $h -or -not $cfg.templates.($h.template)) { Say ("  - {0}: 이 도구가 만든 VM이 아님 → 건너뜀" -f $s.host) 'Yellow'; $manual += "$($s.title) / $($s.host): $($s.type) 단계 직접 적용"; continue }
+  $v = VmxOf $h; $os = $cfg.templates.($h.template).os
+  if (-not (Test-Path -LiteralPath $v)) { Say ("  - {0}: VM 없음" -f $h.name) 'Red'; $fail++; continue }
+  # 꺼져 있으면(절전으로 꺼짐 등) 켜고 기다린다
+  if ((VR @('list')) -notmatch [regex]::Escape($v)) {
+    Say ("  ⏻ {0}: 꺼져 있어 켭니다" -f $h.name) 'Yellow'
+    VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null; Start-Sleep 20
+    $w = WaitGuest $h 900; ConnectNics $h
+    if ($w -lt 0) { Say ("  ✗ {0}: 켜졌지만 응답 없음" -f $h.name) 'Red'; $fail++; continue }
+  }
+  $tag = "{0:D3}" -f $n
+  switch ($s.type) {
+    'file' {
+      $f = Join-Path $tmp "$tag.file"
+      if ($os -eq 'linux') {
+        [IO.File]::WriteAllText($f, ($s.text -replace "`r", ''), $utf8)
+        $d = ($s.path -replace '/[^/]*$', ''); if ($d) { G $h @('runProgramInGuest', $v, '/bin/mkdir', '-p', $d) | Out-Null }
+      } else {
+        [IO.File]::WriteAllText($f, (($s.text -replace "`r", '') -replace "`n", "`r`n"), $utf8)
+        G $h @('createDirectoryInGuest', $v, (Split-Path $s.path)) | Out-Null
+      }
+      $r = G $h @('copyFileFromHostToGuest', $v, $f, $s.path)
+      if ($r -match 'Error') { Say ("  ✗ {0}: 파일 {1} — {2}" -f $h.name, $s.path, $r) 'Red'; $fail++ } else { Say ("  ✓ {0}: 파일 {1}" -f $h.name, $s.path) 'Green' }
+    }
+    'sh' {
+      $f = Join-Path $tmp "$tag.sh"
+      [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`nset -e`n" + ($s.text -replace "`r", '') + "`n", $utf8)
+      G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-step.sh') | Out-Null
+      $r = G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-step.sh')
+      $lf = Join-Path $tmp "$tag.$($h.name).log"; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null
+      $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
+      if ($r -match 'non-zero|Error') { Say ("  ✗ {0}: {1} …  ({2})" -f $h.name, $first, ($r -split "`n")[0]) 'Red'; if (Test-Path $lf) { Get-Content $lf -Encoding UTF8 | Select-Object -Last 5 | ForEach-Object { Say "      $_" 'DarkGray' } }; $fail++ }
+      else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
+    }
+    'ps' {
+      $f = Join-Path $tmp "$tag.ps1"
+      $body = "`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
+      [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
+      G $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
+      G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null
+      $lf = Join-Path $tmp "$tag.$($h.name).log"; G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+      $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
+      $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
+      if (-not (Test-Path $lf)) { Say ("  ✗ {0}: {1} … (실행 결과 회수 실패)" -f $h.name, $first) 'Red'; $fail++ }
+      elseif ($txt -match 'WSC-ERRORS') { Say ("  △ {0}: {1} … (오류 메시지 있음 — {2})" -f $h.name, $first, (Split-Path $lf -Leaf)) 'Yellow'; ($txt -split "`n" | Where-Object { $_ -match '^\s{2}\S' } | Select-Object -First 3) | ForEach-Object { Say "      $_" 'DarkGray' } }
+      else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
+    }
+    'reboot' {
+      Say ("  ↻ {0}: 재부팅" -f $h.name)
+      VR @('reset', $v, 'soft') | Out-Null; Start-Sleep 45
+      $w = WaitGuest $h 1200; ConnectNics $h
+      if ($w -lt 0) { Say ("  ✗ {0}: 재부팅 후 응답 없음" -f $h.name) 'Red'; $fail++ } else { Say ("  ✓ {0}: 다시 올라옴" -f $h.name) 'Green' }
+    }
+  }
+}
+Say ""
+Say ("적용 끝: 단계 {0}개, 실패 {1}개" -f $all.Count, $fail) $(if ($fail) { 'Yellow' } else { 'Green' })
+if ($manual.Count) { Say "직접 해야 할 것:" 'Yellow'; $manual | ForEach-Object { Say "  - $_" 'Yellow' } }
+exit $fail

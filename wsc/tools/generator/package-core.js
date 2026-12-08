@@ -1,0 +1,1034 @@
+// 2027 WSC 랜덤 조합 → 출제 패키지(과제지·채점기준표·채점스크립트·토폴로지) 생성 — Node·브라우저 겸용
+// 입력: gen-core.generate() 결과 + data/grading.json + data/hosts.json + 4과제 원본 토폴로지 그림(data URI)
+// 규칙(CLAUDE.md "출제 변경 범위"): 요구사항 문구·채점 명령은 원문 그대로, 바꾸는 것은 IP 대역(+그에 따른 주소 값)과 토폴로지 배치.
+//  - 1~3과제: 기존 토폴로지를 따르지 않고 새 주소 계획 + 여러 기출 호스트를 합친 구성도(SVG)를 새로 그린다.
+//  - 4과제: 기준 기출(모듈을 가장 많이 가져온 과제)의 원본 토폴로지 그림을 쓴다(주소는 원본 그대로).
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./gen-core'));
+  else root.WSCPkg = factory(root.WSCGen);
+})(typeof self !== 'undefined' ? self : this, function (G) {
+  'use strict';
+  const TIME = { 1: '4시간', 2: '4시간', 3: '4시간', 4: '2시간' };
+  const STEP = { 1: 0.5, 2: 0.5, 3: 0.5, 4: 0.1 };
+  const KOR = '가나다라마바사아자차카타파하'.split('');
+  const ALPHA = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const fix2 = n => (Math.round(n * 100) / 100).toFixed(2);
+
+  // ───────────── 1. 채점 항목 ↔ 모듈 연결 ─────────────
+  const HINTS = [
+    ['DNS', /DNS|도메인 ?(구성|쿼리|레코드|조회)|DNSSEC|RNDC|TSIG|Split|Chain of Trust|이름 해석|역방향|전달자|\bzone\b|존 /i], // \b: "Timezone"에 걸리지 않게
+    ['디렉터리·인증', /Active Directory|AD DS|AD ?FS|ADFS|Federation|페더레이션|LDAP|Samba4? ?AD|도메인 ?(컨트롤러|개체|서비스|가입|사용자|로그온)|GSSAPI|Kerberos|RADIUS|AAA|사용자 인증|ldaps/i],
+    ['인증기관(PKI)', /인증 ?기관|인증서|\bCA\b|PKI|OCSP|CES|CEP/i],
+    ['VPN', /VPN|IPsec|IKE|OpenVPN|WireGuard|GRE|Tunnel|터널|DMVPN|FlexVPN|AnyConnect/i],
+    ['메일', /메일|Mail|SMTP|IMAP/i],
+    ['이중화·HA', /이중화|HSRP|VRRP|GLBP|고가용성|Redundancy|Failover/i], // "L3 이중화"가 L3 때문에 라우팅으로 가지 않게
+  ];
+  // 모듈 표 칸 글자(장비 이름·주소가 표 안에만 있는 경우가 많다)
+  const tableText = p => Object.values(p.tables || {}).flatMap(t => (t.rows || []).flat().filter(Boolean).map(c => c.t)).join('\n');
+  function itemCat(it) {
+    const s = `${it.group || ''} ${it.title || ''}`;
+    for (const [n, re] of HINTS) if (re.test(it.title || '')) return n;
+    for (const [n, re] of G.CATS) if (re.test(it.title || '')) return n;
+    for (const [n, re] of HINTS) if (re.test(s)) return n;
+    for (const [n, re] of G.CATS) if (re.test(s)) return n;
+    return '기타';
+  }
+  // 분류별 채점 명령 키워드(채점 항목 제목만으로 연결이 안 될 때)
+  const CMD_HINT = {
+    DHCP: /ipconfig \/(release|renew)|ip dhcp|dhcpv6|kea-|dhclient/,
+    NTP: /\bntp\b|timedatectl|chronyc|w32tm/,
+    '원격관리': /show ip ssh|\bssh (-|\w+@)|sshd/,
+    '파일·스토리지': /\bftp\b|smbclient|showmount|Get-SmbShare/,
+    DNS: /nslookup|\bdig\b|Resolve-DnsName|rndc/,
+    '디렉터리·인증': /Get-AD\w+|ldapsearch|dcdiag|realm list|klist/,
+    '인증기관(PKI)': /certutil|openssl x509|crypto pki/,
+    '웹': /curl|wget|Invoke-WebRequest/,
+    '메일': /swaks|telnet \S+ 25|mail -s|doveadm/,
+    'NAT': /ip nat translations|show nat|xlate/,
+    '이중화·HA': /show standby|show vrrp|show glbp|redundancy/,
+    '모니터링·로깅': /snmpwalk|snmpget|logger|syslog|flow/,
+  };
+  const STOPW = new Set('서비스 구성 확인 테스트 설정 검증 동작 항목 채점 기본 and the 및 구축 관리 인증 네트워크 내부 외부'.split(' '));
+  const toks = s => ((s || '').toLowerCase().match(/[a-z][a-z0-9.+-]{1,}|[가-힣]{2,}/g) || []).filter(w => !STOPW.has(w));
+
+  function mapGrading(picks, grading, hostsDB) {
+    const res = picks.map(() => []);
+    const byTask = {};
+    picks.forEach((p, i) => (byTask[p.task] = byTask[p.task] || []).push(i));
+    for (const [task, idxs] of Object.entries(byTask)) {
+      const g = grading[task]; if (!g) continue;
+      // 연결 조건: 분류가 같거나, 채점 항목 제목 단어가 모듈 제목에 있음. 본문 언급(영문 기술명)은 동점 깨기용
+      for (const it of g.items) {
+        const ic = itemCat(it), it_t = toks(`${it.group} ${it.title}`), it_title = toks(it.title);
+        let best = -1, bs = 0;
+        for (const i of idxs) {
+          const p = picks[i];
+          const pt = new Set(toks(`${p.title} ${p.host || ''}`)); const body = `${p.text || ''}\n${tableText(p)}`.toLowerCase();
+          const catOk = p.cat === ic, over = it_title.filter(w => pt.has(w)).length;
+          if (!catOk && !over) continue;
+          let s = (catOk ? 2 : 0) + over * 2, ment = 0;
+          for (const w of it_t) if (!pt.has(w) && body.includes(w) && (/^[a-z]/.test(w) ? w.length >= 3 : w.length >= 2)) { s += 0.5; ment++; }
+          if (!over && !ment && it_t.some(w => /^[a-z]/.test(w) && w.length >= 3)) continue; // 분류만 같고 기술명이 본문에 없으면 다른 모듈 몫
+          if (it.host && p.host && it.host.toLowerCase().includes(p.host.toLowerCase().split('.')[0])) s += 1;
+          if (s > bs) { bs = s; best = i; }
+        }
+        if (best >= 0 && bs >= 2) res[best].push(it);
+      }
+      // 아직 채점 항목이 없는 모듈: 제목이 포괄적인 항목("네트워크 서비스", "보안 서비스")을 채점 명령의 기술 키워드로 찾는다(항목 하나는 한 모듈에만)
+      const taken = new Set(idxs.flatMap(i => res[i]));
+      const want = new Map(); // 포괄 항목 → 그 항목을 원하는 모듈들
+      for (const i of idxs) {
+        if (res[i].length) continue;
+        const re = CMD_HINT[picks[i].cat]; if (!re) continue;
+        let best = null, bs = 0;
+        for (const it of g.items) {
+          if (taken.has(it)) continue;
+          const tt = toks(it.title); if (tt.length > 1 || tt.some(w => /^[a-z]/.test(w))) continue; // 포괄 제목만("ASA NAT overload" 같은 구체 항목은 제외)
+          const n = (`${(it.cmds || []).join('\n')}\n${it.detail || ''}`.match(new RegExp(re.source, 'gi')) || []).length;
+          if (n > bs) { bs = n; best = it; }
+        }
+        if (best && bs >= 2) { if (!want.has(best)) want.set(best, []); want.get(best).push(i); }
+      }
+      // 한 항목을 여러 모듈이 원하면(예: "네트워크 서비스" = NTP + DHCP) 장비 블록 단위로 나눠 각자 맞는 블록만 갖는다
+      const devSet = new Set(((hostsDB || {})[task] || []).map(h => h.name.toLowerCase()));
+      for (const [it, list] of want) {
+        if (list.length === 1) { res[list[0]].push(it); continue; }
+        const lines = String(it.detail || '').split('\n'), blocks = [[]];
+        for (const l of lines) { if (devSet.has(l.trim().toLowerCase()) && blocks[blocks.length - 1].length) blocks.push([]); blocks[blocks.length - 1].push(l); }
+        list.forEach((i, k) => {
+          const re = new RegExp(CMD_HINT[picks[i].cat].source, 'i');
+          const own = blocks.filter(b => re.test(b.join('\n')) || !list.some(j => new RegExp(CMD_HINT[picks[j].cat].source, 'i').test(b.join('\n'))));
+          res[i].push(Object.assign({}, it, { detail: own.map(b => b.join('\n')).join('\n'), cmds: (it.cmds || []).filter(c => re.test(c)), pts: (it.pts || 1) / list.length, part: `${k + 1}/${list.length}`, title: `${it.title} — ${picks[i].cat}`,
+            host: (own.map(b => b[0].trim()).find(n => devSet.has(n.toLowerCase())) || '') }));
+        });
+      }
+    }
+    return res.map(list => list.sort((a, b) => a.no - b.no));
+  }
+
+  // 배점: 원본 배점 비율을 유지하며 섹션 합계에 맞춤(STEP 단위)
+  function allocate(raws, total, step) {
+    const sum = raws.reduce((a, b) => a + b, 0) || 1;
+    const scaled = raws.map(r => r * total / sum);
+    const out = scaled.map(v => Math.max(step, Math.round(v / step) * step));
+    let diff = Math.round((total - out.reduce((a, b) => a + b, 0)) / step);
+    let guard = 1000;
+    while (diff !== 0 && guard--) {
+      let bi = -1, be = -Infinity;
+      out.forEach((v, i) => { const e = diff > 0 ? scaled[i] - v : v - scaled[i]; if ((diff > 0 || v - step >= step - 1e-9) && e > be) { be = e; bi = i; } });
+      if (bi < 0) break;
+      out[bi] += diff > 0 ? step : -step; diff += diff > 0 ? -1 : 1;
+    }
+    return out.map(v => Math.round(v * 100) / 100);
+  }
+
+  // ───────────── 2. IP 대역 변형 ─────────────
+  const IPV4 = /(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?![\d])/g;
+  const ARPA = /(?<![\d.])(\d{1,3})\.(\d{1,3})(?:\.(\d{1,3}))?\.in-addr\.arpa/gi;
+  const IPV6 = /(?<![0-9a-f:])(2001|fd[0-9a-f]{2}|fc[0-9a-f]{2}):([0-9a-f]{1,4}):([0-9a-f]{1,4})(?=:)/gi;
+  const special = a => a === 0 || a === 127 || a === 255 || a >= 224 || a === 169;
+  const isPriv = (a, b) => a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  const PUB_A = [11, 14, 21, 27, 31, 39, 45, 58, 61, 77, 81, 91, 101, 112, 121, 133, 151, 163, 175, 181, 193, 201, 211, 221];
+
+  function makeRemap(r, groupsByTask, v6ByTask) {
+    const map = {}, used = new Set(), v6 = {}, v6used = new Set();
+    let usedLan192 = false;
+    for (const [task, groups] of Object.entries(groupsByTask)) {
+      for (const g of groups) {
+        const [a, b] = g.split('.').map(Number);
+        let ng = null;
+        for (let t = 0; t < 200 && !ng; t++) {
+          let cand;
+          if (isPriv(a, b)) {
+            const k = r();
+            if (k < 0.15 && !usedLan192) { cand = '192.168'; }
+            else if (k < 0.45) cand = `172.${16 + Math.floor(r() * 16)}`;
+            else cand = `10.${2 + Math.floor(r() * 248)}`;
+          } else cand = `${PUB_A[Math.floor(r() * PUB_A.length)]}.${1 + Math.floor(r() * 250)}`;
+          if (cand !== g && !used.has(cand)) { ng = cand; if (cand === '192.168') usedLan192 = true; }
+        }
+        used.add(ng); map[`${task}|${g}`] = ng;
+      }
+    }
+    for (const [task, list] of Object.entries(v6ByTask)) for (const k of list) {
+      let n;
+      do {
+        const h = () => Math.floor(r() * 0xffff).toString(16).padStart(4, '0');
+        n = /^2001:db8$/i.test(k.split(':').slice(0, 2).join(':')) ? `2001:db8:${h()}` : /^(fd|fc)/i.test(k) ? `fd${h().slice(2)}:${h()}:${h()}` : `2001:db8:${h()}`;
+      } while (v6used.has(n));
+      v6used.add(n); v6[`${task}|${k.toLowerCase()}`] = n;
+    }
+    return { map, v6, exact: {} };
+  }
+  function scanGroups(text, set, v6set) {
+    String(text || '').replace(IPV4, (m, a, b) => { if (!special(+a) && +a <= 255 && +b <= 255) set.add(`${+a}.${+b}`); return m; });
+    String(text || '').replace(ARPA, (m, x, y, z) => { const o = z != null ? [z, y, x] : [y, x]; if (!special(+o[0])) set.add(`${+o[0]}.${+o[1]}`); return m; });
+    String(text || '').replace(IPV6, (m, a, b, c) => { v6set.add(`${a}:${b}:${c}`.toLowerCase()); return m; });
+  }
+  function remapText(R, task, text) {
+    if (!R || text == null) return text;
+    return String(text)
+      .replace(ARPA, (m, x, y, z) => {
+        if (z != null) { const ng = R.map[`${task}|${+z}.${+y}`]; if (!ng) return m; const [na, nb] = ng.split('.'); return `${x}.${nb}.${na}.in-addr.arpa`; }
+        const ng = R.map[`${task}|${+y}.${+x}`]; if (!ng) return m; const [na, nb] = ng.split('.'); return `${nb}.${na}.in-addr.arpa`;
+      })
+      .replace(IPV4, (m, a, b, c, d) => {
+        const ex = R.exact[`${task}|${+a}.${+b}.${+c}.${+d}`]; if (ex) return ex;
+        const ng = R.map[`${task}|${+a}.${+b}`]; return ng ? `${ng}.${c}.${d}` : m;
+      })
+      // 채점 명령의 앞부분 주소("| i 10.10.", Select-String "10.10.101")도 이미 아는 대역이면 바꾼다
+      .replace(/(?<![\d.])(\d{1,3})\.(\d{1,3})\.(\d{1,3}(?![\d.])|(?![\d]))/g, (m, a, b, c) => { const ng = R.map[`${task}|${+a}.${+b}`]; return ng ? `${ng}.${c}` : m; })
+      .replace(IPV6, (m, a, b, c) => R.v6[`${task}|${`${a}:${b}:${c}`.toLowerCase()}`] || m);
+  }
+
+  // ───────────── 3. 토폴로지 ─────────────
+  const ip2n = ip => ip.split('.').reduce((n, o) => n * 256 + +o, 0);
+  const n2ip = n => [24, 16, 8, 0].map(s => Math.floor(n / 2 ** s) % 256).join('.');
+  function netOf(ipLen) {
+    const [ip, l] = ipLen.split('/'); const len = l ? +l : 24;
+    const n = ip2n(ip), size = 2 ** (32 - len);
+    return { ip, len, net: n2ip(Math.floor(n / size) * size) + '/' + len };
+  }
+  const nameRe = n => new RegExp(`(^|[^A-Za-z0-9-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'i');
+
+  function buildTopology(picks, mapped, hostsDB, tx, r) {
+    const tasks = [...new Set(picks.map(p => p.task))];
+    const all = [];
+    for (const task of tasks) {
+      const H = hostsDB[task] || [];
+      const texts = tx(task, picks.map((p, i) => p.task === task ? [p.title, p.host, p.text, tableText(p), ...mapped[i].map(it => `${it.host} ${it.detail}`)].join('\n') : '').join('\n'));
+      for (const h of H) {
+        const ref = nameRe(h.name).test(texts) || (h.fqdn && texts.toLowerCase().includes(h.fqdn.toLowerCase()));
+        const infra = /router|firewall|isp/.test(h.role);
+        const l2 = !!(h.uplink && h.uplink.length); // IP 구간 없이 다른 장비에 매달린 L2 스위치(hosts.manual uplink)
+        if (!ref && !infra && !l2) continue;
+        all.push({ task, ref, name: h.name, role: h.role, note: h.note || '',
+          ip4: l2 ? [] : (h.ip4 || []).map(x => tx(task, x)), ip6: (h.ip6 || []).map(x => tx(task, x)),
+          mgmt: (h.mgmt || []).map(x => tx(task, x)), uplink: h.uplink || [], via: h.via || '', l2,
+          dhcp: !!h.dhcp, lan: h.lan ? tx(task, h.lan) : '' });
+      }
+    }
+    // L2 스위치는 참조됐거나, 남은 끝 장비가 그 스위치에 붙어(via) 있을 때만 남긴다(아래에서 다시 확인)
+    const l2keep = (list) => {
+      const names = new Set(list.filter(h => !h.l2).map(h => h.name.toLowerCase()));
+      let cur = list.filter(h => h.l2), ok = new Set();
+      for (let k = 0; k < 4; k++) { // 스위치끼리 이어진 경우(uplink가 다른 L2 스위치)를 위해 몇 번 반복
+        for (const h of cur) if (h.uplink.some(u => names.has(u.toLowerCase()) || ok.has(u.toLowerCase()))) ok.add(h.name.toLowerCase());
+      }
+      const viaUsed = new Set(list.filter(h => !h.l2 && h.via).map(h => h.via.toLowerCase()));
+      return list.filter(h => !h.l2 || (ok.has(h.name.toLowerCase()) && (h.ref || viaUsed.has(h.name.toLowerCase()))));
+    };
+    // 연결 안 된 기반 장비(참조 호스트와 같은 구간이 없는 라우터)는 빼되, 섬끼리 잇는 ISP/방화벽은 남긴다
+    const refNets = new Set(all.filter(h => h.ref).flatMap(h => h.ip4.map(x => netOf(x).net)));
+    let hosts = all.filter(h => h.l2 || h.ref || h.role === 'isp' || h.ip4.some(x => refNets.has(netOf(x).net)));
+    // 같은 이름 = 같은 장비로 합침
+    const merged = [];
+    for (const h of hosts) {
+      const m = merged.find(x => x.name.toLowerCase() === h.name.toLowerCase());
+      if (m) { m.ip4.push(...h.ip4.filter(x => !m.ip4.includes(x))); m.ip6.push(...h.ip6); m.src.push(h.task); m.dhcp = m.dhcp || h.dhcp; m.lan = m.lan || h.lan; }
+      else merged.push(Object.assign({}, h, { src: [h.task], ip4: h.ip4.slice(), ip6: h.ip6.slice() }));
+    }
+    hosts = merged;
+    // 구성원이 1개뿐인 구간(다른 장비와 안 이어지는 인터페이스)은 그림에서 뺀다
+    const cnt = {};
+    for (const h of hosts) for (const x of h.ip4) { const n = netOf(x).net; cnt[n] = (cnt[n] || 0) + 1; }
+    for (const h of hosts) if (h.ip4.length > 1) { const keep = h.ip4.filter(x => cnt[netOf(x).net] > 1 || hosts.some(o => o !== h && o.lan && netOf(o.lan + '/' + netOf(x).len).net === netOf(x).net)); h.ip4 = keep.length ? keep : h.ip4.slice(0, 1); }
+    hosts = l2keep(hosts.filter(h => h.l2 || h.ref || h.ip4.some(x => cnt[netOf(x).net] > 1)));
+    const present = new Set(hosts.map(h => h.name.toLowerCase()));
+    for (const h of hosts) {
+      if (h.l2) h.uplink = h.uplink.filter(u => present.has(u.toLowerCase())).map(u => hosts.find(o => o.name.toLowerCase() === u.toLowerCase()).name);
+      if (h.via && !present.has(h.via.toLowerCase())) h.via = '';
+      else if (h.via) h.via = hosts.find(o => o.name.toLowerCase() === h.via.toLowerCase()).name;
+      h.mgmtIfs = (h.mgmt || []).map(x => { const o = netOf(x); return { ip: o.ip, len: o.len, net: o.net }; });
+    }
+    const links = hosts.filter(h => h.l2).flatMap(h => h.uplink.map(u => [h.name, u]));
+    // 구간
+    const segs = new Map();
+    const seg = (net) => { if (!segs.has(net)) { const [a, b] = net.split('.').map(Number); segs.set(net, { net, pub: !isPriv(a, b), members: [] }); } return segs.get(net); };
+    for (const h of hosts) {
+      h.ifs = h.ip4.map(x => { const o = netOf(x); seg(o.net).members.push(h.name); return { ip: o.ip, len: o.len, net: o.net }; });
+      if (!h.ifs.length && h.dhcp && h.lan) {
+        const pre = h.lan.split('.').slice(0, 3).join('.') + '.';
+        // lan 주소를 실제로 포함하는 구간(예: 192.168.0.32 → 192.168.0.32/27). 앞 세 자리만 보면 같은 /24의 /30 링크에 잘못 붙는다
+        let s = [...segs.values()].find(x => !x.backbone && netOf(h.lan + '/' + x.net.split('/')[1]).net === x.net && +x.net.split('/')[1] <= 29);
+        if (!s) s = seg(pre + '0/24');
+        s.members.push(h.name); h.ifs = [{ ip: 'DHCP', len: +s.net.split('/')[1], net: s.net }];
+      }
+    }
+    // 섬 연결 (union-find)
+    const parent = {};
+    const find = x => parent[x] === x ? x : (parent[x] = find(parent[x]));
+    const uni = (a, b) => { parent[find(a)] = find(b); };
+    for (const h of hosts) parent['h:' + h.name] = 'h:' + h.name;
+    for (const s of segs.values()) parent['s:' + s.net] = 's:' + s.net;
+    for (const h of hosts) for (const f of h.ifs) uni('h:' + h.name, 's:' + f.net);
+    for (const [a, b] of links) uni('h:' + a, 'h:' + b);
+    for (const h of hosts) if (h.via) uni('h:' + h.name, 'h:' + h.via);
+    const comps = {};
+    for (const h of hosts) if (h.ifs.length) (comps[find('h:' + h.name)] = comps[find('h:' + h.name)] || []).push(h);
+    const groups = Object.values(comps);
+    let backbone = null;
+    if (groups.length > 1) {
+      const a = PUB_A[Math.floor(r() * PUB_A.length)], b = 1 + Math.floor(r() * 250), c = Math.floor(r() * 250);
+      backbone = `${a}.${b}.${c}.0/24`;
+      const bs = seg(backbone); bs.backbone = true;
+      let k = 1;
+      for (const gr of groups) {
+        const pr = { isp: 0, firewall: 1, router: 2 };
+        const gw = gr.slice().sort((x, y) => (pr[x.role] ?? 5) - (pr[y.role] ?? 5) || y.ifs.length - x.ifs.length)[0];
+        // 라우터·방화벽이 없는 섬(서버·PC만)은 주소를 새로 만들지 않고 그 구간을 INTERNET 구름 아래에 붙인다
+        if (!(gw.role in pr)) { for (const h of gr) for (const f of h.ifs) { const s = segs.get(f.net); if (s) s.uplink = backbone; } continue; }
+        const ip = `${a}.${b}.${c}.${k++}`;
+        gw.ifs.push({ ip, len: 24, net: backbone, extra: true }); bs.members.push(gw.name);
+      }
+    }
+    return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links };
+  }
+
+  // ── 구성도(기출 스타일): 구간별 색 둥근 상자(이름 - 네트워크 주소) 안에 서버·PC 아이콘, 라우터·방화벽은 아이콘,
+  //    라우터 인터페이스에는 노란 번호 원(= 시스템 구성표의 주소 순서). 여러 기출을 잇는 구간은 INTERNET 구름.
+  const INFRA = { isp: 1, firewall: 1, router: 1, switch: 1 };
+  const ZONE_COL = ['#f4a7b9', '#f6b26b', '#93c47d', '#9fc5e8', '#b4a7d6', '#ffd966', '#a2c4c9', '#d5a6bd', '#b7b7b7'];
+  const ICON = {
+    router(x, y) {
+      const a = (r, dx, dy) => { const ang = Math.atan2(dy, dx); const p = (d, o) => [x + Math.cos(ang) * d - Math.sin(ang) * o, y + Math.sin(ang) * d + Math.cos(ang) * o]; const pt = (...q) => q.map(v => v.toFixed(1)).join(','); const [t, b1, b2, s1, s2] = [p(r ? 17 : 4, 0), p(r ? 9 : 12, -5), p(r ? 9 : 12, 5), p(r ? 4 : 17, -1.8), p(r ? 4 : 17, 1.8)]; return `<polygon points="${pt(...t)} ${pt(...b1)} ${pt(...p(r ? 9 : 12, -1.8))} ${pt(...s1)} ${pt(...s2)} ${pt(...p(r ? 9 : 12, 1.8))} ${pt(...b2)}" fill="#1b6a8a"/>`; };
+      return `<circle cx="${x}" cy="${y}" r="24" fill="#fff" stroke="#9db7c4" stroke-width="1.6"/>` + a(1, -1, -1) + a(1, 1, 1) + a(0, 1, -1) + a(0, -1, 1);
+    },
+    firewall(x, y) {
+      let s = `<rect x="${x - 22}" y="${y - 18}" width="44" height="36" fill="#a8432f" stroke="#7a2e20" stroke-width="1.2"/>`;
+      for (let r = 1; r < 4; r++) s += `<line x1="${x - 22}" y1="${y - 18 + r * 9}" x2="${x + 22}" y2="${y - 18 + r * 9}" stroke="#fff" stroke-width="1.4"/>`;
+      for (let r = 0; r < 4; r++) for (let k = 0; k < 3; k++) { const xx = x - 22 + (r % 2 ? 7 : 14) + k * 15; s += `<line x1="${xx}" y1="${y - 18 + r * 9}" x2="${xx}" y2="${y - 9 + r * 9}" stroke="#fff" stroke-width="1.4"/>`; }
+      return s;
+    },
+    switch(x, y) {
+      return `<rect x="${x - 26}" y="${y - 13}" width="52" height="26" rx="4" fill="#1b6a8a"/><path d="M${x - 16} ${y - 4} h26 m-6 -4 l6 4 l-6 4 M${x + 16} ${y + 5} h-26 m6 -4 l-6 4 l6 4" fill="none" stroke="#fff" stroke-width="2"/>`;
+    },
+    server(x, y) {
+      return `<rect x="${x - 15}" y="${y - 24}" width="30" height="48" rx="3" fill="#fff" stroke="#1b6a8a" stroke-width="2.2"/><line x1="${x - 15}" y1="${y - 13}" x2="${x + 15}" y2="${y - 13}" stroke="#1b6a8a" stroke-width="2"/><circle cx="${x}" cy="${y - 2}" r="3.2" fill="none" stroke="#1b6a8a" stroke-width="1.6"/><line x1="${x - 15}" y1="${y + 9}" x2="${x + 15}" y2="${y + 9}" stroke="#1b6a8a" stroke-width="2"/><line x1="${x - 15}" y1="${y + 16}" x2="${x + 15}" y2="${y + 16}" stroke="#1b6a8a" stroke-width="2"/>`;
+    },
+    client(x, y) {
+      return `<rect x="${x - 24}" y="${y - 22}" width="48" height="32" rx="3" fill="#fff" stroke="#1b6a8a" stroke-width="2.2"/><rect x="${x - 20}" y="${y - 18}" width="40" height="24" fill="#1b6a8a"/><path d="M${x - 30} ${y + 18} L${x - 24} ${y + 11} H${x + 24} L${x + 30} ${y + 18} Z" fill="#fff" stroke="#1b6a8a" stroke-width="2"/><rect x="${x - 5}" y="${y + 13}" width="10" height="2.5" fill="#1b6a8a"/>`;
+    },
+    cloud(x, y) {
+      return `<path d="M${x - 46} ${y + 18} C${x - 70} ${y + 18} ${x - 68} ${y - 12} ${x - 44} ${y - 10} C${x - 42} ${y - 34} ${x - 8} ${y - 36} ${x} ${y - 18} C${x + 12} ${y - 34} ${x + 44} ${y - 28} ${x + 42} ${y - 6} C${x + 68} ${y - 6} ${x + 66} ${y + 18} ${x + 44} ${y + 18} Z" fill="#fff" stroke="#8c8c8c" stroke-width="2"/>`;
+    },
+  };
+  ICON.isp = ICON.router;
+  const shortNet = n => n;
+  function topoSvg(T) {
+    const devs = T.hosts.filter(h => h.ifs.length || h.l2);
+    const byName = Object.fromEntries(devs.map(h => [h.name, h]));
+    const isInfra = h => !!INFRA[h.role];
+    const bb = T.backbone;
+    // 노드: 장비(기반), 구간 상자(끝 장비가 있는 구간), 교차점(기반 장비 3대 이상이 붙은 경유 구간), 구름(백본)
+    const N = new Map(); const E = [];
+    const node = (id, o) => { if (!N.has(id)) N.set(id, Object.assign({ id, adj: [] }, o)); return N.get(id); };
+    for (const h of devs) if (isInfra(h)) node('d:' + h.name, { kind: 'dev', h });
+    const zoneName = {}; const usedZ = {};
+    // 서버·PC는 첫 인터페이스 구간의 상자에만 그린다(여러 구간에 붙은 장비를 두 번 그리지 않음)
+    const homeNet = h => (h.ifs.find(f => f.net !== bb) || h.ifs[0]).net;
+    const cloud = () => node('c:' + (bb || 'inet'), { kind: 'cloud', s: { net: bb || '' } });
+    const later = [];
+    for (const s of T.segs) {
+      const mem = s.members.map(n => byName[n]).filter(Boolean);
+      const inf = mem.filter(isInfra), ends = mem.filter(h => !isInfra(h) && homeNet(h) === s.net);
+      for (const h of mem.filter(h => !isInfra(h) && homeNet(h) !== s.net)) later.push([h, s, inf]);
+      if (s.net === bb) { const c = cloud(); inf.forEach(h => E.push([c, N.get('d:' + h.name), s.net])); continue; }
+      if (ends.length) {
+        const vias0 = [...new Set(ends.map(h => h.via).filter(v => v && N.has('d:' + v)))];
+        const gw = inf[0] || (vias0.length ? byName[vias0[0]] : null);
+        // "HQ-R" → HQ, "BR1"·"HUB1"은 그대로(구분자 없이 R로 끝나는 이름을 자르지 않음), L2 스위치 아래 구간은 그 스위치 이름
+        let base = s.pub ? 'PUBLIC' : gw ? (gw.name.replace(/[-_](R|RT|RTR|ROUTER|FW|GW)\d*$/i, '') || gw.name).toUpperCase() : 'LAN';
+        if (!s.pub && gw && gw.role === 'firewall') base = 'INTERNAL';
+        if (!s.pub && inf[0] && inf[0].role === 'firewall' && vias0.length) base = 'INTERNAL';
+        usedZ[base] = (usedZ[base] || 0) + 1;
+        const z = node('z:' + s.net, { kind: 'zone', s, ends, label: base, k: usedZ[base] });
+        zoneName[s.net] = z;
+        // 끝 장비가 L2 스위치에 붙어 있으면(via) 구간 상자는 그 스위치 아래에 — 게이트웨이 장비는 스위치 uplink로 이어진다
+        const vias = [...new Set(ends.map(h => h.via).filter(v => v && N.has('d:' + v)))];
+        vias.forEach(v => E.push([N.get('d:' + v), z, '']));
+        // 게이트웨이 장비가 그 스위치의 uplink(줄줄이 포함)이면 스위치를 거쳐 이어지므로 직접 선은 생략
+        const upOf = new Set(); const up = n => (T.links || []).filter(([a]) => a === n).forEach(([, b]) => { if (!upOf.has(b)) { upOf.add(b); up(b); } });
+        vias.forEach(up);
+        const allVia = ends.every(h => h.via && N.has('d:' + h.via));
+        inf.forEach(h => { if (!(allVia && upOf.has(h.name))) E.push([N.get('d:' + h.name), z, s.net]); });
+        if (s.uplink && !inf.length) E.push([cloud(), z, '']);
+      } else if (inf.length >= 3) { const j = node('j:' + s.net, { kind: 'junc', s }); inf.forEach(h => E.push([j, N.get('d:' + h.name), s.net])); }
+      else if (inf.length === 2) E.push([N.get('d:' + inf[0].name), N.get('d:' + inf[1].name), s.net]);
+    }
+    // 두 번째 이후 인터페이스: 그 장비가 있는 상자 ↔ 해당 구간의 라우터(또는 구간 상자/구름)
+    for (const [h, s, inf] of later) {
+      const z = zoneName[homeNet(h)]; if (!z) continue;
+      if (s.net === bb) E.push([cloud(), z, s.net]);
+      else if (zoneName[s.net]) E.push([zoneName[s.net], z, s.net]);
+      else inf.forEach(g => E.push([N.get('d:' + g.name), z, s.net]));
+    }
+    for (const [a, b] of T.links || []) if (N.has('d:' + a) && N.has('d:' + b)) E.push([N.get('d:' + b), N.get('d:' + a), '']);
+    for (const z of N.values()) if (z.kind === 'zone' && usedZ[z.label] > 1) z.label += (/\d$/.test(z.label) ? '-' : '') + z.k;
+    for (const e of E) { e[0].adj.push([e[1], e[2]]); e[1].adj.push([e[0], e[2]]); }
+    // 트리(BFS) — 뿌리: 구름 > ISP > 연결 많은 기반 장비 > 아무 구간
+    const all = [...N.values()];
+    const pick = () => all.find(n => n.kind === 'cloud') || all.find(n => n.kind === 'dev' && n.h.role === 'isp') || all.filter(n => n.kind === 'dev').sort((a, b) => b.adj.length - a.adj.length)[0] || all[0];
+    const seen = new Set(); const roots = []; const treeE = new Set();
+    const bfs = r => { seen.add(r); r.kids = []; const q = [r]; while (q.length) { const n = q.shift(); for (const [m, net] of n.adj.slice().sort((a, b) => (a[0].kind === 'zone') - (b[0].kind === 'zone'))) if (!seen.has(m)) { seen.add(m); m.kids = []; m.pnet = net; n.kids.push(m); treeE.add(n.id + '|' + m.id + '|' + net); q.push(m); } } roots.push(r); };
+    if (all.length) bfs(pick());
+    for (const n of all) if (!seen.has(n)) bfs(n);
+    // 크기
+    const size = n => {
+      if (n.kind === 'zone') { const c = Math.min(4, n.ends.length), r = Math.ceil(n.ends.length / 4); return [Math.max(170, c * 92 + 26), r * 98 + 40]; }
+      if (n.kind === 'cloud') return [150, 70];
+      if (n.kind === 'junc') return [70, 40];
+      return [96, 78];
+    };
+    const GX = 26, GY = 70; let MAXW = 1500;
+    const measure = n => {
+      [n.w0, n.h0] = size(n);
+      n.kids.forEach(measure);
+      // 자식이 너무 넓으면 여러 줄
+      n.rows = [[]]; let cw = 0;
+      for (const c of n.kids) { if (cw && cw + c.W > MAXW) { n.rows.push([]); cw = 0; } n.rows[n.rows.length - 1].push(c); cw += c.W + GX; }
+      const rw = n.rows.map(r => r.reduce((a, c) => a + c.W + GX, -GX));
+      n.W = Math.max(n.w0, ...rw, 0);
+      n.H = n.h0 + n.rows.reduce((a, r) => a + (r.length ? GY + Math.max(...r.map(c => c.H)) : 0), 0);
+    };
+    const place = (n, x, y) => {
+      n.x = x + n.W / 2; n.y = y + n.h0 / 2;
+      let ry = y + n.h0;
+      for (const r of n.rows) {
+        if (!r.length) continue;
+        const rw = r.reduce((a, c) => a + c.W + GX, -GX);
+        let cx = x + (n.W - rw) / 2;
+        for (const c of r) { place(c, cx, ry + GY); cx += c.W + GX; }
+        ry += GY + Math.max(...r.map(c => c.H));
+      }
+    };
+    // 여러 최대 폭으로 배치해 보고 A4 본문(세로형, 약 640×850)에 가장 크게 들어가는 폭을 고른다
+    let W = 0, H = 0;
+    const layout = mw => {
+      MAXW = mw; roots.forEach(measure);
+      W = 0; let rowX = 20, rowY = 20, rowH = 0;
+      for (const r of roots) { if (rowX > 20 && rowX + r.W > MAXW) { rowY += rowH + 50; rowX = 20; rowH = 0; } place(r, rowX, rowY); rowX += r.W + 50; rowH = Math.max(rowH, r.H); W = Math.max(W, rowX); }
+      H = rowY + rowH + 20; W = Math.max(W, 400);
+      return Math.min(640 / W, 850 / H);
+    };
+    let bestW = 1500, bestF = 0;
+    for (const mw of [500, 650, 800, 950, 1100, 1300, 1500, 1800]) { const f = layout(mw); if (f > bestF + 0.005) { bestF = f; bestW = mw; } }
+    layout(bestW);
+    const out = [];
+    // 연결선 + 노란 번호
+    const edgePt = (n, tx, ty) => { // 노드 경계에서 시작
+      if (n.kind === 'zone') { const hw = n.w0 / 2, hh = n.h0 / 2; const dx = tx - n.x, dy = ty - n.y; const s = Math.min(hw / Math.abs(dx || 1e-6), hh / Math.abs(dy || 1e-6)); return [n.x + dx * s, n.y + dy * s]; }
+      return [n.x, n.y];
+    };
+    const ifNo = (h, net) => h.ifs.findIndex(f => f.net === net) + 1;
+    const badges = [], labels = [];
+    for (const [a, b, net] of E) {
+      const [x1, y1] = edgePt(a, b.x, b.y), [x2, y2] = edgePt(b, a.x, a.y);
+      out.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#8c8c8c" stroke-width="2"/>`);
+      const len = Math.hypot(x2 - x1, y2 - y1) || 1;
+      for (const [n, sx, sy, dir] of [[a, x1, y1, 1], [b, x2, y2, -1]]) {
+        if (n.kind !== 'dev') continue;
+        const k = ifNo(n.h, net); if (!k) continue;
+        const d = Math.min(34, len / 2.4);
+        badges.push([sx + (x2 - x1) / len * d * dir, sy + (y2 - y1) / len * d * dir, k]);
+      }
+      if (a.kind === 'dev' && b.kind === 'dev' && net) labels.push([(x1 + x2) / 2, (y1 + y2) / 2, net, Math.abs(x2 - x1) > Math.abs(y2 - y1)]);
+    }
+    for (const n of N.values()) {
+      if (n.kind === 'zone') {
+        const col = ZONE_COL[[...N.values()].filter(z => z.kind === 'zone').indexOf(n) % ZONE_COL.length];
+        const x0 = n.x - n.w0 / 2, y0 = n.y - n.h0 / 2;
+        out.push(`<rect x="${x0}" y="${y0}" width="${n.w0}" height="${n.h0}" rx="16" fill="#fff" stroke="${col}" stroke-width="4.5"/>`);
+        out.push(`<text x="${n.x}" y="${y0 + 22}" font-size="14" font-weight="700" text-anchor="middle" fill="#333">${esc(n.label)} - ${esc(shortNet(n.s.net))}</text>`);
+        const c = Math.min(4, n.ends.length);
+        n.ends.forEach((h, i) => {
+          const r = Math.floor(i / 4), k = i % 4, cnt = Math.min(4, n.ends.length - r * 4);
+          const hx = n.x - (cnt * 92) / 2 + 46 + k * 92, hy = y0 + 40 + r * 98 + 36;
+          out.push((h.role === 'client' ? ICON.client : ICON.server)(hx, hy));
+          out.push(`<text x="${hx}" y="${hy + 46}" font-size="13" font-weight="700" text-anchor="middle" fill="#333">${esc(h.name)}</text>`);
+        });
+        void c;
+      } else if (n.kind === 'cloud') {
+        out.push(ICON.cloud(n.x, n.y));
+        out.push(`<text x="${n.x}" y="${n.y + 1}" font-size="14" font-weight="700" text-anchor="middle" fill="#333">INTERNET</text><text x="${n.x}" y="${n.y + 15}" font-size="11" text-anchor="middle" fill="#555">${esc(n.s.net)}</text>`);
+      } else if (n.kind === 'junc') {
+        out.push(ICON.switch(n.x, n.y));
+        out.push(`<text x="${n.x}" y="${n.y + 28}" font-size="11" text-anchor="middle" fill="#555">${esc(n.s.net)}</text>`);
+      } else {
+        out.push((ICON[n.h.role] || ICON.router)(n.x, n.y));
+        // 이름은 연결선(위·아래)과 번호 원을 피해 아이콘 옆에
+        const up = n.adj.some(([m]) => m.y < n.y - 5 && Math.abs(m.x - n.x) < 60), dn = n.adj.some(([m]) => m.y > n.y + 5 && Math.abs(m.x - n.x) < 60);
+        const score = sgn => n.adj.reduce((a, [m]) => a + (Math.sign(m.x - n.x) === sgn ? (Math.abs(m.y - n.y) < 60 ? 3 : 1) : 0), 0);
+        const right = score(1) <= score(-1);
+        out.push(`<text x="${right ? n.x + 31 : n.x - 31}" y="${n.y + (up && !dn ? 22 : dn && !up ? -14 : 5)}" font-size="13.5" font-weight="700" text-anchor="${right ? 'start' : 'end'}" fill="#333" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(n.h.name)}</text>`);
+      }
+    }
+    for (const [x, y, net, hz] of labels) out.push(`<text x="${x}" y="${hz ? y - 6 : y}" dx="${hz ? 0 : 6}" font-size="10.5" text-anchor="${hz ? 'middle' : 'start'}" fill="#666">${esc(net)}</text>`);
+    for (const [x, y, k] of badges) out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#ffeb3b" stroke="#333" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 4.2).toFixed(1)}" font-size="11.5" font-weight="700" text-anchor="middle" fill="#222">${k}</text>`);
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(W)} ${Math.ceil(H)}" width="100%" style="max-height:205mm;font-family:'HCR Dotum','함초롬돋움','Malgun Gothic',sans-serif">${out.join('')}</svg>`;
+  }
+  // 시스템 구성표(기출 2024형: Device | IP Address | Services | Note, 장비 칸은 세로 병합, 주소는 오른쪽 정렬)
+  function systemTable(T, services) {
+    const order = ['isp', 'firewall', 'router', 'switch', 'server', 'client'];
+    const rows = T.hosts.filter(h => h.ifs.length || h.l2).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    const v6 = rows.some(h => (h.ip6 || []).length);
+    const head = ['Device', 'IP Address', ...(v6 ? ['IPv6 Address'] : []), 'Services', 'Note'];
+    const out = [head.map(t => ({ t, rs: 1, cs: 1, al: 'C' }))];
+    for (const h of rows) {
+      const ips = h.l2 ? (h.mgmtIfs.length ? h.mgmtIfs.map(f => `${f.ip}/${f.len}`) : ['-']) : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}`);
+      const n = ips.length;
+      const svc = (services[h.name] || []).join(', ') || (h.role === 'router' ? 'Routing' : h.role === 'firewall' ? 'Firewall' : h.l2 ? 'Switching' : '');
+      const note = h.role === 'client' ? 'GUI' : h.l2 ? `L2 (${h.uplink.join(', ')})` : '';
+      ips.forEach((ip, i) => {
+        const r = [];
+        if (i === 0) r.push({ t: h.name, rs: n, cs: 1, al: 'C' }); else r.push(null);
+        r.push({ t: ip, rs: 1, cs: 1, al: 'R' });
+        if (v6) r.push(i === 0 ? { t: (h.ip6 || []).join('\n'), rs: n, cs: 1, al: 'R' } : null);
+        if (i === 0) r.push({ t: svc, rs: n, cs: 1, al: 'L' }, { t: note, rs: n, cs: 1, al: 'C' }); else r.push(null, null);
+        out.push(r);
+      });
+    }
+    return { rows: out };
+  }
+
+  // ───────────── 4. 문서 모델 → md / html (기출 한글 문서 모양) ─────────────
+  // 블록: {title} | {cover:sec} | {h2} | {h3,lv} | {p,lv,mk} | {tbl,lv} | {raw} | {pb} | {score} | {grade}
+  //  lv = 들여쓰기 단계(0 = "1)" 줄 위치), mk = 줄머리 기호("1)", "a)", "-" …) — 둘째 줄부터는 기호 폭만큼 내어 쓴다
+  const MARK = /^(\d+\)|\(\d+\)|[a-z]\)|[①-⑳]|[가-하]\)|[-•▶◦○●□■※*])\s*/;
+  function logicalLines(text) {
+    // PDF 원본은 줄이 화면 폭에서 끊겨 있으므로 문장 중간 줄은 앞 줄에 붙인다
+    const out = [];
+    for (const raw of String(text || '').replace(/\r/g, '').split('\n')) {
+      const l = raw.replace(/\s+$/, ''); const t = l.trim();
+      if (!t || /^\[\[그림\]\]$/.test(t) || /^-\s*\d+\s*-$/.test(t)) continue;
+      const isNew = !out.length || /^\[\[표/.test(t) || /^\[\[표/.test(out[out.length - 1]) || MARK.test(t) || /^[가-하]\.\s/.test(t) || /[.:)]$|니다\.?$|요\.?$/.test(out[out.length - 1]) || /^[A-Za-z0-9_/.-]+[:=]/.test(t) || out[out.length - 1].length < 30;
+      if (isNew) out.push(t); else out[out.length - 1] += (/[A-Za-z0-9,]$/.test(out[out.length - 1]) || /^[A-Za-z0-9(]/.test(t) || /[가-힣]$/.test(out[out.length - 1]) ? ' ' : '') + t;
+    }
+    return out;
+  }
+  // 모듈 본문 → 블록. tx: 문자열 변환(주소·이름 바꾸기). tables: 모듈의 구조 표 {k: {rows}}
+  function moduleBlocks(text, tables, tx, base) {
+    const B = []; let lastLv = base, lastMk = '';
+    for (const l of logicalLines(text)) {
+      const tm = /^\[\[표:(\d+)\]\]$/.exec(l);
+      if (tm) {
+        const t = tables && tables[tm[1]]; if (!t) continue;
+        B.push({ tbl: { rows: t.rows.map(r => r.map(c => c && Object.assign({}, c, { t: tx(c.t) }))) }, lv: lastLv, mk: lastMk });
+        continue;
+      }
+      if (/^\[\[표\]\]$/.test(l)) continue;
+      const s = tx(l);
+      const m = MARK.exec(s);
+      if (m) {
+        const k = m[1];
+        const lv = /^\d+\)$/.test(k) ? base : /^[-•▶◦○●□■*]$/.test(k) ? (lastMk && !/^[-•▶◦○●□■*]$/.test(lastMk) ? lastLv + 1 : lastLv) : k === '※' ? base : base + 1;
+        B.push({ p: s, lv, mk: k }); lastLv = lv; lastMk = k;
+      } else B.push({ p: s, lv: lastLv, mk: lastMk, cont: true });
+    }
+    return B;
+  }
+  const mdEsc = s => String(s).replace(/([\\`*_{}\[\]<>|])/g, '\\$1');
+  // 전각(한글 등) 1em, 반각 0.5em — 굴림체는 고정폭이라 기호 폭을 정확히 계산할 수 있다
+  const emOf = s => [...s].reduce((a, ch) => a + (/[ᄀ-ᇿ　-鿿가-힯＀-￯①-⑳※]/.test(ch) ? 1 : 0.5), 0);
+  // 머리 행(첫 행 + 그 행의 rowspan 범위)은 <thead>로 — 쪽이 넘어가면 머리 행이 반복된다. 14행 이하 표는 쪽 나눔 없이 통째로
+  const tableHtml = (t, cls) => {
+    const isCover = cls === 'cover';
+    const cell = (c, i, hd) => c ? `<${hd ? 'th' : 'td'}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''}${c.cs > 1 ? ` colspan="${c.cs}"` : ''}${i && c.al && c.al !== 'L' ? ` class="${c.al === 'R' ? 'r' : 'c'}"` : ''}>${esc(c.t).replace(/\n/g, '<br>')}</${hd ? 'th' : 'td'}>` : '';
+    const nh = isCover ? 0 : Math.max(1, ...t.rows[0].map(c => (c && c.rs) || 1));
+    const row = (r, i) => '<tr>' + r.map(c => cell(c, i, !isCover && i < nh)).join('') + '</tr>';
+    const head = t.rows.slice(0, nh).map((r, i) => row(r, i)).join('');
+    const body = t.rows.slice(nh).map((r, i) => row(r, i + nh)).join('');
+    const small = t.rows.length <= 14 ? ' keep' : '';
+    return `<table class="${cls || 'q'}${small}">${nh ? `<thead>${head}</thead>` : ''}<tbody>${body}</tbody></table>`;
+  };
+  const coverTable = sec => ({ rows: [
+    ['직 종 명', 'IT네트워크시스템', '과 제 명', G.SECTION_NAME[sec], '과제번호', `제${sec}과제`].map(t => ({ t, rs: 1, cs: 1, al: 'C' })),
+    ['경기시간', TIME[sec], '비 번 호', '', '심사위원\n확　　인', '(인)'].map(t => ({ t, rs: 1, cs: 1, al: 'C' })),
+  ] });
+  const IND0 = 8, STEPMM = 6.35; // "1)" 줄 위치(mm), 단계 간격 = "1) " 폭(1.5em, 12pt)
+  const indentStyle = b => {
+    const hang = b.mk ? emOf(b.mk + ' ') : 0;
+    const left = IND0 + STEPMM * b.lv;
+    if (b.cont || b.tbl) return `margin-left:calc(${left}mm + ${hang}em)`;
+    return `margin-left:calc(${left}mm + ${hang}em);text-indent:-${hang}em`;
+  };
+  function toMd(blocks) {
+    const o = [];
+    for (const b of blocks) {
+      if (b.title) o.push('# ' + b.title, '');
+      else if (b.cover) o.push(tableHtml(coverTable(b.cover), 'cover'), '');
+      else if (b.h2) o.push('## ' + b.h2, '');
+      else if (b.h3) o.push('#'.repeat(3 + (b.lv || 0)) + ' ' + b.h3, '');
+      else if (b.p != null) o.push('    '.repeat(Math.max(0, b.lv)) + (b.cont ? '  ' : '') + mdEsc(b.p), '');
+      else if (b.tbl) o.push(tableHtml(b.tbl), '');
+      else if (b.raw) o.push(b.raw, '');
+      else if (b.pb) o.push('<!-- pagebreak -->', '');
+      else if (b.score) o.push(b.score, '');
+      else if (b.grade) {
+        o.push('<!-- grade-detail -->', '');
+        for (const g of b.grade) { o.push(`### ${g.no}`); for (const x of g.body) o.push(x.dev ? '@' + x.dev : x.t); o.push(''); }
+      }
+    }
+    return o.join('\n');
+  }
+  function toHtml(blocks) {
+    const o = [];
+    for (const b of blocks) {
+      if (b.title) o.push(`<h1>${esc(b.title)}</h1>`);
+      else if (b.cover) o.push(tableHtml(coverTable(b.cover), 'cover'));
+      else if (b.h2) o.push(`<h2>${esc(b.h2)}</h2>`);
+      else if (b.h3) o.push(`<h3 style="margin-left:${(b.lv || 0) * 4 + 4}mm">${esc(b.h3)}</h3>`);
+      else if (b.p != null) o.push(`<p style="${indentStyle(b)}">${esc(b.p)}</p>`);
+      else if (b.tbl) o.push(`<div class="tw" style="${indentStyle(b)}">${tableHtml(b.tbl)}</div>`);
+      else if (b.raw) o.push(b.raw);
+      else if (b.pb) o.push('<div class="page-break"></div>');
+      else if (b.score) o.push(b.score);
+      else if (b.grade) {
+        const rows = b.grade.map(g => {
+          const h = g.body.map(x => x.dev ? `<div class="dev">${esc(x.dev)}</div>` : x.cmd ? `<div class="cmd">${esc(x.t) || '&nbsp;'}</div>` : `<div class="out">${esc(x.t) || '&nbsp;'}</div>`).join('');
+          return `<tr><td class="no">${g.no === '주의사항' ? '주의<br>사항' : esc(g.no)}</td><td class="gd">${h}</td></tr>`;
+        }).join('');
+        o.push(`<table class="grade"><thead><tr><th class="no">채점<br>번호</th><th>채점 내용</th></tr></thead><tbody>${rows}</tbody></table>`);
+      }
+    }
+    return o.join('\n');
+  }
+
+  const SW = {
+    1: ['VMWare Workstation 최신버전', 'Debian Linux 13.2'],
+    2: ['VMWare Workstation 최신버전', 'Windows Server 2025', 'Windows 11'],
+    3: ['VMWare Workstation 최신버전', 'Cisco Modeling Labs 최신버전', 'Debian Linux 13.2', 'Windows 11'],
+    4: ['Cisco Packet Tracer 8.2.2'],
+  };
+  const NOTICE = {
+    1: ['리눅스 관리자 계정은 "root"이며 기본 사용자 계정은 "sysop"입니다.'],
+    2: ['윈도우 관리자 계정은 "Administrator"이며 기본 사용자 계정은 "sysop"입니다.'],
+    3: [],
+    4: ['토폴로지에 주어지지 않은 사항은 유효한 값을 선수가 임의로 지정합니다.'],
+  };
+  const NOTICE_TAIL = ['정해진 USB장치 이외의 저장장치의 반입을 금지합니다.', '휴대폰 등과 같은 스마트기기는 경기시작 전 심사위원(또는 관리 위원)에게 보관하도록 합니다.'];
+  const GRADE_NOTICE = [
+    '별도 명시가 없을 경우 root 또는 기본 사용자 계정으로 로그인하여 채점을 수행합니다.\n별도 명시 또는 표시가 없는 경우에는 출력 값과 채점 내용이 일치하는지 확인합니다.',
+    '선수 요구 사항에 따라 캐시 값을 적절히 삭제 후 채점을 다시 진행할 수 있습니다.',
+    '채점 명령 수행 후 ICMP, DNS 등 일부 테스트에서 timeout이 발생할 수 있습니다.\n채점 시 명령어 수행을 위한 패키지 설치가 필요할 경우 설치를 진행합니다.',
+    '출력 값의 순서는 다를 수 있으며 함께 출력되는 난수 값은 무시합니다.',
+  ];
+
+  // ───────────── 이름·암호 통일 (data/identity.json) ─────────────
+  // 같은 역할(main/internal/isp/other)의 도메인은 기준 기출 쪽 하나로, 시험용 사용자·장비 관리 계정·암호도 하나로.
+  const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const caseLike = (w, to) => w === w.toUpperCase() && /[A-Z]/.test(w) ? to.toUpperCase() : to;
+  function makeUnify(ID, order) {
+    ID = ID || {}; const T = ID.tasks || {};
+    const ROLES = ['main', 'internal', 'isp', 'other'];
+    const canon = {};
+    const base = (T[order[0]] || {}).domains || {};
+    for (const role of ROLES) if (base[role]) canon[role] = base[role];
+    // 기준 기출에 대표/내부 중 하나만 있으면 같은 이름으로 짝을 만든다(corporate.com ↔ corporate.local)
+    const lbl = d => d.split('.').slice(-2)[0];
+    if (canon.main && !canon.internal) canon.internal = /\.local$/.test(canon.main) ? canon.main : lbl(canon.main) + '.local';
+    if (canon.internal && !canon.main) canon.main = /\.local$/.test(canon.internal) ? lbl(canon.internal) + '.com' : canon.internal;
+    for (const role of ROLES) if (!canon[role]) for (const t of order) { const d = ((T[t] || {}).domains || {})[role]; if (d) { canon[role] = d; break; } }
+    const keep = new Set((ID.keep || []).map(s => s.toLowerCase()));
+    const per = {}, log = [];
+    for (const t of order) {
+      const doms = (T[t] || {}).domains || {}; const pairs = []; const seen = new Set();
+      for (const role of ROLES) {
+        const src = doms[role], dst = canon[role];
+        if (!src || !dst || seen.has(src) || keep.has(src) || src.toLowerCase() === dst.toLowerCase()) { if (src) seen.add(src); continue; }
+        seen.add(src); pairs.push([src, dst]); log.push([t, role, src, dst, x => x.toLowerCase().includes(src.toLowerCase())]);
+      }
+      pairs.sort((a, b) => b[0].length - a[0].length);
+      const dotRe = pairs.length ? new RegExp(`(^|[^A-Za-z0-9-])(${pairs.map(p => reEsc(p[0])).join('|')})(?![A-Za-z0-9-])`, 'gi') : null;
+      const dnOf = d => d.split('.').map(x => `dc=${reEsc(x)}`).join(',\\s*');
+      const dnRe = pairs.length ? new RegExp(`(${pairs.map(p => dnOf(p[0])).join('|')})(?![A-Za-z0-9-])`, 'gi') : null;
+      const look = s => pairs.find(p => p[0].toLowerCase() === s.toLowerCase().replace(/dc=/g, '').replace(/,\s*/g, '.'))[1];
+      const users = ((T[t] || {}).users || []).map(([a, b]) => [new RegExp(a, 'g'), b]);
+      per[t] = s => {
+        for (const [re, b] of users) s = s.replace(re, b);
+        if (dnRe) s = s.replace(dnRe, m => { const dst = look(m); const DC = /^DC=/.test(m) ? 'DC' : 'dc'; return dst.split('.').map(x => `${DC}=${caseLike(m.replace(/dc=/gi, ''), x)}`).join(','); });
+        if (dotRe) s = s.replace(dotRe, (m, p, w) => p + caseLike(w, pairs.find(q => q[0].toLowerCase() === w.toLowerCase())[1]));
+        return s;
+      };
+      for (const [a, b] of (T[t] || {}).users || []) log.push([t, 'user', a.replace(/\\b/g, '').replace('(\\d{2})', 'NN'), b.replace('$1', 'NN'), x => new RegExp(a).test(x)]);
+    }
+    const pws = (ID.passwords || []).slice().sort((a, b) => b.length - a.length);
+    const pwRe = pws.length ? new RegExp(pws.map(reEsc).join('|'), 'g') : null;
+    const PW = ID.password || 'Skill39**';
+    const fn = (task, s) => { if (s == null) return s; s = String(s); if (per[task]) s = per[task](s); return pwRe ? s.replace(pwRe, PW) : s; };
+    return { fn, canon, log, pws, PW };
+  }
+
+  // ───────────── 모범답안 초안 (data/solutions.json = 기출솔루션 절 + 원본 채점 번호, tools/solutions.js) ─────────────
+  const solTags = s => { const o = new Set(); const t = String(s).replace(/\\~/g, '~'); for (const m of t.matchAll(/\[(\d+)\]\s*~\s*\[(\d+)\]/g)) for (let i = +m[1]; i <= +m[2] && i - m[1] < 60; i++) o.add(i); for (const m of t.matchAll(/\[(\d+)\]/g)) o.add(+m[1]); return [...o]; };
+  const TAIL_TAGS = /\s*((\[[^\]\n]{1,12}\]\s*)(~\s*\[[^\]\n]{1,12}\]\s*)?)+\s*$/;
+  // 솔루션에만 나오는 주소 대역도 같은 규칙으로 새 대역에 붙인다(기존 패키지 값은 그대로 두도록 별도 난수)
+  function extendRemap(R, r, task, text) {
+    if (!R) return;
+    const set = new Set(), v6 = new Set(); scanGroups(text, set, v6);
+    const used = new Set(Object.values(R.map)), v6used = new Set(Object.values(R.v6));
+    for (const g of set) {
+      if (R.map[`${task}|${g}`]) continue;
+      const [a, b] = g.split('.').map(Number); let ng = null;
+      for (let t = 0; t < 300 && !ng; t++) { const cand = isPriv(a, b) ? (r() < 0.4 ? `172.${16 + Math.floor(r() * 16)}` : `10.${2 + Math.floor(r() * 248)}`) : `${PUB_A[Math.floor(r() * PUB_A.length)]}.${1 + Math.floor(r() * 250)}`; if (cand !== g && !used.has(cand)) ng = cand; }
+      if (ng) { used.add(ng); R.map[`${task}|${g}`] = ng; }
+    }
+    for (const k of v6) {
+      if (R.v6[`${task}|${k}`]) continue;
+      let n; do { const h = () => Math.floor(r() * 0xffff).toString(16).padStart(4, '0'); n = /^(fd|fc)/i.test(k) ? `fd${h().slice(2)}:${h()}:${h()}` : `2001:db8:${h()}`; } while (v6used.has(n));
+      v6used.add(n); R.v6[`${task}|${k}`] = n;
+    }
+  }
+  // 제목 단계 내리기 + 제목 끝 채점 번호를 새 번호로(패키지에 없는 번호는 지움). 코드 블록 안은 건드리지 않음
+  function shiftHeads(body, by, head) {
+    let f = false;
+    return body.split('\n').map(l => {
+      if (/^\s*(```|~~~)/.test(l)) { f = !f; return l; }
+      const m = !f && /^(#{1,5}) (.*)$/.exec(l);
+      return m ? '#'.repeat(Math.min(6, m[1].length + by)) + ' ' + head(m[2]) : l;
+    }).join('\n');
+  }
+  function buildSolution(c) {
+    const { sec, res, picks, mapped, flat, rm, topo, SOL, hostsTx, extend, baseTask } = c;
+    const newNo = {}; flat.forEach(f => { if (!f.src.placeholder) (newNo[`${f.task}|${f.src.no}`] = newNo[`${f.task}|${f.src.no}`] || []).push(f.no); }); // 나눈 항목은 새 번호가 여럿
+    const nosOf = i => flat.filter(f => f.pick === i).map(f => f.no);
+    const head = task => s => {
+      let tags = []; const t = s.replace(/\\~/g, '~').replace(TAIL_TAGS, m => { tags = solTags(m); return ''; }).trim();
+      const nn = [...new Set(tags.flatMap(n => newNo[`${task}|${n}`] || []))].sort((a, b) => a - b);
+      return rm(task, t) + (nn.length ? '  [' + nn.join('] [') + ']' : '');
+    };
+    // 1) 요구사항(모듈)마다 솔루션 절 고르기: 원본 채점 번호가 겹치는 절 → 없으면 분류·제목 단어로 추정
+    const plan = picks.map((p, i) => {
+      const S = (SOL[p.task] || {}).secs || [];
+      const nos = new Set(mapped[i].map(it => it.no));
+      let hits = S.map((s, k) => [k, s.tags.filter(n => nos.has(n)).length]).filter(x => x[1] > 0).sort((a, b) => a[0] - b[0]).map(x => x[0]);
+      // 나눈 항목(한 채점 항목을 여러 모듈이 나눠 가짐)으로 잡힌 절은 그 모듈 분류에 맞는 제목만
+      if (mapped[i].some(it => it.part)) { const cre = (G.CATS.find(([n]) => n === p.cat) || [])[1]; const f = cre ? hits.filter(k => cre.test(S[k].title)) : hits; if (f.length) hits = f; }
+      let how = 'tag';
+      if (!hits.length) {
+        const pt = new Set(toks(`${p.title} ${p.host || ''}`));
+        // 요구사항 본문에 나오는 기술 분류(예: "도메인 서비스" 본문의 DNS·Active Directory) — 절 제목·소제목(###)과 맞춰 본다
+        // (표 안의 호스트 이름 "VPN.HUB.COM" 같은 것에 끌려가지 않게 본문 문장만, 2번 이상 나온 분류만)
+        const body = String(p.text || '');
+        const textCats = [...HINTS, ...G.CATS].filter(([, re]) => (body.match(new RegExp(re.source, 'gi')) || []).length >= 2).map(([, re]) => re);
+        const subs = s => s.body.split('\n').filter(l => /^#{3,5} /.test(l)).join(' ');
+        const sc = S.map((s, k) => {
+          if (s.basic) return [k, 0];
+          const where = `${s.title} ${subs(s)}`;
+          return [k, (G.CATS.some(([n, re]) => n === p.cat && re.test(s.title)) ? 2 : 0) + toks(s.title).filter(w => pt.has(w)).length * 1.5 + (textCats.some(re => re.test(where)) ? 1.5 : 0)];
+        }).filter(x => x[1] >= 1.5).sort((a, b) => b[1] - a[1]);
+        if (sc.length) { hits = sc.filter(x => x[1] >= sc[0][1] - 0.5).slice(0, 2).map(x => x[0]).sort((a, b) => a - b); how = 'guess'; }
+      }
+      return { hits, how };
+    });
+    const tasks = [...new Set(picks.map(p => p.task))];
+    // 4과제는 기준 기출 원본 토폴로지를 쓰므로 기본 구성도 기준 기출 것만
+    const basics = tasks.filter(t => sec !== 4 || t === baseTask).map(t => [t, ((SOL[t] || {}).secs || []).map((s, k) => [s, k]).filter(([s, k]) => s.basic && !plan.some((pl, i) => picks[i].task === t && pl.hits.includes(k)))]);
+    // 솔루션에만 있는 주소 대역 등록(rm 전에)
+    if (extend) {
+      plan.forEach((pl, i) => pl.hits.forEach(k => extend(picks[i].task, SOL[picks[i].task].secs[k].body)));
+      basics.forEach(([t, list]) => list.forEach(([s]) => extend(t, s.body)));
+    }
+    const devNames = topo ? new Set(topo.hosts.map(h => h.name.toLowerCase())) : null;
+    const missingHosts = (task, text) => !devNames ? [] : [...new Set((hostsTx[task] || []).map(h => h.name).filter(n => !devNames.has(n.toLowerCase()) && nameRe(n).test(text)))];
+    const TODO = '(연결 구간 — 작성 필요)';
+    let todo = 0;
+    const L = [];
+    L.push(`# 모범답안 (초안) — 2027 WSC 랜덤 조합 제${sec}과제 (seed ${res.seed})`, '');
+    L.push(`> 자동 생성 초안입니다. 요구사항마다 기출솔루션(\`기출솔루션/<연도-과제>/솔루션.md\`)의 해당 절을 가져와${sec === 4 ? ' 그대로 실었습니다(4과제는 .pka 자동채점 때문에 원본 값 유지).' : ' 장비 이름·도메인·계정·암호·IP 대역을 이 패키지 값으로 바꿨습니다.'}`);
+    L.push(`> 제목 끝 [n]은 이 패키지 채점기준표 번호입니다. "${TODO}" 표시와 ⚠ 메모는 직접 손봐야 하는 곳이며, 실검증(${sec === 3 ? 'CML' : sec === 4 ? 'Packet Tracer' : 'VMware'}) 전입니다.`, '');
+    L.push('| # | 요구사항 | 출처 | 솔루션 절 | 채점 번호 |', '|---|---|---|---|---|');
+    picks.forEach((p, i) => L.push(`| ${i + 1} | ${p.title} | ${p.task} | ${plan[i].hits.map(k => '§' + SOL[p.task].secs[k].no).join(' ') || '없음'}${plan[i].how === 'guess' ? ' (추정)' : ''} | ${nosOf(i).join(', ')} |`));
+    L.push('');
+    // 0. 기본 구성
+    L.push('## 0. 기본 구성', '');
+    if (topo) {
+      L.push('### 0-1. 주소 설정 (시스템 구성표와 같음)', '', '| 장비 | 주소 | 비고 |', '|---|---|---|');
+      for (const h of topo.hosts) L.push(`| ${h.name} | ${h.l2 ? (h.mgmtIfs.map(f => `${f.ip}/${f.len} (관리)`).join('<br>') || '-') + ` · L2, ${h.uplink.join('·')}에 연결` : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}${f.extra ? ' ★' : ''}`).join('<br>') || '-'} | ${(h.src || []).join(', ')}${h.ifs.some(f => f.extra) ? ' · ★ 기출 구역 연결용 새 주소' : ''} |`);
+      L.push('');
+      if (topo.backbone) {
+        todo++;
+        const gws = topo.hosts.filter(h => h.ifs.some(f => f.extra));
+        L.push(`**${TODO}** 섞은 기출 구역을 \`${topo.backbone}\` 구간(INTERNET)으로 잇습니다.`, '');
+        L.push(`- ${gws.map(h => `${h.name}: ${h.ifs.find(f => f.extra).ip}/24`).join(', ')} 인터페이스 추가`);
+        L.push('- 각 구역 경계 장비에 다른 구역 내부망으로 가는 경로(정적 경로 또는 기존 라우팅 프로토콜 재분배) 추가, NAT를 쓰는 구역은 상대 구역 대역을 NAT 예외로', '- 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders 추가', '');
+      }
+    } else if (sec === 4) L.push('- 주소는 기준 기출 원본 토폴로지 그대로입니다(과제지 부록 구성도 참고).', '');
+    let bn = topo ? 1 : 0;
+    basics.forEach(([t, list]) => list.forEach(([s]) => {
+      const txt = rm(t, s.body);
+      L.push(`### 0-${++bn}. ${rm(t, s.title)} (출처 ${t} §${s.no})`, '', shiftHeads(txt, 2, head(t)), '');
+      const mh = missingHosts(t, txt); if (mh.length) L.push(`> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 줄은 빼세요.`, '');
+    }));
+    // 1~N. 요구사항별
+    const owner = new Map();
+    picks.forEach((p, i) => {
+      const nn = nosOf(i);
+      L.push(`## ${i + 1}. ${p.title}  [${nn.join('] [')}]`, '', `- 출처: ${p.task}${p.host ? ' / ' + rm(p.task, p.host) : ''} · 분류: ${p.cat}`, '');
+      const pl = plan[i];
+      if (!pl.hits.length) { todo++; L.push(`**${TODO}** 기출솔루션 ${p.task}에서 이 요구사항에 맞는 절을 찾지 못했습니다. 과제지 요구사항과 채점기준표 ${nn.join(', ')}번을 보고 직접 작성하세요.`, ''); return; }
+      if (pl.how === 'guess') L.push('> ⚠ 원본 채점 번호로 연결되지 않아 제목·분류로 고른 절입니다 — 맞는 내용인지 확인하세요.', '');
+      for (const k of pl.hits) {
+        const key = p.task + '|' + k, s = SOL[p.task].secs[k];
+        if (owner.has(key)) { const j = owner.get(key); L.push(`- → ${j + 1}번(${picks[j].title})에서 함께 설정합니다 (${p.task} §${s.no}).`, ''); continue; }
+        owner.set(key, i);
+        const txt = rm(p.task, s.body);
+        L.push(`### ${head(p.task)(s.title + ' ' + s.tags.map(n => `[${n}]`).join(' '))}  (출처 ${p.task} §${s.no})`, '', shiftHeads(txt, 1, head(p.task)), '');
+        const extra = s.tags.filter(n => !newNo[`${p.task}|${n}`]);
+        if (extra.length) L.push(`> ⚠ 이 절에는 이 패키지에 없는 원본 채점 항목(${p.task} ${extra.map(n => `[${n}]`).join(' ')})의 설정도 들어 있습니다 → 해당 부분은 빼도 됩니다.`, '');
+        const mh = missingHosts(p.task, txt); if (mh.length) L.push(`> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 부분은 빼거나 패키지의 다른 장비로 옮기세요.`, '');
+      }
+    });
+    // 확인 필요
+    L.push('## 확인 필요', '');
+    const multi = cat => new Set(picks.filter(p => p.cat === cat).map(p => p.task)).size > 1;
+    if (tasks.length > 1 && sec !== 4) L.push('- 여러 기출을 섞었으므로 기출마다 따로 있던 서비스(DNS 영역, CA, 디렉터리, 라우팅 도메인)를 하나로 쓸지 각각 둘지 정하고, 서로 참조하는 설정(전달자·신뢰 CA·LDAP 주소 등)을 맞추세요.');
+    for (const cat of ['DNS', '인증기관(PKI)', '디렉터리·인증', '라우팅']) if (multi(cat)) L.push(`- ${cat}: 서로 다른 기출 ${[...new Set(picks.filter(p => p.cat === cat).map(p => p.task))].join(', ')}의 설정이 함께 들어 있습니다 → 충돌 여부 확인.`);
+    L.push(`- "${TODO}" ${todo}곳 작성`, `- 실검증: ${sec === 3 ? 'CML 토폴로지(.yaml)에 설정을 넣고 채점스크립트.txt 명령으로 확인' : sec === 4 ? 'Packet Tracer에서 .pka 진행률(Assessment)과 채점기준표 확인' : 'VMware + vmrun watcher로 채점스크립트.txt 명령 실행'}`);
+    if (sec !== 4) L.push('- 도메인에서 파생된 이름(NetBIOS 이름, 인증서 O=/OU=, VPN 프로파일 이름 등)은 자동으로 바꾸지 않았습니다.');
+    return { md: L.join('\n'), todo, linked: plan.filter(p => p.hits.length).length };
+  }
+
+  // ───────────── 5. 패키지 ─────────────
+  // data: { grading, hosts, topoImages:{ '2024-4': 'data:image/jpeg;base64,...' } }
+  function buildPackage(res, data) {
+    const sec = +res.section;
+    const seedNum = parseInt(String(res.seed).replace(/\D/g, ''), 10) || 1;
+    const r = G.rng(seedNum * 7919 + 13);
+    // 분류는 제목 공백을 정리해 다시 매긴다("L1  및 L2 네트워킹"처럼 공백이 겹치면 L2 스위칭 대신 라우팅이 됐음). 뽑기 결과는 그대로
+    const picks = res.picks.map(p => Object.assign({}, p, { cat: G.categorize({ title: String(p.title).replace(/\s+/g, ' '), host: p.host }) }));
+    const mapped = mapGrading(picks, data.grading, data.hosts);
+    const counts = {}; picks.forEach(p => counts[p.task] = (counts[p.task] || 0) + 1);
+    const baseTask = Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0][0];
+
+    // IP 대역 변형 (1~3과제)
+    let R = null;
+    if (sec !== 4) {
+      const groupsByTask = {}, v6ByTask = {};
+      const tasks = Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || a.localeCompare(b));
+      for (const t of tasks) {
+        const set = new Set(), v6 = new Set();
+        picks.forEach((p, i) => { if (p.task !== t) return; scanGroups(p.text, set, v6); scanGroups(tableText(p), set, v6); mapped[i].forEach(it => { scanGroups(it.detail, set, v6); scanGroups((it.cmds || []).join('\n'), set, v6); }); });
+        for (const h of data.hosts[t] || []) { scanGroups([...(h.ip4 || []), ...(h.mgmt || []), ...(h.ip6 || []), h.lan || ''].join(' '), set, v6); }
+        groupsByTask[t] = [...set].sort(); v6ByTask[t] = [...v6].sort();
+      }
+      R = makeRemap(r, groupsByTask, v6ByTask);
+      // 같은 이름 ISP가 여러 기출에 있으면 하나의 ISP로 합치고, 뒤 기출의 ISP 주소는 기준 기출 쪽 대역에 붙인다
+    }
+    // 서로 다른 기출에 같은 이름 장비가 있으면 뒤 기출 쪽 이름을 바꾼다(흔한 단어 이름은 같은 장비로 합침)
+    const RENAME = {};
+    if (sec !== 4) {
+      const COMMON = /^(mail|file|public|private|client\d*|server|www|ns\d*|proxy|web\d*|db|dns|dc|ca|vpn|isp|inet|router|switch|host|monitor)$/i;
+      const order = Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || a.localeCompare(b));
+      const allNames = new Set(order.flatMap(t => (data.hosts[t] || []).map(h => h.name.toLowerCase())));
+      const claimed = new Map();
+      for (const t of order) for (const h of data.hosts[t] || []) {
+        const k = h.name.toLowerCase();
+        if (claimed.has(k) && claimed.get(k) !== t && h.role !== 'isp' && !(COMMON.test(h.name) && h.name === h.name.toLowerCase())) {
+          let n = 2, nn; do { nn = h.name + (/\d$/.test(h.name) ? "-" : "") + n++; } while (allNames.has(nn.toLowerCase()) || claimed.has(nn.toLowerCase()));
+          (RENAME[t] = RENAME[t] || []).push([h.name, nn, COMMON.test(h.name)]); claimed.set(nn.toLowerCase(), t);
+        } else if (!claimed.has(k)) claimed.set(k, t);
+      }
+    }
+    const renameText = (task, s) => {
+      if (s == null || !RENAME[task]) return s;
+      let o = String(s);
+      for (const [a, b, cs] of RENAME[task]) o = o.replace(new RegExp(`(^|[^A-Za-z0-9-])(${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![A-Za-z0-9-])`, cs ? 'g' : 'gi'), (m, p, w) => p + (w === w.toLowerCase() ? b.toLowerCase() : w === w.toUpperCase() ? b.toUpperCase() : b));
+      return o;
+    };
+    // 이름·암호 통일(data/identity.json): 도메인(역할별 기준 기출 쪽), 시험용 사용자 userNN, 장비 관리 계정 admin, 암호 Skill39**
+    // 4과제는 .pka 자동채점과 맞물려 그대로 둔다
+    const U = sec === 4 ? null : makeUnify(data.identity, Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || (a === baseTask ? -1 : b === baseTask ? 1 : a.localeCompare(b))));
+    const rm = (task, s) => sec === 4 || s == null ? s : remapText(R, task, U.fn(task, renameText(task, String(s))));
+    const hostsTx = {};
+    for (const [t, list] of Object.entries(data.hosts)) hostsTx[t] = list.map(h => Object.assign({}, h, { name: renameText(t, h.name), fqdn: h.fqdn && U ? U.fn(t, renameText(t, h.fqdn)) : h.fqdn,
+      ...(h.uplink ? { uplink: h.uplink.map(n => renameText(t, n)) } : {}), ...(h.via ? { via: renameText(t, h.via) } : {}) }));
+
+    // 채점 항목 목록(최종 번호·배점)
+    const flat = [];
+    picks.forEach((p, i) => {
+      const its = mapped[i].length ? mapped[i] : [{ no: 0, title: `${p.title} 확인`, pts: 1, host: p.host || '', detail: '', cmds: [], placeholder: true }];
+      its.forEach(it => flat.push({ pick: i, src: it, task: p.task }));
+    });
+    const pts = allocate(flat.map(f => f.src.pts || 1), G.TOTAL[sec], STEP[sec]);
+    flat.forEach((f, k) => { f.no = k + 1; f.pts = pts[k]; });
+
+    // 토폴로지
+    let topo = null, svg = '', topoImg = '', sysTbl = null;
+    if (sec === 4) {
+      topoImg = (data.topoImages || {})[baseTask] || '';
+    }
+    // 요구사항 제목 → 짧은 서비스 이름("DNS 서비스" → "DNS")
+    const svcName = t => String(t || '').replace(/\s*(서비스|구성|설정|구축)\s*$/g, '').replace(/\s*(서비스|구성)\s*$/g, '').trim();
+    if (sec !== 4 || !topoImg) {
+      topo = buildTopology(picks, mapped, sec === 4 ? data.hosts : hostsTx, (t, x) => sec === 4 ? x : rm(t, x), r);
+      svg = topoSvg(topo);
+      const services = {};
+      for (const h of topo.hosts) {
+        const list = [];
+        picks.forEach(p => {
+          const host = rm(p.task, p.host || ''), body = rm(p.task, `${p.text || ''}\n${tableText(p)}`);
+          const hit = host ? nameRe(h.name).test(host) || host.toLowerCase().split('.')[0] === h.name.toLowerCase() : nameRe(h.name).test(body);
+          const s = svcName(p.title);
+          if (hit && s && !list.includes(s) && s.length <= 24) list.push(s);
+        });
+        services[h.name] = list.slice(0, 5);
+      }
+      sysTbl = systemTable(topo, services);
+    }
+
+    // ── 과제지 ──
+    const techs = [...new Set(picks.map(p => svcName(p.title)).filter(s => s && s.length <= 24))];
+    const T = [];
+    T.push({ title: '2027년 전국기능경기대회 경기 과제' }, { cover: sec });
+    T.push({ h2: '1. 과제 소개' }, { h3: '가. 과제 개요' });
+    T.push({ p: `과제에 취급되는 주요 기술로는 ${techs.slice(0, 9).join(', ')} 등이 요구됩니다. 지급 재료를 적절히 활용하여 과제 내 요구사항을 만족하는 시스템을 구축하도록 합니다.`, lv: 0, mk: '', cont: true });
+    T.push({ h3: '나. 소프트웨어 요구사항' }, ...SW[sec].map((s, i) => ({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` })));
+    const give = sec === 4 ? ['토폴로지 파일(.pka)'] : sec === 3 ? ['CML 토폴로지 파일(.yaml)', 'sample configuration files'] : ['운영체제 설치 이미지(ISO)', 'sample configuration files'];
+    T.push({ h3: '다. 지급 재료' }, ...give.map((s, i) => ({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` })));
+    T.push({ h3: '라. 주의 사항' });
+    [...NOTICE[sec], '시스템 구축 진행 시 암호가 필요할 경우 "Skill39**"을 기본값으로 사용합니다.', '특별하게 지정되지 않은 옵션 또는 설정은 시스템이 추천하는 기본값을 사용합니다.', ...NOTICE_TAIL]
+      .forEach((s, i) => T.push({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` }));
+    T.push({ pb: 1 }, { h2: '2. 과제 요구사항' });
+    const byHost = picks.filter(p => p.host).length >= Math.ceil(picks.length / 2);
+    const modBlocks = (p, base) => moduleBlocks(p.text, p.tables, s => rm(p.task, s), base);
+    if (byHost) {
+      const order = []; const grp = {};
+      picks.forEach((p, i) => { const k = rm(p.task, p.host || '') || '공통'; if (!grp[k]) { grp[k] = []; order.push(k); } grp[k].push(i); });
+      order.forEach((k, gi) => {
+        T.push({ h3: `${ALPHA[gi] || gi + 1}. ${k}`, lv: 0 });
+        grp[k].forEach((i, j) => { T.push({ h3: `${KOR[j] || j + 1}. ${picks[i].title}`, lv: 1 }, ...modBlocks(picks[i], 1)); });
+      });
+    } else {
+      picks.forEach((p, i) => { T.push({ h3: `${KOR[i] || i + 1}. ${p.title}` }, ...modBlocks(p, 0)); });
+    }
+    T.push({ pb: 1 }, { h2: '3. 부록' }, { h3: '가. 네트워크 구성도' });
+    if (topoImg) T.push({ raw: `<div class="topo"><img src="${topoImg}"></div>` });
+    else T.push({ raw: `<div class="topo">${svg}</div>` });
+    if (sysTbl) {
+      T.push({ pb: 1 }, { h3: '나. 시스템 구성표' }, { tbl: sysTbl, lv: 0, mk: '' });
+    }
+
+    // ── 채점기준표 ──
+    const S = [];
+    S.push({ title: '2027년 전국기능경기대회 경기 과제 채점기준표' }, { cover: sec }, { h2: '1. 배점 항목' });
+    // 큰 번호 = 모듈 단위, 작은 번호 = 채점 항목
+    let rowsHtml = ''; let big = 0;
+    const groups = []; flat.forEach(f => { const g = groups[groups.length - 1]; if (g && g.pick === f.pick) g.items.push(f); else groups.push({ pick: f.pick, items: [f] }); });
+    groups.forEach(g => {
+      big++;
+      g.items.forEach((f, j) => {
+        rowsHtml += '<tr>' + (j === 0 ? `<td rowspan="${g.items.length}" class="c">${big}</td><td rowspan="${g.items.length}" class="c">${esc(picks[g.pick].title)}</td>` : '')
+          + `<td class="c">${f.no}</td><td>${esc(rm(f.task, f.src.title))}</td><td class="c">${fix2(f.pts)}</td></tr>`;
+      });
+    });
+    rowsHtml += `<tr><td colspan="4" class="c">합계</td><td class="c">${fix2(G.TOTAL[sec])}</td></tr>`;
+    S.push({ score: `<table class="q score"><tr><th>번호</th><th>제목</th><th>채점<br>번호</th><th>내용</th><th>배점</th></tr>${rowsHtml}</table>` });
+    S.push({ pb: 1 });
+    const grade = [{ no: '주의사항', body: GRADE_NOTICE.flatMap((n, i) => [...(i ? [{ t: '' }] : []), ...n.split('\n').map(t => ({ t }))]) }];
+    for (const f of flat) {
+      const it = f.src, body = [];
+      let code = rm(f.task, it.detail || '');
+      const dev = rm(f.task, it.host || '');
+      if (dev && code.split('\n')[0].trim() === it.host) code = code.split('\n').slice(1).join('\n');
+      if (it.placeholder) body.push({ t: '(원본 채점지에 이 요구사항의 항목이 없음 — 채점 명령·기대 출력 작성 필요)' });
+      else if (/^\(역설계\)/.test(code)) { body.push({ t: code.replace(/^\(역설계\)\s*/, '') }); code = ''; }
+      if (!code.trim() && (it.cmds || []).length) code = rm(f.task, it.cmds.join('\n'));
+      if (!code.trim() && !it.placeholder && !body.length) body.push({ t: `(원본 채점지의 명령·출력이 그림 — 기출솔루션/${f.task} [${it.no}] 검증 명령 참고)` });
+      const cmds = new Set((it.cmds || []).map(c => rm(f.task, c).trim()));
+      if (dev) body.push({ dev });
+      for (const l of code.replace(/\s+$/, '').split('\n')) {
+        const t = l.replace(/\s+$/, '');
+        const isDev = /^[A-Za-z][\w.-]{1,30}$/.test(t.trim()) && topo && topo.hosts.some(h => h.name.toLowerCase() === t.trim().toLowerCase());
+        if (isDev) body.push({ dev: t.trim() });
+        else body.push({ t, cmd: cmds.has(t.trim()) });
+      }
+      grade.push({ no: String(f.no), body });
+    }
+    S.push({ grade });
+
+    // ── 채점스크립트 ──
+    const L = [`# 2027 WSC 랜덤 조합 제${sec}과제 채점 스크립트 (seed ${res.seed})`, `# 원본 기출 채점 명령을 그대로 옮기고 주소만 새 대역으로 바꿈. 장비는 각 번호의 "# 장비:" 줄 참고`, ''];
+    for (const f of flat) {
+      const it = f.src;
+      L.push(`# ${f.no}번`);
+      if (it.host) L.push(`# 장비: ${rm(f.task, it.host)}`);
+      const cmds = (it.cmds || []).length ? it.cmds : [];
+      if (cmds.length) cmds.forEach(c => L.push(rm(f.task, c)));
+      else L.push(`# (명령 없음 — ${it.placeholder ? '직접 작성 필요' : f.task + ' 원본 채점지/솔루션 참고'})`);
+      L.push('');
+    }
+
+    // ── 모범답안 초안 ──
+    const r2 = G.rng(seedNum * 104729 + 71);
+    const sol = data.solutions ? buildSolution({ sec, res, picks, mapped, flat, rm, topo, SOL: data.solutions, hostsTx, baseTask, extend: R ? (t, x) => extendRemap(R, r2, t, x) : null }) : null;
+
+    // ── 출처 ──
+    const O = [`# 출처 — 랜덤 조합 제${sec}과제 (seed ${res.seed})`, '', `- 기준 기출: ${baseTask} · 선택 연도: ${res.years.join(', ')}`, `- 변경 범위: 요구사항·채점 명령은 원문 그대로${sec === 4 ? ', 4과제는 원본 토폴로지·주소 그대로' : ', IP 대역만 새로 할당(아래 표), 토폴로지는 여러 기출 호스트를 합쳐 새로 구성'}`, '', '| # | 분류 | 출처 | 모듈 | 채점 항목(원본 번호 → 새 번호) |', '|---|---|---|---|---|'];
+    picks.forEach((p, i) => O.push(`| ${i + 1} | ${p.cat} | ${p.task} | ${p.host ? p.host + ' › ' : ''}${p.title} | ${flat.filter(f => f.pick === i).map(f => (f.src.placeholder ? '없음' : f.src.no) + '→' + f.no).join(', ')} |`));
+    if (R) {
+      O.push('', '## IP 대역 변경', '', '| 기출 | 원래 대역 | 새 대역 |', '|---|---|---|');
+      for (const [k, v] of Object.entries(R.map)) { const [t, g] = k.split('|'); O.push(`| ${t} | ${g}.x.x | ${v}.x.x |`); }
+      for (const [k, v] of Object.entries(R.v6)) { const [t, g] = k.split('|'); O.push(`| ${t} | ${g}:: | ${v}:: |`); }
+    }
+    if (Object.keys(RENAME).length) { O.push('', '## 장비 이름 변경 (같은 이름이 여러 기출에 있어서)', '', '| 기출 | 원래 이름 | 새 이름 |', '|---|---|---|'); for (const [t, l] of Object.entries(RENAME)) for (const [a, b] of l.map(x => x.slice(0, 2))) O.push(`| ${t} | ${a} | ${b} |`); }
+    if (U) {
+      const RN = { main: '대표 도메인', internal: '내부 도메인', isp: 'ISP·외부 망', other: '다른 조직' };
+      O.push('', '## 이름·암호 통일 (data/identity.json)', '', `- 기준 도메인: ${['main', 'internal', 'isp', 'other'].filter(k => U.canon[k]).map(k => [k, U.canon[k]]).map(([k, v]) => `${RN[k]} \`${v}\``).join(', ')}`);
+      const used = new Set(picks.map(p => p.task));
+      const raw = {}; picks.forEach((p, i) => { raw[p.task] = (raw[p.task] || '') + '\n' + p.text + '\n' + tableText(p) + '\n' + mapped[i].map(it => `${it.host || ''} ${it.detail || ''} ${(it.cmds || []).join(' ')}`).join('\n'); });
+      const rows = U.log.filter(x => used.has(x[0]) && x[4](raw[x[0]] || ''));
+      const allRaw = Object.values(raw).join('\n'); const pwsUsed = U.pws.filter(x => allRaw.includes(x));
+      if (rows.length) { O.push('', '| 기출 | 구분 | 원래 | 바꾼 값 |', '|---|---|---|---|'); rows.forEach(([t, k, a, b]) => O.push(`| ${t} | ${RN[k] || '계정'} | \`${a}\` | \`${b}\` |`)); }
+      O.push('', pwsUsed.length ? `- 암호: ${pwsUsed.map(x => '`' + x + '`').join(', ')} → \`${U.PW}\` (기본 계정 통일 규칙)` : `- 암호: 섞은 기출이 모두 \`${U.PW}\` 사용`, '- 하위 도메인(www., mail., int. 등)·LDAP DN(dc=..)·대문자 표기(Kerberos 영역 등)는 형식을 유지한 채 바꿈');
+    }
+    if (sol) O.push('', '## 모범답안 초안', '', `- 모범답안.md: 요구사항 ${picks.length}개 중 ${sol.linked}개에 기출솔루션 절을 연결, "(연결 구간 — 작성 필요)" ${sol.todo}곳`, '- 솔루션에만 나오는 주소 대역도 위 표에 함께 넣어 같은 규칙으로 바꿈');
+    O.push('', '## 확인 필요', '','- NetBIOS 이름·인증서 주체(O=, OU=) 등 도메인에서 파생된 다른 이름은 자동으로 바꾸지 않음 → 출제 확정 전 확인','- 채점 항목 연결은 분류·키워드 기반 자동 연결 → 채점기준표에서 누락·중복 확인', '- 2022(채점지 없음)·2023(채점 명령이 그림) 항목은 채점 명령을 직접 보완해야 함');
+
+    const title = `제${sec}과제_${res.seed}`;
+    return {
+      title, baseTask, flat, topo,
+      taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: L.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg,
+      taskHtml: page('과제지_' + title, toHtml(T)), gradeHtml: page('채점기준표_' + title, toHtml(S)),
+    };
+  }
+
+  // 기출(한글 문서 → PDF) 모양: 굴림체 12pt·줄 간격 155%, 제목 20pt 가운데, 표지 표 굵은 바깥선, 장 제목 16pt,
+  // 표는 회색 머리 행 + 굵은 바깥선, 쪽 번호 "- N -"
+  const CSS = `@page { size: A4; margin: 20mm 20mm 22mm 20mm; @bottom-center { content: "- " counter(page) " -"; font-family: 'GulimChe', '굴림체', monospace; font-size: 11pt; } }
+* { box-sizing: border-box; }
+body { font-family: 'GulimChe', '굴림체', 'Gulim', monospace; font-size: 12pt; line-height: 1.55; color: #000; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
+h1 { font-size: 20pt; font-weight: normal; text-align: center; margin: 4mm 0 6mm; letter-spacing: 0.5pt; }
+h2 { font-size: 16pt; font-weight: normal; margin: 9mm 0 1.5mm; }
+h2:first-of-type { margin-top: 10mm; }
+h3 { font-size: 12pt; font-weight: normal; margin: 5mm 0 0.5mm; }
+h2 + h3 { margin-top: 1mm; }
+p { margin: 0; }
+table { border-collapse: collapse; }
+table.cover { width: 100%; border: 2.2px solid #000; font-size: 12pt; }
+table.cover td { border: 1px solid #000; text-align: center; height: 11.5mm; padding: 0 0.8mm; line-height: 1.25; white-space: pre-line; }
+table.cover td:nth-child(odd) { width: 13.5%; white-space: nowrap; } table.cover td:nth-child(2), table.cover td:nth-child(4) { width: 24%; } table.cover td:nth-child(6) { width: 11.5%; }
+.tw { margin-top: 0.8mm; margin-bottom: 1.5mm; }
+table.q { width: 100%; border: 1.8px solid #000; font-size: 11.5pt; line-height: 1.3; page-break-inside: auto; }
+table.q th, table.q td { border: 1px solid #000; padding: 0.6mm 1.6mm; vertical-align: middle; }
+table.q th { background: #d9d9d9; font-weight: normal; text-align: center; border-bottom: 1.6px solid #000; }
+table.q td.r { text-align: right; white-space: nowrap; } table.q th { white-space: nowrap; } table.q td.c { text-align: center; }
+table.q tr { page-break-inside: avoid; }
+table.keep { break-inside: avoid; page-break-inside: avoid; } thead { display: table-header-group; }
+table.score { font-size: 11pt; } table.score td { height: 6.2mm; }
+.topo { text-align: center; margin: 6mm 0 0; } .topo svg, .topo img { max-width: 100%; max-height: 205mm; height: auto; }
+.page-break { page-break-after: always; }
+table.grade { width: 100%; border: 2.2px solid #000; font-size: 11pt; line-height: 1.22; }
+table.grade th, table.grade td { border: 1px solid #000; font-weight: normal; }
+table.grade thead th { padding: 1.5mm; border-bottom: 2px solid #000; }
+table.grade td { vertical-align: top; padding: 1mm 2mm; } table.grade tr { page-break-inside: auto; }
+table.grade .no { width: 15mm; text-align: center; vertical-align: middle; line-height: 1.25; }
+table.grade .gd div { white-space: pre-wrap; word-break: break-all; }
+table.grade .dev { color: #0000ff; margin-top: 2.5mm; } table.grade .gd .dev:first-child { margin-top: 0; }
+table.grade .cmd { font-weight: bold; }
+@media screen { body { max-width: 210mm; margin: 12px auto; padding: 20mm; background: #fff; box-shadow: 0 0 6px #999; } html { background: #ddd; } }`;
+  const page = (title, body) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
+
+  return { buildPackage, mapGrading, allocate, remapText, itemCat, CSS };
+});
