@@ -1,0 +1,303 @@
+#!/usr/bin/env node
+// 완성도 측정 (읽기 전용 — 파일을 쓰지 않고 생성 동작도 바꾸지 않음. 결과는 화면에 Markdown 표로)
+//   대상: random_task.js --package 기본값(고정 대역, VM 수 지정 없음)과 같은 조건으로 만든 1~3과제 × seed 1~N 패키지 중 충돌 검사(conflict-core)를 통과한 것
+//   1. 읽고 풀 수 있음  (a) 채점이 쓰는 IP·장비(충돌 검사 결과)·파일 경로가 과제지에 있음
+//                       (b) 요구사항이 가리키는 장비가 시스템 구성표(토폴로지)에 있음
+//                       (c) 채점에 필요한 값(도메인·계정·대역)이 과제지에 있음
+//                       (d) 같은 장비에 서로 모순될 수 있는 요구가 없음
+//      판정 = 실패 > 미확인 > 통과. 확인할 수 없는 것은 "미확인"으로 따로 세고 통과로 치지 않는다
+//   2. 기출과 같은 구조·난이도: 장비 수·요구사항 수·배점 합·예상 시간을 data/의 실제 기출 분포(최소·중앙값·최대)와 비교
+//   3. 빈칸 없음: 모범답안 "작성 필요" 0곳인 패키지 비율
+// 사용법: node tools/quality_report.js [--seeds 150] [--sections 1,2,3] [--detail]   (--detail = 패키지별 실패·미확인 값도 출력)
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const G = require('./gen-core');
+const P = require('./package-core');
+const CC = require('./conflict-core');
+const mergeGrading = require('./grading-merge');
+const ROOT = path.resolve(__dirname, '..');
+const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : undefined; };
+const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
+
+const SEEDS = +(arg('seeds') || 150);
+const SECTIONS = (arg('sections') || '1,2,3').split(',').map(Number);
+const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
+const modules = rd('modules.json');
+const MG = rd('module_grading.json');
+// random_task.js pkgData()와 같은 데이터(4과제 구성도 그림만 뺌 — 1~3과제는 쓰지 않음)
+const data = { grading: mergeGrading(rd('grading.json')), links: MG.links, ungradable: MG.ungradable, exact: MG.exact, addr: MG.addr, graders: MG.graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages: {} };
+const catalog = rd('catalog.json');
+
+// ── 공용 ──
+const unesc = s => String(s).replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\\([\\`*_{}\[\]<>|])/g, '$1');
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const word = (n, flags) => new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}(?![A-Za-z0-9_-])`, flags || '');
+const ip2n = ip => ip.split('.').reduce((a, x) => a * 256 + +x, 0);
+const n2ip = n => [24, 16, 8, 0].map(s => Math.floor(n / 2 ** s) % 256).join('.');
+const netKey = (ip, len) => { const size = 2 ** (32 - len); return n2ip(Math.floor(ip2n(ip) / size) * size) + '/' + len; };
+const median = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const pct = (a, b) => b ? (Math.round(a / b * 1000) / 10) + '%' : '-';
+// 채점스크립트에서 실제 명령 줄만(# 번호·# 장비·# 기대·# → 메모 제외)
+const cmdLines = s => s.split('\n').filter(l => l.trim() && !/^\s*#/.test(l));
+
+// 장비 이름처럼 보이지만 서비스·프로토콜·일반 단어인 것 ("DNS 서버", "Web 서버" 등) — (b)의 "X 서버/디바이스" 패턴에서 뺀다
+const NOT_DEVICE = new Set(('dns dhcp ntp ldap ldaps web www mail ftp ftps sftp ssh smtp imap imaps pop pop3 http https samba smb cifs nfs vpn openvpn wireguard ipsec radius syslog rsyslog proxy squid haproxy file files backup db sql mysql mariadb postgresql nginx apache apache2 iis ad ds adds ca pki kdc kerberos snmp tftp iscsi wds wsus rds print dfs fsrm hyper-v hyperv docker kvm linux windows debian ubuntu centos primary secondary master slave time root sub issuing enterprise standalone cockpit grafana zabbix prometheus nagios openssl bind bind9 postfix dovecot roundcube kea isc chrony ldap-server dns-server web-server mail-server openldap freeradius ocsp crl git gitlab gitea jenkins nftables iptables firewalld ufw ikev1 ikev2 l2tp pptp sstp fs cs rms adfs adcs adds iis nps ras rras asterisk cme ci hub spoke ansible elk elastic kibana dhcpv6 ipv4 ipv6 vrrp hsrp glbp ospf eigrp bgp rip nat pat acl vlan stp aaa tacacs netflow ipsla qos lacp cdp lldp the a an all any each new local remote internal external public private cloud office core edge'.split(' ')));
+const DEV_NOUN = '(?:디바이스|장비|서버|호스트|클라이언트|라우터|스위치|방화벽|노드|PC(?![A-Za-z0-9]))';
+const ALL_REF = /모든\s*(?:디바이스|장비|서버|호스트|클라이언트|노드|리눅스|윈도우|시스템)|각\s*(?:디바이스|장비|서버|호스트|클라이언트)|\ball\s+(?:devices|hosts|servers|clients|machines|systems)\b/i;
+const COMMON = /^(mail|file|public|private|client\d*|server|www|ns\d*|proxy|web\d*|db|dns|dc|ca|vpn|isp|inet|router|switch|host|monitor)$/i; // package-core와 같은 흔한 단어 이름
+const WIN_CMD = /\b(ipconfig|gpupdate|gpresult|netsh|dism|certutil|w32tm|dcdiag|repadmin|klist|setspn|schtasks|wmic|bcdedit|dfsutil|icacls|robocopy|net\s+(?:user|share|use|group|localgroup)|sc\s+query|findstr|nslookup)\b/i;
+// 패키지 설치·서비스가 만드는 계정(과제지에 없어도 됨)
+const SVC_ACCT = /^(root|administrator|sysop|postgres|www-data|mysql|nobody|bind|vmail|dovecot|postfix|apache|nginx|nagios|zabbix|sshd|daemon|guest|krbtgt|_chrony|ntp|openldap|squid|proxy|ftp|nfsnobody)$/;
+const SYS_PATH =/^(\/(etc|var|usr|proc|sys|run|lib|lib64|dev|bin|sbin|tmp|boot)(\/|$)|[a-z]:\\(windows|program files|programdata)(\\|$))/i;
+
+// 과제지 "2. 과제 요구사항"을 요구사항(가.나.다.) 단위로 나눈다. 장비별 묶음(### A. 장비 → #### 가. 제목)이면 묶음 장비를 함께 기록
+function leavesOf(taskMd, picks) {
+  const s2 = (taskMd.split(/^## 2\. 과제 요구사항\s*$/m)[1] || '').split(/^## 3\. 부록\s*$/m)[0];
+  const byHost = /^#### /m.test(s2);
+  const out = []; let group = '', cur = null;
+  for (const l of s2.split('\n')) {
+    const g = byHost && l.match(/^### (?:[A-Z]|\d+)\. (.+)$/); if (g) { group = g[1].trim(); cur = null; continue; }
+    const h = l.match(byHost ? /^#### \S+?\. (.+)$/ : /^### \S+?\. (.+)$/);
+    if (h) { cur = { title: h[1], group, body: '' }; out.push(cur); continue; }
+    if (cur) cur.body += l + '\n';
+  }
+  // 제목으로 뽑힌 모듈(기출)을 찾는다 — 같은 제목이 여러 개면 나온 순서대로
+  const used = new Set();
+  for (const lf of out) { const i = picks.findIndex((p, k) => !used.has(k) && String(p.title) === lf.title); if (i >= 0) { used.add(i); lf.pick = picks[i]; } }
+  return out;
+}
+
+function measure(sec, seed) {
+  const genOpts = { section: sec, years: YEARS, seed, core: true, skip: MG.ungradable, vmCount: 0, hosts: null, hostsOf: null };
+  const safe = CC.generateSafe(G, P, modules, genOpts, data, 0, { vmCount: 0, fixedIp: true });
+  if (!safe.ok || !safe.pk) return { sec, seed, gateFail: true, issues: safe.issues };
+  const pk = safe.pk, res = safe.res, topo = pk.topo;
+  const TT = unesc(pk.taskMd), TTl = TT.toLowerCase();
+  const inTask = s => TTl.includes(String(s).toLowerCase());
+  const lines = cmdLines(pk.scriptTxt);
+  const R = { a: [], b: [], c: [], d: [] }; // { v: 'fail'|'unk', why, ex }
+  const add = (k, v, why, ex) => R[k].push({ v, why, ex: ex == null ? '' : String(ex) });
+
+  // (a) IP·장비 = 충돌 검사(conflict-core check) 결과 그대로, 파일 경로는 새로 확인
+  for (const x of CC.check(pk)) add('a', 'fail', '충돌 검사: ' + x.k, x.msg);
+  const paths = new Set();
+  for (const l0 of lines) {
+    const l = /\b(awk|sed)\b/.test(l0) ? l0.replace(/'[^']*'/g, "''") : l0; // awk·sed 프로그램 안의 /정규식/은 경로가 아님
+    for (const m of l.matchAll(/(?<![\w.:/~$-])\/[A-Za-z_][\w.@+-]*(?:\/[\w.@+*-]*)*/g)) {
+      const p = m[0].replace(/\*.*$/, '').replace(/[/.]+$/, '');
+      if (/^\/dev\/(null|stdout|stderr|zero)$/.test(p)) continue; // 출력 버리기
+      if (!/\/./.test(p.slice(1)) && (sec === 2 || WIN_CMD.test(l))) continue; // ipconfig /all, gpupdate /force 같은 Windows 스위치
+      paths.add(p);
+    }
+    for (const m of l.matchAll(/(?<![\w])[A-Za-z]:\\[^\s"'|<>]*/g)) paths.add(m[0].replace(/\*.*$/, '').replace(/[\\.]+$/, ''));
+  }
+  for (const p of paths) {
+    if (!p || p.length < 3) continue;
+    const parts = p.split(/[\\/]/).filter(Boolean);
+    const sep = p.includes('\\') ? '\\' : '/';
+    // 경로 자체 또는 시스템 루트가 아닌 상위 경로가 과제지에 나오면 통과 (/backup/mailbox ← "/backup")
+    let ok = false;
+    for (let k = parts.length; k >= 1 && !ok; k--) {
+      const q = (sep === '/' ? '/' : '') + parts.slice(0, k).join(sep);
+      if (k < parts.length && SYS_PATH.test(q + sep)) break;
+      if (inTask(q) || (/^[A-Za-z]:$/.test(q) && new RegExp(`(^|[^A-Za-z])${q[0]}\\s*드라이브`, 'i').test(TT))) ok = true; // 매핑 드라이브 "T 드라이브"
+    }
+    if (ok) continue;
+    if (SYS_PATH.test(p)) add('a', 'unk', '채점이 쓰는 시스템 경로가 과제지에 없음(과제지에 적어야 하는지 판단 불가)', p);
+    else add('a', 'fail', '채점이 쓰는 경로가 과제지에 없음', p);
+  }
+
+  // (b) 요구사항 → 장비
+  const leaves = leavesOf(pk.taskMd, res.picks);
+  const present = new Set();
+  for (const h of topo.hosts) { present.add(h.name.toLowerCase()); present.add(h.name.toLowerCase().split('.')[0]); }
+  const isPresent = n => { const l = n.toLowerCase(); return present.has(l) || present.has(l.split('.')[0]) || topo.hosts.some(h => /~/.test(h.name) && h.name.toLowerCase().replace(/-?\d+~\d+$/, '') === l); }; // VDI-1~3 ← "VDI"
+  const allTopo = topo.hosts.map(h => h.name);
+  for (const lf of leaves) {
+    const task = lf.pick ? lf.pick.task : null;
+    const own = task ? (data.hosts[task] || []).map(h => h.name) : [];
+    const refs = new Set();
+    if (lf.group && lf.group !== '공통') refs.add(lf.group);
+    const body = unesc(lf.title + '\n' + lf.body);
+    for (const n of new Set([...own, ...allTopo])) {
+      if (COMMON.test(n.split('.')[0]) && !/\./.test(n)) { if (new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\.[a-z0-9-]+\\.[a-z]`, 'i').test(body) || new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\s*${DEV_NOUN}`).test(body)) refs.add(n); }
+      else if (word(n).test(body)) refs.add(n);
+    }
+    for (const m of body.matchAll(new RegExp(`(?<![A-Za-z0-9._-])([A-Za-z][A-Za-z0-9._-]*[A-Za-z0-9])\\s*${DEV_NOUN}`, 'g'))) {
+      const t = m[1], first = t.split('.')[0].toLowerCase();
+      if (isPresent(t) || own.some(o => o.toLowerCase() === t.toLowerCase() || o.toLowerCase() === first)) { refs.add(t); continue; }
+      if (NOT_DEVICE.has(t.toLowerCase()) || NOT_DEVICE.has(first) || /^\d/.test(t)) continue;
+      refs.add(t);
+    }
+    lf.refs = [...refs]; lf.all = ALL_REF.test(body);
+    for (const r of lf.refs) if (!isPresent(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
+    if (!lf.refs.length && !lf.all) add('b', 'unk', '요구사항에 장비 이름이 없음(대상 장비 판단 불가)', lf.title);
+  }
+  if (leaves.length !== res.picks.length) add('b', 'unk', '과제지 요구사항 수와 뽑은 모듈 수가 다름(나누기 실패)', `${leaves.length}/${res.picks.length}`);
+
+  // (c) 채점에 필요한 값이 과제지에 있음
+  let checked = 0;
+  const words = new Set(TTl.match(/[a-z0-9][a-z0-9_-]*/g) || []);
+  const fqdns = new Set();
+  for (const l of lines) for (const m of l.matchAll(/(?<![\w.@/-])(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+(?:org|net|com|kr|local|lan|corp|internal|io|edu|gov|test|example)(?![\w-])/gi)) fqdns.add(m[0].toLowerCase());
+  for (const f of fqdns) {
+    if (/(^|\.)root-servers\.net$/.test(f)) continue; // 루트 힌트
+    checked++;
+    if (inTask(f)) continue;
+    const lab = f.split('.'), parent = lab.slice(1).join('.');
+    if (lab.length > 2 && inTask(parent) && words.has(lab[0])) continue; // www.example.org ← "example.org" + "www"
+    if (lab.length > 2 && inTask(parent)) add('c', 'fail', '채점 FQDN의 호스트 이름이 과제지에 없음', f);
+    else add('c', 'fail', '채점 도메인이 과제지에 없음', f);
+  }
+  const accts = new Set();
+  for (const l of lines) {
+    for (const m of l.matchAll(/\buser\d+\b/gi)) accts.add(m[0].toLowerCase());
+    for (const re of [/\s-U\s+['"]?(?:[\w.-]+\\)?([A-Za-z][\w.-]*)/g, /\bid\s+([A-Za-z][\w.-]*)/g, /\bsu\s+-\s+([A-Za-z][\w.-]*)/g, /\bgetent\s+passwd\s+([A-Za-z][\w.-]*)/g, /\bssh\s+(?:-\S+\s+(?:\S+\s+)?)*([A-Za-z][\w.-]*)@/g])
+      for (const m of l.matchAll(re)) accts.add(m[1].replace(/%.*$/, '').toLowerCase());
+  }
+  const ranges = [...TTl.matchAll(/user(\d+)\s*(?:~|-|–|부터)\s*(?:user)?(\d+)/g)].map(m => [+m[1], +m[2]]);
+  for (const a of accts) {
+    if (SVC_ACCT.test(a)) continue; // 기본 계정(관례)·서비스 계정 — 과제지에 없어도 됨
+    checked++;
+    if (word(a, 'i').test(TT)) continue;
+    const n = a.match(/^user(\d+)$/); if (n && ranges.some(([x, y]) => +n[1] >= x && +n[1] <= y)) continue;
+    add('c', 'fail', '채점 계정이 과제지에 없음', a);
+  }
+  const nets = new Set();
+  for (const h of topo.hosts) for (const f of h.ifs || []) if (f.net) nets.add(f.net);
+  for (const m of TT.matchAll(/\b(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})\b/g)) if (+m[2] <= 32) nets.add(netKey(m[1], +m[2]));
+  for (const l of lines) for (const m of l.matchAll(/\b(\d{1,3}(?:\.\d{1,3}){3})\/(\d{1,2})\b/g)) {
+    if (m[1] === '0.0.0.0' || +m[2] > 32 || m[1].split('.').some(x => +x > 255)) continue;
+    checked++;
+    if (TT.includes(m[0]) || nets.has(netKey(m[1], +m[2]))) continue;
+    add('c', 'fail', '채점 대역이 과제지에 없음', m[0]);
+  }
+  const noCmd = (pk.scriptTxt.match(/^# \(명령 없음/gm) || []).length;
+  if (noCmd) add('c', 'unk', '채점 명령이 없는 항목이 있음(값 확인 불가)', noCmd + '개');
+  if (!checked && !noCmd) add('c', 'unk', '채점 명령에서 확인할 값(도메인·계정·대역)을 못 찾음', '');
+
+  // (d) 같은 장비에 모순될 수 있는 요구
+  for (const h of topo.hosts) {
+    const src = h.src || [];
+    const dup = src.filter((t, i) => src.indexOf(t) !== i);
+    if (dup.length) add('d', 'fail', '한 기출의 서로 다른 장비가 한 이름으로 합쳐짐', `${h.name}(${src.join('+')})`);
+    const tasks = [...new Set(src)];
+    if (tasks.length > 1) {
+      const by = new Set(leaves.filter(lf => lf.pick && tasks.includes(lf.pick.task) && (lf.refs || []).some(r => r.toLowerCase() === h.name.toLowerCase() || r.toLowerCase().split('.')[0] === h.name.toLowerCase().split('.')[0])).map(lf => lf.pick.task));
+      if (by.size > 1) add('d', 'unk', '다른 기출 장비가 한 장비로 합쳐졌고 양쪽 요구가 그 장비를 가리킴(모순 여부 사람 확인)', `${h.name}(${[...by].join('+')})`);
+    }
+  }
+  const allTasks = new Set(leaves.filter(lf => lf.all && lf.pick).map(lf => lf.pick.task));
+  if (allTasks.size > 1) add('d', 'unk', '여러 기출의 "모든 장비" 요구가 겹침(모순 여부 사람 확인)', [...allTasks].join('+'));
+  for (const c of (pk.vmInfo && pk.vmInfo.conflicts) || []) add('d', 'fail', 'VM 수 맞춤으로 한 요구사항의 장비가 합쳐짐', c.to);
+
+  // 2. 구조·난이도
+  const metrics = { dev: topo.hosts.length, req: res.picks.length, pts: Math.round(pk.flat.reduce((a, f) => a + f.pts, 0) * 100) / 100, time: pk.balance.estMin };
+
+  // 3. 빈칸
+  const todos = [];
+  for (const l of (pk.solutionMd || '').split('\n')) {
+    if (!l.includes('작성 필요') || /^>/.test(l) || /^- "\(연결 구간 — 작성 필요\)" \d+곳/.test(l)) continue; // 머리말 안내·끝 점검 목록은 빈칸이 아님
+    // 같은 "(연결 구간 — 작성 필요)" 표시를 두 경우에 쓰므로 줄 내용으로 나눈다
+    const m = l.match(/\(([^()]*작성 필요[^()]*)\)/), mk = m ? m[1] : l.trim().slice(0, 40);
+    todos.push(/찾지 못했/.test(l) ? `${mk} / 요구사항에 맞는 기출솔루션 절 없음` : /backbone\.json/.test(l) ? `${mk} / 경계 방화벽(data/backbone.json 항목 없음)` : mk);
+  }
+  return { sec, seed, actual: res.seed, R, metrics, todos, hasSol: !!pk.solutionMd };
+}
+
+// ── 기출 분포 (항목 2 근거) ──
+function pastDist(sec) {
+  const tasks = catalog.tasks.filter(t => +t.section === sec).map(t => t.id);
+  const prepared = G.prepare(modules);
+  const rows = tasks.map(t => {
+    const g = data.grading[t];
+    const its = (g && g.items) || [];
+    // 예상 시간: package-core balance와 같은 식(원본 항목 몫 = 240분 × 원본 배점 ÷ 그 기출 총점)을 기출 자신에 적용
+    const time = g && g.total ? Math.round(its.reduce((a, it) => a + 240 * (it.pts || 1) / g.total, 0)) : null;
+    return { t, dev: (data.hosts[t] || []).length, req: prepared.filter(m => m.task === t && m.cat !== '기타').length, pts: g && g.source !== 'reverse' ? g.total : null, time, src: g && g.source };
+  });
+  const out = {};
+  for (const k of ['dev', 'req', 'pts', 'time']) {
+    const v = rows.filter(r => r[k] != null).map(r => r[k]);
+    out[k] = { vals: rows.map(r => `${r.t.slice(2)}:${r[k] == null ? '-' : r[k]}`).join(' '), min: Math.min(...v), max: Math.max(...v), med: median(v), n: v.length };
+  }
+  return out;
+}
+
+// ── 실행 ──
+const results = [];
+for (const sec of SECTIONS) for (let s = 1; s <= SEEDS; s++) { results.push(measure(sec, s)); if (process.stderr.isTTY) process.stderr.write(`\r측정 ${sec}과제 seed ${s}/${SEEDS}   `); }
+if (process.stderr.isTTY) process.stderr.write('\r' + ' '.repeat(40) + '\r');
+const ok = results.filter(r => !r.gateFail);
+const gateFail = results.filter(r => r.gateFail);
+const dupSeeds = ok.length - new Set(ok.map(r => r.sec + '|' + r.actual)).size;
+
+const L = [];
+L.push(`# 완성도 측정 — ${SECTIONS.join('·')}과제 × seed 1~${SEEDS}`, '');
+L.push(`- 대상: 충돌 검사 통과 패키지 ${ok.length}개 (요청 ${results.length}개 중 충돌 검사 통과 못 함 ${gateFail.length}개 제외${dupSeeds ? `, seed 대체로 같은 패키지가 된 것 ${dupSeeds}개 포함` : ''})`);
+L.push('- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, VM 수 지정 없음, ungradable 제외)', '- 판정: 실패 > 미확인 > 통과 (미확인은 통과로 치지 않음)', '');
+
+// 1
+const verdict = (r, k) => r.R[k].some(x => x.v === 'fail') ? 'fail' : r.R[k].some(x => x.v === 'unk') ? 'unk' : 'pass';
+const NAMES = { a: '(a) 채점 IP·장비·파일이 과제지에 있음', b: '(b) 요구사항의 장비가 구성표에 있음', c: '(c) 채점에 필요한 값(도메인·계정·대역)이 과제지에 있음', d: '(d) 같은 장비에 모순된 요구 없음' };
+L.push('## 1. 읽고 풀 수 있음', '', `| 검사 | 통과 | 실패 | 미확인 | 통과율 | ${SECTIONS.map(s => s + '과제').join(' | ')} |`, `|---|---|---|---|---|${SECTIONS.map(() => '---').join('|')}|`);
+for (const k of ['a', 'b', 'c', 'd']) {
+  const c = { pass: 0, fail: 0, unk: 0 }; ok.forEach(r => c[verdict(r, k)]++);
+  L.push(`| ${NAMES[k]} | ${c.pass} | ${c.fail} | ${c.unk} | ${pct(c.pass, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(r => verdict(r, k) === 'pass').length, o.length); }).join(' | ')} |`);
+}
+{
+  const all = r => ['a', 'b', 'c', 'd'].every(k => verdict(r, k) === 'pass');
+  const anyFail = r => ['a', 'b', 'c', 'd'].some(k => verdict(r, k) === 'fail');
+  const p = ok.filter(all).length, f = ok.filter(anyFail).length;
+  L.push(`| **1 전체 (a~d 모두 통과)** | ${p} | ${f} | ${ok.length - p - f} | ${pct(p, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(all).length, o.length); }).join(' | ')} |`);
+}
+L.push('', '### 1. 사유별 패키지 수 (한 패키지가 여러 사유에 들 수 있음)', '', '| 검사 | 판정 | 사유 | 패키지 | 자주 나온 값 |', '|---|---|---|---|---|');
+for (const k of ['a', 'b', 'c', 'd']) {
+  const by = {};
+  for (const r of ok) { const seen = new Set(); for (const x of r.R[k]) { const key = x.v + '|' + x.why; const b = by[key] = by[key] || { n: 0, ex: {} }; if (!seen.has(key)) { b.n++; seen.add(key); } if (x.ex) b.ex[x.ex] = (b.ex[x.ex] || 0) + 1; } }
+  const keys = Object.keys(by).sort((x, y) => (x[0] === 'f' ? 0 : 1) - (y[0] === 'f' ? 0 : 1) || by[y].n - by[x].n);
+  if (!keys.length) L.push(`| ${k} | - | (없음) | 0 | |`);
+  for (const key of keys) { const [v, why] = key.split('|'); const ex = Object.entries(by[key].ex).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([e, n]) => `${e.replace(/\|/g, '\\|')} ×${n}`).join(', '); L.push(`| ${k} | ${v === 'fail' ? '실패' : '미확인'} | ${why} | ${by[key].n} | ${ex} |`); }
+}
+
+// 2
+const MN = { dev: '장비 수', req: '요구사항 수', pts: '배점 합', time: '예상 시간(분)' };
+const BASIS = { dev: 'data/hosts.json 기출별 장비 수', req: "data/modules.json 기출별 모듈 수('기타' 제외 — 생성기가 뽑지 않는 분류)", pts: 'data/grading.json 기출별 total (2022는 채점지가 없어 역설계 값이라 제외)', time: 'package-core 시간 추정식을 기출 자신에 적용 (240 × 항목 배점 ÷ 총점 합)' };
+L.push('', '## 2. 기출과 같은 구조·난이도', '', '### 기출 분포 (범위 = 같은 과제 기출의 최소~최대)', '', '| 과제 | 지표 | 최소 | 중앙값 | 최대 | 기출 값 (연도-과제:값) | 근거 |', '|---|---|---|---|---|---|---|');
+const dist = {};
+for (const s of SECTIONS) { dist[s] = pastDist(s); for (const k of Object.keys(MN)) { const d = dist[s][k]; L.push(`| ${s} | ${MN[k]} | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | ${BASIS[k]} |`); } }
+const degenerate = s => dist[s].time.min === dist[s].time.max;
+L.push('', '### 패키지 비교', '', '| 과제 | 지표 | 패키지 최소 | 중앙값 | 최대 | 범위 안 | 아래 | 위 | 통과율 |', '|---|---|---|---|---|---|---|---|---|');
+const inRange = (r, k) => { const d = dist[r.sec][k]; if (k === 'time' && degenerate(r.sec)) return 'unk'; return r.metrics[k] < d.min ? 'low' : r.metrics[k] > d.max ? 'high' : 'in'; };
+for (const s of SECTIONS) {
+  const o = ok.filter(r => r.sec === s);
+  for (const k of Object.keys(MN)) {
+    const v = o.map(r => r.metrics[k]);
+    if (k === 'time' && degenerate(s)) { L.push(`| ${s} | ${MN[k]} | ${Math.min(...v)} | ${median(v)} | ${Math.max(...v)} | 미확인 ${o.length} | - | - | - |`); continue; }
+    const c = { in: 0, low: 0, high: 0 }; o.forEach(r => c[inRange(r, k)]++);
+    L.push(`| ${s} | ${MN[k]} | ${Math.min(...v)} | ${median(v)} | ${Math.max(...v)} | ${c.in} | ${c.low} | ${c.high} | ${pct(c.in, o.length)} |`);
+  }
+  const all = o.filter(r => ['dev', 'req', 'pts'].every(k => inRange(r, k) === 'in')).length;
+  L.push(`| ${s} | **장비·요구사항·배점 모두 범위 안**${degenerate(s) ? ' (시간은 미확인)' : ''} | | | | ${all} | | | ${pct(all, o.length)} |`);
+}
+if (SECTIONS.some(degenerate)) L.push('', '- 예상 시간: 추정식이 기출 자신에 대해서는 항상 240분(항목 몫의 합 = 총점)이라 기출 분포가 한 점 → 범위를 만들 수 없어 미확인');
+
+// 3
+L.push('', '## 3. 빈칸 없음 (모범답안 "작성 필요" 0곳)', '', '| 과제 | 패키지 | 0곳 | 비율 | 1곳 이상 | 모범답안 없음(미확인) |', '|---|---|---|---|---|---|');
+for (const s of [...SECTIONS, 0]) {
+  const o = ok.filter(r => !s || r.sec === s);
+  const zero = o.filter(r => r.hasSol && !r.todos.length).length, some = o.filter(r => r.hasSol && r.todos.length).length, none = o.filter(r => !r.hasSol).length;
+  L.push(`| ${s ? s : '**전체**'} | ${o.length} | ${zero} | ${pct(zero, o.length)} | ${some} | ${none} |`);
+}
+{
+  const by = {}; for (const r of ok) for (const t of new Set(r.todos)) by[t] = (by[t] || 0) + 1;
+  const cnt = {}; for (const r of ok) for (const t of r.todos) cnt[t] = (cnt[t] || 0) + 1;
+  L.push('', '| 사유 | 패키지 | 곳 수 |', '|---|---|---|');
+  Object.entries(by).sort((a, b) => b[1] - a[1]).forEach(([t, n]) => L.push(`| ${t.replace(/\|/g, '\\|')} | ${n} | ${cnt[t]} |`));
+}
+if (process.argv.includes('--detail')) { // 패키지별 실패·미확인 값 (판정 확인용)
+  L.push('', '## 패키지별 상세', '');
+  for (const r of ok) for (const k of ['a', 'b', 'c', 'd']) for (const x of r.R[k]) L.push(`- ${r.sec}과제 seed ${r.actual} (${k}) ${x.v === 'fail' ? '실패' : '미확인'}: ${x.why} — ${x.ex}`);
+}
+console.log(L.join('\n'));
