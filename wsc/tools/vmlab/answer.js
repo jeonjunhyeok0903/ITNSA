@@ -65,11 +65,13 @@ function reqs(text) {
   const t = text.replace(/\r/g, '');
   const s = t.search(/^\s*#*\s*2\.\s*과제\s*요구\s*사항/m); if (s < 0) return [];
   const rest = t.slice(s).split('\n').slice(1);
-  const out = [];
+  const out = []; let grp = '';
   for (const l of rest) {
     if (/^\s*#*\s*3\.\s*(부록|과제\s*부록)/.test(l)) break;
+    // 장비별로 묶인 과제지(### A. fw.worldskills.org / #### 가. …) → 제목 뒤에 장비 이름(같은 "가. DNS 서비스"가 여러 번 나와도 구분)
+    const g = l.match(/^\s*(?:#{2,4}\s*)?[A-Z]\.\s+(\S+)/); if (g) { grp = g[1].split('.')[0]; continue; }
     const m = l.match(/^\s*(?:#{2,4}\s*)?([가-힣])\.\s*(.+?)\s*$/);
-    if (m && m[2].length < 60 && !/[다요]\.$/.test(m[2])) out.push({ key: m[1], title: `${m[1]}. ${m[2].replace(/\s*\(\s*\d+\s*점\s*\)\s*$/, '')}` });
+    if (m && m[2].length < 60 && !/[다요]\.$/.test(m[2])) out.push({ key: m[1], title: `${m[1]}. ${m[2].replace(/\s*\(\s*\d+\s*점\s*\)\s*$/, '')}${grp ? ` (${grp})` : ''}` });
   }
   return out;
 }

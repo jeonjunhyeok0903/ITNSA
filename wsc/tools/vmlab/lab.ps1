@@ -42,7 +42,10 @@ function Acct($h) {
 }
 function GuestOp($h, [string[]]$a) {
   $ac = Acct $h; $pw = if ($ac.password) { $ac.password } else { '""' }
-  $r = & $vmrun -T ws -gu $ac.user -gp $pw @a 2>&1
+  # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
+  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us += ,@($ac.user, $pw)
+  foreach ($u in $us) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
   return (($r | ForEach-Object { "$_" }) -join "`n")
 }
 function UnattendXml($h) {
@@ -167,6 +170,12 @@ foreach ($h in $hosts) {
       else { $L += "ethernet$i.connectionType = `"hostonly`""; $L += "ethernet$i.startConnected = `"FALSE`"" }
       $i++
     }
+    # 과제지에 "디스크를 디바이스에 추가"(백업 등)가 있는 장비 → 빈 디스크(4GB, scsi0:1~)
+    for ($k = 1; $k -le [int]$h.disks; $k++) {
+      $vd = Join-Path (Split-Path $v) ("disk$k.vmdk")
+      if (-not (Test-Path -LiteralPath $vd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s 4GB -a lsilogic -t 0 $vd 2>&1 | Out-Null }
+      $L = @($L | Where-Object { $_ -notmatch "^scsi0:$k\." }); $L += "scsi0:$k.present = `"TRUE`""; $L += "scsi0:$k.fileName = `"disk$k.vmdk`""
+    }
     if ($t.os -eq 'windows') {
       # sysprep 템플릿은 첫 부팅에 OOBE에서 멈춘다 → unattend.xml 플로피(이동식 미디어 암시적 검색)로 자동 통과
       $dir = Split-Path $v; $ux = Join-Path $dir 'unattend.xml'; $fl = Join-Path $dir 'unattend.flp'
@@ -178,7 +187,7 @@ foreach ($h in $hosts) {
       $L += 'floppy0.present = "TRUE"'; $L += 'floppy0.fileType = "file"'; $L += 'floppy0.fileName = "unattend.flp"'; $L += 'floppy0.startConnected = "TRUE"'
     }
     [IO.File]::WriteAllLines($v, $L, $utf8)
-    Log ("{0}: cloned from {1} (NIC {2})" -f $h.name, $h.template, $h.nics.Count)
+    Log ("{0}: cloned from {1} (NIC {2}{3})" -f $h.name, $h.template, $h.nics.Count, $(if ([int]$h.disks) { ", disk +$($h.disks)" } else { '' }))
   } else { Log ("{0}: already exists" -f $h.name) }
 }
 # ── 2. 부팅 ──
@@ -200,13 +209,13 @@ function LinuxScript($h) {
     $s += "D=`$(dev $(MacOf $h.name $i))"
     # NetworkManager
     $v4 = if ($n.ip4) { "ipv4.method manual ipv4.addresses '$(@($n.ip4) -join ',')'" + $(if ($n.gw4) { " ipv4.gateway $($n.gw4)" } else { '' }) } else { 'ipv4.method auto' }
-    $six = @($n.ip6 | Where-Object { $_ }); $v6 = if ($six.Count) { "ipv6.method manual ipv6.addresses '$($six -join ',')'" } else { 'ipv6.method disabled' }
-    $s += "if [ `"`$NM`" = active ]; then nmcli con add type ethernet ifname `"`$D`" con-name `"wsc-`$D`" $v4 $v6 >/dev/null; nmcli con up `"wsc-`$D`" >/dev/null; else"
+    $six = @($n.ip6 | Where-Object { $_ }); $v6 = if ($six.Count) { "ipv6.method manual ipv6.addresses '$($six -join ',')'" + $(if ($n.gw6) { " ipv6.gateway $($n.gw6)" } else { '' }) } else { 'ipv6.method disabled' }
+    $s += "if [ `"`$NM`" = active ]; then nmcli con add type ethernet ifname `"`$D`" con-name 'Wired connection $($i + 1)' $v4 $v6 >/dev/null; nmcli con up 'Wired connection $($i + 1)' >/dev/null; else"
     # ifupdown
     $s += '  echo "auto $D" >> $F'
     if ($n.ip4) { $first = $true; foreach ($a in $n.ip4) { $s += "  printf 'iface %s inet static\n address $a\n' `"`$D`" >> `$F"; if ($first -and $n.gw4) { $s += "  echo ' gateway $($n.gw4)' >> `$F" }; $first = $false } }
     else { $s += '  echo "iface $D inet dhcp" >> $F' }
-    foreach ($a in $six) { $s += "  printf 'iface %s inet6 static\n address $a\n' `"`$D`" >> `$F" }
+    $first6 = $true; foreach ($a in $six) { $s += "  printf 'iface %s inet6 static\n address $a\n' `"`$D`" >> `$F"; if ($first6 -and $n.gw6) { $s += "  echo ' gateway $($n.gw6)' >> `$F" }; $first6 = $false }
     $s += 'fi'
     $i++
   }

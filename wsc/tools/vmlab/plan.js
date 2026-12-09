@@ -89,8 +89,14 @@ const hosts = rows.map(r => {
     if (/WIN/i.test(r.device) && client) tpl = 'win-client';
     else tpl = client || /GUI/i.test(r.note) ? 'debian-gui' : 'debian-cli';
   }
-  return { name: r.device, role, template: tpl, ip4: r.ip4, ip6: r.ip6, dhcp: !!r.dhcp || (client && !r.ip4.length), services: r.services.replace(/\s+/g, ' ').trim(), note: r.note };
+  return { name: r.device, role, template: tpl, ip4: r.ip4, ip6: r.ip6, dhcp: !!r.dhcp || (client && !r.ip4.length), services: r.services.replace(/\s+/g, ' ').trim(), note: r.note, disks: /디스크/.test(r.note) ? 1 : 0 };
 });
+// 과제지 장비 절(### X. host…)에 "디스크를 디바이스에 추가"가 있으면 빈 디스크 1개(백업 등)
+for (const part of text.split(/^#{2,3}\s*[A-Z]\.\s*/m).slice(1)) {
+  const nm = (part.match(/^([\w-]+)/) || [])[1]; if (!nm) continue;
+  const body = part.split(/^## /m)[0];
+  if (/디스크를\s*(디바이스에\s*)?추가|디스크\s*추가/.test(body)) { const h = hosts.find(x => x.name.toLowerCase() === nm.toLowerCase()); if (h) h.disks = Math.max(h.disks, 1); }
+}
 
 // ── 4. 구간·게이트웨이 ──
 const segs = new Map();
@@ -102,7 +108,9 @@ for (const h of hosts) {
     if (!nic) { nic = { net, segment: seg(net).name, ip4: [], ip6: [] }; h.nics.push(nic); seg(net).members.push(h.name); }
     nic.ip4.push(x);
   }
-  if (h.nics.length && h.ip6.length) h.nics[0].ip6.push(...h.ip6); // IPv6는 첫 NIC에 (다르면 계획.json에서 옮긴다)
+  // IPv6: 주소 수가 NIC 수와 같으면 같은 순서로 하나씩(라우터), 아니면 첫 NIC에 (다르면 계획.json에서 옮긴다)
+  if (h.nics.length > 1 && h.ip6.length === h.nics.length) h.ip6.forEach((a, k) => h.nics[k].ip6.push(a));
+  else if (h.nics.length && h.ip6.length) h.nics[0].ip6.push(...h.ip6);
 }
 // 토폴로지.json(출제 패키지가 만들면) 또는 이름 앞부분으로 DHCP 클라이언트 구간 추정
 let topo = null; try { topo = JSON.parse(fs.readFileSync(path.join(dir, '토폴로지.json'), 'utf8')); } catch {}
@@ -119,7 +127,7 @@ for (const h of hosts.filter(h => !h.nics.length && h.template !== 'cml')) {
     if (gw) { const lan = gw.nics.filter(n => !/\/(30|31)$/.test(n.net)).sort((a, b) => segs.get(b.net).members.length - segs.get(a.net).members.length)[0]; if (lan) net = lan.net; }
   }
   if (!net && segs.size === 1) net = [...segs.keys()][0]; // 구간이 하나뿐이면 거기
-  if (net) { h.nics.push({ net, segment: seg(net).name, ip4: [], ip6: [], dhcp: true }); seg(net).members.push(h.name); }
+  if (net) { h.nics.push({ net, segment: seg(net).name, ip4: [], ip6: [...h.ip6], dhcp: true }); seg(net).members.push(h.name); }
   else { h.nics.push({ net: null, segment: null, ip4: [], ip6: [], dhcp: true }); warnings.push(`${h.name}: DHCP 클라이언트가 붙을 구간을 모름 → 계획.json 의 segment 를 채우세요`); }
 }
 for (const h of hosts) {
@@ -130,12 +138,25 @@ for (const h of hosts) {
     if (r) { n.gw4 = r.nics.find(m => m.net === n.net).ip4[0].split('/')[0]; break; } // 기본 게이트웨이는 하나만
   }
 }
+// IPv6 기본 게이트웨이: 같은 /64에 IPv6가 있는 라우터
+const p64 = a => a.split('/')[0].toLowerCase().split(':').slice(0, 4).join(':');
+for (const h of hosts) {
+  if (h.role === 'router') continue;
+  for (const n of h.nics) {
+    if (!n.ip6 || !n.ip6.length) continue;
+    const pf = p64(n.ip6[0]); const r = hosts.find(o => o !== h && o.role === 'router' && o.ip6.some(a => p64(a) === pf));
+    if (r) { n.gw6 = r.ip6.find(a => p64(a) === pf).split('/')[0]; break; }
+  }
+}
 for (const s of segs.values()) if (s.members.length < 2) warnings.push(`구간 ${s.net}: 장비가 ${s.members.join('')} 하나뿐 (상대 장비가 과제지 표에 없거나 외부 연결)`);
+// AD 도메인(2과제): 도메인 가입 뒤 로컬 Administrator가 비활성화되면 vmlab이 <NETBIOS>\Administrator 로 다시 시도
+const adDomain = ((text.match(/포레스트\s*"([A-Za-z0-9.-]+)"/) || text.match(/"([A-Za-z0-9-]+\.[A-Za-z0-9.-]+)"\s*도메인에\s*등록/) || [])[1] || '').toLowerCase();
 const plan = {
   _설명: '이 파일을 고친 뒤 lab.ps1 로 실행합니다. template: ' + Object.keys(cfg.templates).join(' | ') + ' | cml(3과제 Cisco — 만들지 않음) | skip',
   task: taskId, section, source: path.join(dir, source), created: new Date().toISOString().slice(0, 19),
-  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {})) })),
+  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.disks ? { disks: h.disks } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
   segments: [...segs.values()],
+  ...(adDomain ? { adDomain } : {}),
   warnings,
 };
 const outF = opt('out') || path.join(dir, 'vmlab', '계획.json');

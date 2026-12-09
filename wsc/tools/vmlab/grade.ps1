@@ -4,7 +4,7 @@
 #   - "# 장비:" 줄이 없는 번호는 <계획 폴더>\채점장비.json {"3":"A-M", ...} 으로 정한다. 그래도 모르면 "수동 확인"으로 남긴다
 #   - -Attempt : 결과를 2027_WSC\solutions\<과제ID>\시도-NN 에 저장
 #   - 대화형 명령(kinit, passwd 등)은 입력 없이 실행되므로 실패할 수 있다 → 채점자가 출력 보고 판단
-#   - 명령마다 시간 제한(-TimeoutSec, 기본 20초)
+#   - 명령마다 시간 제한(-TimeoutSec, 기본 20초; 채점스크립트의 "# 시간: N" 줄 = 그 장비 부분만 N초)
 #   - 번호 블록에 "# 기대: <정규식>" 줄이 있으면 출력과 대조해 O/X 판정 ("# 배점: 1.0" 선택) → <Out>\채점요약.txt
 #     기대 줄이 없는 번호는 '-'(출력만 수집 — 채점기준표 보고 사람 또는 /wsc-grade가 판정)
 param(
@@ -37,7 +37,12 @@ if ($Items) { $Items = @($Items | ForEach-Object { $_ -split ',' } | ForEach-Obj
 function GuestOp($h, [string[]]$a) {
   $t = $cfg.templates.($h.template); $k = if ($t.account) { $t.account } else { $t.os }; $ac = $cfg.accounts.$k
   $pw = if ($ac.password) { $ac.password } else { '""' }
-  $r = & $vmrun -T ws -gu $ac.user -gp $pw @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n")
+  # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
+  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us += ,@($ac.user, $pw)
+  # vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다(다른 랩이 vmrun을 동시에 쓸 때) → 몇 번 다시
+  foreach ($u in $us) { for ($t = 0; $t -lt 4; $t++) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch 'is not powered on') { break }; Start-Sleep 8 }; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
+  return (($r | ForEach-Object { "$_" }) -join "`n")
 }
 
 # 채점스크립트.txt → [{no, score, parts[{dev, cmds[], expect[]}]}]
@@ -46,7 +51,7 @@ function GuestOp($h, [string[]]$a) {
 $scF = Get-ChildItem -LiteralPath $taskDir -Filter '채점스크립트*.txt' | Select-Object -First 1
 if (-not $scF) { Write-Host "채점스크립트*.txt 없음: $taskDir" -ForegroundColor Red; exit 1 }
 $lines = Get-Content -Encoding UTF8 $scF.FullName
-function NewPart($d) { [pscustomobject]@{ dev = $d; cmds = @(); expect = @() } }
+function NewPart($d) { [pscustomobject]@{ dev = $d; cmds = @(); expect = @(); tmo = 0 } }
 $blocks = @(); $cur = $null
 foreach ($l in $lines) {
   if ($l -match '^#\s*(\d+)번') { if ($cur) { $blocks += $cur }; $cur = [pscustomobject]@{ no = $Matches[1]; score = 1.0; parts = @() }; continue }
@@ -63,6 +68,7 @@ foreach ($l in $lines) {
   $pt = $cur.parts[-1]
   if ($l -match '^#\s*기대\s*:\s*(.+)$') { $pt.expect += $Matches[1].Trim(); continue }
   if ($l -match '^#\s*배점\s*:\s*([\d.]+)') { $cur.score = [double]$Matches[1]; continue }
+  if ($l -match '^#\s*시간\s*:\s*(\d+)') { $pt.tmo = [int]$Matches[1]; continue }   # 이 부분 명령의 시간 제한(초)
   if ($l -match '^\s*#' -or -not $l.Trim()) { continue }
   # 줄이 , | ` 로 끝나거나 다음 줄이 | 로 시작하면 한 명령으로 합친다 (채점지에서 줄바꿈된 명령)
   $n = $pt.cmds.Count
@@ -91,7 +97,7 @@ $report.Add("# 채점스크립트.txt 명령을 VM 안에서 실행한 결과. �
 function RunPart($no, $pt, [int]$k) {
   $dev = $pt.dev
   $report.Add(''); $report.Add("===== $($no)번 · 장비: $(if ($dev) { $dev } else { '?' }) =====")
-  if (-not $pt.cmds.Count) { $report.Add('(명령 없음 — 수동 확인)'); return @{ r = '수동'; miss = @() } }
+  if (-not $pt.cmds.Count) { $report.Add('(명령 없음 — 화면 확인)'); return @{ r = '화면'; miss = @() } }
   $h = $P.hosts | Where-Object { $_.name -eq $dev } | Select-Object -First 1
   # CML 장비(3과제): cml.js가 남긴 관리 주소로 telnet
   $mip = if ($cmlMgmt -and $dev) { $cmlMgmt.($dev) } else { $null }
@@ -109,16 +115,18 @@ function RunPart($no, $pt, [int]$k) {
       $report.Add("(VM 없음 — 수동 확인: 아래 명령을 $dev 에서 실행)"); $pt.cmds | ForEach-Object { $report.Add("  $ $_") }; return @{ r = '수동'; miss = @() }
     }
     $os = $cfg.templates.($h.template).os
+    $tmo = if ($pt.tmo) { $pt.tmo } else { $TimeoutSec }
     if ($os -eq 'linux') {
       $sh = @('#!/bin/bash', 'exec > /root/wsc-grade.out 2>&1', 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
-      foreach ($c in $pt.cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $TimeoutSec bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }
+      foreach ($c in $pt.cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $tmo bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }
       $f = Join-Path $Out "_g$($no)-$k.sh"; [IO.File]::WriteAllText($f, ($sh -join "`n") + "`n", $utf8)
       GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-grade.sh') | Out-Null
       GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-grade.sh') | Out-Null
       $o = Join-Path $Out "_g$($no)-$k.out"; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-grade.out', $o) | Out-Null
     } else {
-      $ps = @('$ProgressPreference = "SilentlyContinue"', '& {')
-      foreach ($c in $pt.cmds) { $q = $c.Replace("'", "''"); $ps += "'PS> $q'"; $ps += "`$j = Start-Job -ScriptBlock { Invoke-Expression '$q' 2>&1 | Out-String -Width 200 }; if (Wait-Job `$j -Timeout $TimeoutSec) { Receive-Job `$j } else { '(timeout)'; Stop-Job `$j }"; $ps += "''" }
+      # 새 프로필(도메인 승격 뒤 Administrator 등)에서는 첫 Receive-Job이 ScheduledJob 저장 폴더가 없다며 "The Persistence Path does not exist"로 실패 → 폴더를 먼저 만들고 Get-Job으로 미리 깨움, 그래도 실패하면 한 번 더
+      $ps = @('$ProgressPreference = "SilentlyContinue"', 'try { New-Item -ItemType Directory -Force "$env:LOCALAPPDATA\Microsoft\Windows\PowerShell\ScheduledJobs" | Out-Null; Get-Job -ErrorAction SilentlyContinue | Out-Null } catch {}', '& {')
+      foreach ($c in $pt.cmds) { $q = $c.Replace("'", "''"); $ps += "'PS> $q'"; $ps += "`$j = Start-Job -ScriptBlock { Invoke-Expression '$q' 2>&1 | Out-String -Width 200 }; if (Wait-Job `$j -Timeout $tmo) { `$r = @(Receive-Job `$j 2>&1); if ((`$r | Out-String) -match 'Persistence Path does not exist') { Start-Sleep 1; `$r = @(Receive-Job `$j 2>&1) }; `$r } else { '(timeout)'; Stop-Job `$j }"; $ps += "''" }
       $ps += '} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-grade.out'; $f = Join-Path $Out "_g$($no)-$k.ps1"; [IO.File]::WriteAllText($f, ($ps -join "`r`n"), (New-Object Text.UTF8Encoding $true))
       GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-grade.ps1') | Out-Null
       GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-grade.ps1') | Out-Null
@@ -148,7 +156,11 @@ foreach ($b in $blocks) {
   if ($r -eq 'O' -and @($rs | Where-Object r -eq '수동').Count) { $r = '수동' }
   $devs = (@($b.parts | ForEach-Object { $_.dev } | Where-Object { $_ } | Select-Object -Unique) -join ',')
   if ($devs.Length -gt 24) { $devs = $devs.Substring(0, 21) + '...' }
-  $summary.Add([pscustomobject]@{ no = $b.no; dev = $devs; r = $r; score = $b.score; miss = (@($rs | ForEach-Object { $_.miss }) -join ' / ') })
+  # 명령 없는 부분(화면 확인)만 남았으면: 자동 판정 부분이 있으면 그 결과 + 메모, 없으면 수동
+  $scr = @($rs | Where-Object r -eq '화면').Count
+  if ($scr -and $r -eq '-') { $r = if ($judged.Count) { 'O' } else { '수동' } }
+  $note = (@($rs | ForEach-Object { $_.miss }) -join ' / '); if ($scr -and $r -ne '수동') { $note = ($note + ' (화면 확인 남음)').Trim() }
+  $summary.Add([pscustomobject]@{ no = $b.no; dev = $devs; r = $r; score = $b.score; miss = $note })
 }
 $rp = Join-Path $Out '채점출력.txt'
 [IO.File]::WriteAllLines($rp, $report, $utf8)

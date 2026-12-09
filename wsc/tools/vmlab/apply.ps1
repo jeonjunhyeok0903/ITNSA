@@ -22,7 +22,14 @@ function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c; Add-Content -
 function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
 function VmxOf($h) { Join-Path (Join-Path $root $h.name) ("{0}.vmx" -f $h.name) }
 function Acct($h) { $t = $cfg.templates.($h.template); $k = if ($t.account) { $t.account } else { $t.os }; $cfg.accounts.$k }
-function G($h, [string[]]$a) { $ac = Acct $h; $r = & $vmrun -T ws -gu $ac.user -gp $ac.password @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
+function G($h, [string[]]$a) {
+  $ac = Acct $h
+  # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
+  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us += ,@($ac.user, $ac.password)
+  # vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다(다른 랩이 vmrun을 동시에 쓸 때) → 몇 번 다시
+  foreach ($u in $us) { for ($t = 0; $t -lt 4; $t++) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch 'is not powered on') { break }; Start-Sleep 8 }; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
+  return (($r | ForEach-Object { "$_" }) -join "`n") }
 function WaitGuest($h, [int]$timeout = 900) {
   $v = VmxOf $h; $t0 = Get-Date; $probe = if ($cfg.templates.($h.template).os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\explorer.exe' }
   while (((Get-Date) - $t0).TotalSeconds -lt $timeout) { if ((G $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }; Start-Sleep 10 }
@@ -79,7 +86,9 @@ foreach ($s in $all) {
       $lf = Join-Path $tmp "$tag.$($h.name).log"; G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
-      if (-not (Test-Path $lf)) { Say ("  ✗ {0}: {1} … (실행 결과 회수 실패)" -f $h.name, $first) 'Red'; $fail++ }
+      if (-not (Test-Path $lf)) { Start-Sleep 10; G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null; if (Test-Path $lf) { $txt = Get-Content -Raw -Encoding UTF8 $lf } }
+      if (-not (Test-Path $lf) -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { Say ("  △ {0}: {1} … (승격 직후라 계정이 바뀌어 결과 회수 못 함 — 재부팅 뒤 단계에서 확인)" -f $h.name, $first) 'Yellow' }
+      elseif (-not (Test-Path $lf)) { Say ("  ✗ {0}: {1} … (실행 결과 회수 실패)" -f $h.name, $first) 'Red'; $fail++ }
       elseif ($txt -match 'WSC-ERRORS') { Say ("  △ {0}: {1} … (오류 메시지 있음 — {2})" -f $h.name, $first, (Split-Path $lf -Leaf)) 'Yellow'; ($txt -split "`n" | Where-Object { $_ -match '^\s{2}\S' } | Select-Object -First 3) | ForEach-Object { Say "      $_" 'DarkGray' } }
       else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
     }

@@ -16,7 +16,7 @@ function next() {
   if (!queue.length) { setTimeout(() => { process.stdout.write((out + buf).replace(/\r/g, '')); sock.end(); process.exit(0); }, 300); return; }
   out += buf; buf = '';
   const c = queue.shift(), w = /^@wait\s+(\d+)\s*$/i.exec(c);
-  if (w) { out += `\n(@wait ${w[1]}초)\n`; timer = setTimeout(next, +w[1] * 1000); return; } // 장애 전환 등 기다리기 — 장비에 보내지 않음
+  if (w) { out += `\n(@wait ${w[1]}초)\n`; waitUntil = Date.now() + +w[1] * 1000; timer = setTimeout(next, +w[1] * 1000); return; } // 장애 전환 등 기다리기 — 장비에 보내지 않음
   sock.write(c + '\r');
   arm();
 }
@@ -33,4 +33,4 @@ sock.on('data', d => {
 });
 sock.on('connect', () => { setTimeout(() => { if (!started) { started = true; sock.write('\r'); setTimeout(() => { sock.write('terminal length 0\r'); clearTimeout(timer); timer = setTimeout(next, 800); }, 800); } }, 2500); });
 sock.on('error', e => { console.error('ERR', host, e.message); process.exit(1); });
-setTimeout(() => { process.stdout.write((out + buf).replace(/\r/g, '') + '\n[timeout]'); process.exit(2); }, +(process.env.MAX || 120000));
+setTimeout(() => { process.stdout.write((out + buf).replace(/\r/g, '') + '\n[timeout]'); process.exit(2); }, +(process.env.MAX || 120000) + queue.reduce((a, c) => a + (+((/^@wait\s+(\d+)/i.exec(c) || [])[1] || 0)) * 1000, 0));
