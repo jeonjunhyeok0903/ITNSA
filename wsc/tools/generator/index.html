@@ -235,7 +235,8 @@
     $('pkgMeta').innerHTML = `기준 기출 <b>${esc(pk.baseTask)}</b> · 채점 항목 ${pk.flat.length}개` + (pk.topo ? ` · 장비 ${pk.topo.hosts.length}대 / 구간 ${pk.topo.segs.length}개` : ' · 4과제 원본 구성도')
       + (pk.vmInfo && pk.vmInfo.want ? ` · VM ${pk.vmInfo.want}대 지정: ${pk.vmInfo.before}대 → ${pk.vmInfo.after}대` + (pk.vmInfo.after > pk.vmInfo.want ? ` <span class="warn">(라우터·방화벽·스위치는 합치지 않아 더 줄일 수 없음)</span>` : '') + (pk.merges.length ? ` — 합친 장비: ${pk.merges.map(m => esc(m[0] + ' ' + m[1] + '→' + m[2])).join(', ')}` : '')
         + ((pk.vmInfo.conflicts || []).length ? ` <span class="warn">· 한 요구사항 안의 서로 다른 장비가 합쳐짐 ${pk.vmInfo.conflicts.length}건(${pk.vmInfo.conflicts.map(c => esc(c.names.join('+') + '→' + c.to)).join(', ')}) — 출처.md 확인</span>` : '') : '')
-      + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '');
+      + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '')
+      + (pk.balance ? `<br>예상 소요 약 ${pk.balance.estMin}분(경기시간의 ${Math.round(pk.balance.ratio * 100)}%) · 항목당 ${pk.balance.perItem}점(기출 평균 ${pk.balance.avgPerItem}점)` + pk.balance.warn.map(w => ` <span class="warn">· ${esc(w)}</span>`).join('') : '');
     if (!$('pView').classList.contains('hidden')) $('pView').srcdoc = viewHtml($('pView').dataset.kind);
   }
   const fname = (n, ext) => `${n}_${st.res.section}과제_${String(st.res.seed).replace('*', 'm')}.${ext}`;

@@ -35,6 +35,8 @@ for (const sec of [1, 2, 3]) for (const vm of [2, 3, 4, 6, 8]) for (const seed o
   ok(vmHosts.length <= vm, `${tag}: VM ${vmHosts.length}대 > ${vm}대 (${vmHosts.map(h => h.name).join(', ')})`);
   ok(!(pk.vmInfo.conflicts || []).length, `${tag}: 합침 충돌 ${JSON.stringify(pk.vmInfo.conflicts)}`);
   ok(res.picks.length > 0, `${tag}: 요구사항 0개`);
+  ok(pk.balance && pk.balance.estMin > 0 && pk.balance.items === pk.flat.length, `${tag}: 시간·배점 균형 추정 없음`);
+  if (vm <= 3 && sec !== 3) ok(pk.balance.warn.length > 0, `${tag}: VM ${vm}대인데 시간·배점 경고가 없음`);
   if (sec !== 3 && res.picks.some(p => S2S.test(`${p.title}\n${p.text || ''}`)))
     ok(pk.topo.hosts.filter(isRouter).length >= 2, `${tag}: S2S VPN인데 라우터 ${pk.topo.hosts.filter(isRouter).length}대`);
 }

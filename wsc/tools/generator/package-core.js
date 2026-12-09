@@ -922,6 +922,21 @@
     });
     const pts = allocate(flat.map(f => f.src.pts || 1), G.TOTAL[sec], STEP[sec]);
     flat.forEach((f, k) => { f.no = k + 1; f.pts = pts[k]; });
+    // 시간·배점 균형(추정): 원본 채점 항목 하나의 몫 = 그 기출 경기시간 240분 × (원본 배점 ÷ 그 기출 총점)
+    //   품질 기준: 예상 소요 = 경기시간의 80~95%, 항목당 배점은 기출 평균과 비슷하게(VM 수를 줄이면 항목이 적어져 커짐)
+    const balance = (() => {
+      const gOf = t => data.grading && data.grading[t];
+      const est = flat.reduce((a, f) => { const g = gOf(f.task); return a + (g && g.total ? 240 * (f.src.pts || 1) / g.total : 10); }, 0);
+      const same = Object.values(data.grading || {}).filter(g => +g.section === sec && g.items && g.items.length && g.total);
+      const avgPer = same.length ? same.reduce((a, g) => a + g.total / g.items.length, 0) / same.length : 0;
+      const per = flat.length ? G.TOTAL[sec] / flat.length : 0;
+      const b = { estMin: Math.round(est), ratio: Math.round(est / 240 * 100) / 100, items: flat.length, perItem: Math.round(per * 100) / 100, avgPerItem: Math.round(avgPer * 100) / 100, warn: [] };
+      if (sec === 4) return b; // 4과제는 경기시간이 과제마다 달라(1~4시간) 판정하지 않음
+      if (b.ratio < 0.8) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 4시간의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항이 적어 시간이 남음: 요구사항을 더 뽑거나 경기시간을 줄일 것`);
+      if (b.ratio > 0.95) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 4시간의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항을 줄일 것`);
+      if (avgPer && per > avgPer * 2) b.warn.push(`채점 ${b.items}개에 총점 ${G.TOTAL[sec]}점을 나눠 항목당 ${b.perItem}점 — 기출 평균 ${b.avgPerItem}점의 2배 이상: 총점을 줄이거나 요구사항을 늘릴 것`);
+      return b;
+    })();
 
     // VM 수 맞추기용
     const vmInfo = { want: 0, before: 0, after: 0, min: 0 }, merges = [];
@@ -1125,6 +1140,7 @@
       if ((vmInfo.conflicts || []).length) { O.push('', '⚠ 한 요구사항이 가리키던 서로 다른 장비가 한 장비로 합쳐짐 — 이 요구사항은 손보거나 빼야 함', '', '| 기출 | 요구사항 | 원래 장비 | 합친 장비 |', '|---|---|---|---|'); vmInfo.conflicts.forEach(c => O.push(`| ${c.task} | ${c.title} | ${c.names.join(', ')} | ${c.to} |`)); }
       if (merges.length) { O.push('- 덜 쓰인 장비를 같은 종류(라우터·방화벽·ISP / 서버 / 클라이언트) 장비로 합침(이름·주소를 합친 장비 것으로 바꿈) → 같은 서비스가 겹치거나 역방향 레코드·포트가 부딪히는지 확인 필요', '', '| 기출 | 원래 장비 | 합친 장비 |', '|---|---|---|'); merges.forEach(([t, a, b]) => O.push(`| ${t} | ${a} | ${b} |`)); }
     }
+    O.push('', '## 시간·배점 균형 (추정)', '', `- 채점 항목 ${balance.items}개, 예상 소요 ${balance.estMin}분(경기시간의 ${Math.round(balance.ratio * 100)}%), 항목당 ${balance.perItem}점 (${sec}과제 기출 평균 ${balance.avgPerItem}점)`, ...balance.warn.map(w => '- ⚠ ' + w));
     const mergedSet = new Set(merges.map(m => m[0] + '|' + m[1].toLowerCase()));
     if (Object.keys(RENAME).some(t => RENAME[t].some(x => !mergedSet.has(t + '|' + x[0].toLowerCase())))) { O.push('', '## 장비 이름 변경 (같은 이름이 여러 기출에 있어서)', '', '| 기출 | 원래 이름 | 새 이름 |', '|---|---|---|'); for (const [t, l] of Object.entries(RENAME)) for (const [a, b] of l.map(x => x.slice(0, 2))) if (!mergedSet.has(t + '|' + a.toLowerCase())) O.push(`| ${t} | ${a} | ${b} |`); }
     if (U) {
@@ -1142,7 +1158,7 @@
 
     const title = `제${sec}과제_${res.seed}`;
     return {
-      title, baseTask, flat, topo, merges, vmInfo, fixedIp,
+      title, baseTask, flat, topo, merges, vmInfo, fixedIp, balance,
       taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: L.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg,
       taskHtml: page('과제지_' + title, toHtml(T)), gradeHtml: page('채점기준표_' + title, toHtml(S)),
     };
