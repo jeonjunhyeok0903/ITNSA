@@ -22,7 +22,7 @@ function pkgData() {
   const topoImages = {};
   const td = path.join(ROOT, 'data/topo');
   if (fs.existsSync(td)) for (const f of fs.readdirSync(td)) if (/\.jpe?g$/i.test(f)) topoImages[f.replace(/\.\w+$/, '')] = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(td, f)).toString('base64');
-  return { grading: mergeGrading(rd('grading.json')), links: rd('module_grading.json').links, ungradable: rd('module_grading.json').ungradable, exact: rd('module_grading.json').exact, addr: rd('module_grading.json').addr, graders: rd('module_grading.json').graders, hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages };
+  return { grading: mergeGrading(rd('grading.json')), links: rd('module_grading.json').links, ungradable: rd('module_grading.json').ungradable, exact: rd('module_grading.json').exact, addr: rd('module_grading.json').addr, graders: rd('module_grading.json').graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages };
 }
 
 if (has('build')) {

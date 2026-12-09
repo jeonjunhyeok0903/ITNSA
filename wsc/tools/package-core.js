@@ -315,7 +315,8 @@
         // 라우터·방화벽이 없는 섬(서버·PC만)은 주소를 새로 만들지 않고 그 구간을 INTERNET 구름 아래에 붙인다
         if (!(gw.role in pr)) { for (const h of gr) for (const f of h.ifs) { const s = segs.get(f.net); if (s) s.uplink = backbone; } continue; }
         const ip = `${a}.${b}.${c}.${k++}`;
-        gw.ifs.push({ ip, len: 24, net: backbone, extra: true }); bs.members.push(gw.name);
+        // zone = 이 경계 장비 뒤의 구역 대역(모범답안 구역 연결 절에서 다른 구역 장비가 이 대역으로 가는 경로를 만든다)
+        gw.ifs.push({ ip, len: 24, net: backbone, extra: true, zone: [...new Set(gr.flatMap(h => h.ifs.map(f => f.net)))].filter(n => n && n !== backbone) }); bs.members.push(gw.name);
       }
     }
     return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links };
@@ -769,7 +770,7 @@
     }).join('\n');
   }
   function buildSolution(c) {
-    const { sec, res, picks, mapped, flat, rm, topo, SOL, hostsTx, extend, baseTask } = c;
+    const { sec, res, picks, mapped, flat, rm, topo, SOL, hostsTx, extend, baseTask, backbone: BB } = c;
     const newNo = {}; flat.forEach(f => { if (!f.src.placeholder) (newNo[`${f.task}|${f.src.no}`] = newNo[`${f.task}|${f.src.no}`] || []).push(f.no); }); // 나눈 항목은 새 번호가 여럿
     const nosOf = i => flat.filter(f => f.pick === i).map(f => f.no);
     const head = task => s => {
@@ -827,11 +828,35 @@
       for (const h of topo.hosts) L.push(`| ${h.name} | ${h.l2 ? (h.mgmtIfs.map(f => `${f.ip}/${f.len} (관리)`).join('<br>') || '-') + ` · L2, ${h.uplink.join('·')}에 연결` : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}${f.extra ? ' ★' : ''}`).join('<br>') || '-'} | ${(h.src || []).join(', ')}${h.ifs.some(f => f.extra) ? ' · ★ 기출 구역 연결용 새 주소' : ''} |`);
       L.push('');
       if (topo.backbone) {
-        todo++;
         const gws = topo.hosts.filter(h => h.ifs.some(f => f.extra));
-        L.push(`**${TODO}** 섞은 기출 구역을 \`${topo.backbone}\` 구간(INTERNET)으로 잇습니다.`, '');
-        L.push(`- ${gws.map(h => `${h.name}: ${h.ifs.find(f => f.extra).ip}/24`).join(', ')} 인터페이스 추가`);
-        L.push('- 각 구역 경계 장비에 다른 구역 내부망으로 가는 경로(정적 경로 또는 기존 라우팅 프로토콜 재분배) 추가, NAT를 쓰는 구역은 상대 구역 대역을 NAT 예외로', '- 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders 추가', '');
+        // 경계 장비별 연결 절(data/backbone.json "<기출>|<원래 장비 이름>"): 원본 주소·이름으로 적힌 줄을 rm()으로 바꾸고
+        //  {ip}=이 장비 백본 주소, {bb}=백본 대역, {net}/{via}가 있는 줄은 다른 구역 대역마다 반복(via = 그 구역 경계 장비 백본 주소)
+        const entryOf = h => { for (const t of h.src || []) for (const [k, v] of Object.entries(BB || {})) { const [kt, kn] = k.split('|'); if (kt === t && rm(t, kn).toLowerCase() === h.name.toLowerCase()) return { task: t, e: v }; } return null; };
+        const others = h => gws.filter(g => g !== h).flatMap(g => { const f = g.ifs.find(x => x.extra); return (f.zone || []).map(net => ({ net, via: f.ip })); });
+        const missing = gws.filter(h => !entryOf(h));
+        L.push(`### 0-1b. 구역 연결 — 섞은 기출 구역을 \`${topo.backbone}\` 구간(INTERNET)으로 잇기`, '');
+        L.push(`- 경계 장비: ${gws.map(h => `${h.name} ${h.ifs.find(f => f.extra).ip}/24`).join(', ')} (새 NIC를 이 구간에 연결)`, '');
+        for (const h of gws) {
+          const got = entryOf(h); if (!got) continue;
+          const { task, e } = got, ip = h.ifs.find(f => f.extra).ip, routes = others(h);
+          L.push(`#### ${h.name} (${task}) — 백본 ${ip}/24`, '', `> 근거: ${e.src} · 실검증 전`, '');
+          for (const st of e.steps) {
+            const dev = rm(task, st.host);
+            if (!devNames || !devNames.has(dev.toLowerCase())) { L.push(`- (${dev}는 이 패키지 구성에 없어 생략)`, ''); continue; }
+            const body = [];
+            for (const raw of st.lines) {
+              const ln = rm(task, raw).replace(/\{ip\}/g, ip).replace(/\{bb\}/g, topo.backbone);
+              if (/\{net\}|\{via\}/.test(ln)) routes.forEach(x => body.push(ln.replace(/\{net\}/g, x.net).replace(/\{via\}/g, x.via))); else body.push(ln);
+            }
+            L.push(`${dev}${st.note ? ' — ' + rm(task, st.note).replace(/\{bb\}/g, topo.backbone) : ''}`, '');
+            if (body.length) L.push('```' + (st.lang != null ? st.lang : e.os === 'windows' ? 'powershell' : e.os === 'ios' ? '' : 'bash'), ...body, '```', '');
+          }
+        }
+        if (missing.length) {
+          todo++;
+          L.push(`**${TODO}** ${missing.map(h => `${h.name}(${(h.src || []).join('+')})`).join(', ')}: data/backbone.json에 연결 절이 없습니다.`, '');
+          L.push('- 새 NIC에 위 백본 주소, 다른 구역 대역으로 가는 정적 경로 추가, NAT를 쓰는 장비는 상대 구역 대역을 NAT 예외로, 기본 차단 정책이면 백본 인터페이스 허용 규칙 추가', '- 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders 추가', '');
+        }
       }
     } else if (sec === 4) L.push('- 주소는 기준 기출 원본 토폴로지 그대로입니다(과제지 부록 구성도 참고).', '');
     let bn = topo ? 1 : 0;
@@ -1144,7 +1169,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
 
     // ── 모범답안 초안 ──
     const r2 = G.rng(seedNum * 104729 + 71);
-    const sol = data.solutions ? buildSolution({ sec, res, picks, mapped, flat, rm, topo, SOL: data.solutions, hostsTx, baseTask, extend: R ? (t, x) => extendRemap(R, r2, t, x) : null }) : null;
+    const sol = data.solutions ? buildSolution({ sec, res, picks, mapped, flat, rm, topo, SOL: data.solutions, hostsTx, baseTask, backbone: data.backbone, extend: R ? (t, x) => extendRemap(R, r2, t, x) : null }) : null;
 
     // ── 출처 ──
     const O = [`# 출처 — 랜덤 조합 제${sec}과제 (seed ${res.seed})`, '', `- 기준 기출: ${baseTask} · 선택 연도: ${res.years.join(', ')}`, `- 변경 범위: 요구사항·채점 명령은 원문 그대로${sec === 4 ? ', 4과제는 원본 토폴로지·주소 그대로' : ', IP 대역만 새로 할당(아래 표), 토폴로지는 여러 기출 호스트를 합쳐 새로 구성'}`, '', '| # | 분류 | 출처 | 모듈 | 채점 항목(원본 번호 → 새 번호) |', '|---|---|---|---|---|'];
