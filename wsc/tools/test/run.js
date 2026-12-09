@@ -42,7 +42,7 @@ for (const sec of [1, 2, 3]) for (const vm of [2, 3, 4, 6, 8]) for (const seed o
 // 2) IP 대역 고정 (VM 수 자동)
 const fixedNet = net => {
   const [a, b] = net.split('.').map(Number);
-  return a === 10 || (a === 172 && b >= 20) || (a === 211 && b >= 100) || net.startsWith('200.200.200.') || (a === 192 && b === 168);
+  return a === 10 || (a === 172 && b >= 20) || (a === 211 && b >= 100) || net.startsWith('200.200.200.');
 };
 for (const sec of [1, 2, 3]) for (const seed of [1, 7, 42]) {
   const tag = `[IP] 과제${sec} seed${seed}`;
