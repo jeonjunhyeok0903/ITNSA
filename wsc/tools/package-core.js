@@ -225,6 +225,9 @@
 
   // 경계 후보 동률(라우터·방화벽이 원래 구성에서 같은 바깥 경계)일 때 라우터를 고를지
   const FLIP_TIE = true;
+  // 원래 구성에서 라우터가 방화벽보다 인터넷 쪽에 있으면(router-outer, 예: 2022-3 PUBLIC-R·2024-3 PUB-R1) 그 라우터에 백본을 붙인다
+  //  — 방화벽(안쪽 장비)에 붙이면 기출 구조와 달라짐
+  const OUTER_ROUTER = true;
   function buildTopology(picks, mapped, hostsDB, tx, r, only, fixed) {
     const tasks = [...new Set(picks.map(p => p.task))];
     const all = [];
@@ -338,7 +341,7 @@
           const dF = Math.min(...fws.map(distOf)), dR = rts.length ? Math.min(...rts.map(distOf)) : Infinity;
           const cls = !rts.length ? 'firewall-only' : !isFinite(dF) || !isFinite(dR) ? 'unknown' : dR === dF ? 'tie' : dR < dF ? 'router-outer' : 'firewall-outer';
           let pick = null;
-          if (cls === 'tie' && FLIP_TIE) { pick = rts.filter(h => distOf(h) === dR).sort((x, y) => y.ifs.length - x.ifs.length)[0]; gw = pick; }
+          if ((cls === 'tie' && FLIP_TIE) || (cls === 'router-outer' && OUTER_ROUTER)) { pick = rts.filter(h => distOf(h) === dR).sort((x, y) => y.ifs.length - x.ifs.length)[0]; gw = pick; }
           gwInfo.push({ cls, firewall: fws.find(h => distOf(h) === dF) && fws.find(h => distOf(h) === dF).name, router: rts.length ? rts.sort((x, y) => distOf(x) - distOf(y))[0].name : '', dF, dR, picked: gw.name });
         }
         // 라우터·방화벽이 없는 섬(서버·PC만)은 주소를 새로 만들지 않고 그 구간을 INTERNET 구름 아래에 붙인다
