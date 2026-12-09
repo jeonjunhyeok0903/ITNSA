@@ -5,7 +5,8 @@
 //                       (b) 요구사항이 가리키는 장비가 시스템 구성표(토폴로지)에 있음
 //                       (c) 채점에 필요한 값(도메인·계정·대역)이 과제지에 있음
 //                       (d) 같은 장비에 서로 모순될 수 있는 요구가 없음
-//      판정 = 실패 > 미확인 > 통과. 확인할 수 없는 것은 "미확인"으로 따로 세고 통과로 치지 않는다
+//      판정 = 실패 > 미확인 > 미확인(간접) > 통과. 확인할 수 없는 것은 "미확인", 과제지에 값은 없고 요구사항·도구 기본값으로만
+//      정해지는 것(축약 대역, ~/.ssh 기본 키 경로)은 "미확인(간접)"으로 따로 세고 둘 다 통과로 치지 않는다
 //   2. 기출과 같은 구조·난이도: 장비 수·요구사항 수·배점 합·예상 시간을 data/의 실제 기출 분포(최소·중앙값·최대)와 비교
 //   3. 빈칸 없음: 모범답안 "작성 필요" 0곳인 패키지 비율
 // 사용법: node tools/quality_report.js [--seeds 150] [--sections 1,2,3] [--detail]   (--detail = 패키지별 실패·미확인 값도 출력)
@@ -42,14 +43,16 @@ const pct = (a, b) => b ? (Math.round(a / b * 1000) / 10) + '%' : '-';
 const cmdLines = s => s.split('\n').filter(l => l.trim() && !/^\s*#/.test(l));
 
 // 장비 이름처럼 보이지만 서비스·프로토콜·일반 단어인 것 ("DNS 서버", "Web 서버" 등) — (b)의 "X 서버/디바이스" 패턴에서 뺀다
-const NOT_DEVICE = new Set(('dns dhcp ntp ldap ldaps web www mail ftp ftps sftp ssh smtp imap imaps pop pop3 http https samba smb cifs nfs vpn openvpn wireguard ipsec radius syslog rsyslog proxy squid haproxy file files backup db sql mysql mariadb postgresql nginx apache apache2 iis ad ds adds ca pki kdc kerberos snmp tftp iscsi wds wsus rds print dfs fsrm hyper-v hyperv docker kvm linux windows debian ubuntu centos primary secondary master slave time root sub issuing enterprise standalone cockpit grafana zabbix prometheus nagios openssl bind bind9 postfix dovecot roundcube kea isc chrony ldap-server dns-server web-server mail-server openldap freeradius ocsp crl git gitlab gitea jenkins nftables iptables firewalld ufw ikev1 ikev2 l2tp pptp sstp fs cs rms adfs adcs adds iis nps ras rras asterisk cme ci hub spoke ansible elk elastic kibana dhcpv6 ipv4 ipv6 vrrp hsrp glbp ospf eigrp bgp rip nat pat acl vlan stp aaa tacacs netflow ipsla qos lacp cdp lldp the a an all any each new local remote internal external public private cloud office core edge'.split(' ')));
+const NOT_DEVICE = new Set(('dns dhcp ntp ldap ldaps web www mail ftp ftps sftp ssh smtp imap imaps pop pop3 http https samba smb cifs nfs vpn openvpn wireguard ipsec radius syslog rsyslog proxy squid haproxy file files backup db sql mysql mariadb postgresql nginx apache apache2 iis ad ds adds ca pki kdc kerberos snmp tftp iscsi wds wsus rds print dfs fsrm hyper-v hyperv docker kvm linux windows debian ubuntu centos primary secondary master slave time root sub issuing enterprise standalone cockpit grafana zabbix prometheus nagios openssl bind bind9 postfix dovecot roundcube kea isc chrony ldap-server dns-server web-server mail-server openldap freeradius ocsp crl git gitlab gitea jenkins nftables iptables firewalld ufw ikev1 ikev2 l2tp pptp sstp fs cs rms adfs adcs adds iis nps ras rras asterisk cme ci hub spoke ansible elk elastic kibana dhcpv6 ipv4 ipv6 vrrp hsrp glbp ospf eigrp bgp rip nat pat acl vlan stp aaa tacacs netflow ipsla qos lacp cdp lldp the a an all any each new local remote internal external public private cloud office core edge manager distribution access transparent phone'.split(' '))); // manager = "CALL MANAGER 디바이스", distribution·access = 계층 이름, transparent = "Transparent 방화벽"
 const DEV_NOUN = '(?:디바이스|장비|서버|호스트|클라이언트|라우터|스위치|방화벽|노드|PC(?![A-Za-z0-9]))';
 const ALL_REF = /모든\s*(?:디바이스|장비|서버|호스트|클라이언트|노드|리눅스|윈도우|시스템)|각\s*(?:디바이스|장비|서버|호스트|클라이언트)|\ball\s+(?:devices|hosts|servers|clients|machines|systems)\b/i;
 const COMMON = /^(mail|file|public|private|client\d*|server|www|ns\d*|proxy|web\d*|db|dns|dc|ca|vpn|isp|inet|router|switch|host|monitor)$/i; // package-core와 같은 흔한 단어 이름
 const WIN_CMD = /\b(ipconfig|gpupdate|gpresult|netsh|dism|certutil|w32tm|dcdiag|repadmin|klist|setspn|schtasks|wmic|bcdedit|dfsutil|icacls|robocopy|net\s+(?:user|share|use|group|localgroup)|sc\s+query|findstr|nslookup)\b/i;
 // 패키지 설치·서비스가 만드는 계정(과제지에 없어도 됨)
 const SVC_ACCT = /^(root|administrator|sysop|postgres|www-data|mysql|nobody|bind|vmail|dovecot|postfix|apache|nginx|nagios|zabbix|sshd|daemon|guest|krbtgt|_chrony|ntp|openldap|squid|proxy|ftp|nfsnobody)$/;
-const SYS_PATH =/^(\/(etc|var|usr|proc|sys|run|lib|lib64|dev|bin|sbin|tmp|boot)(\/|$)|[a-z]:\\(windows|program files|programdata)(\\|$))/i;
+// 과제지에 경로가 없어도 도구 기본값으로 정해지는 SSH 키 파일(ssh-keygen 기본 출력 등) — 간접값
+const SSH_DEFAULT = /^\/(root|home\/[^/]+)\/\.ssh\/(id_(rsa|ecdsa|ed25519|dsa)(-cert)?(\.pub)?|authorized_keys|known_hosts)$/;
+const SYS_PATH = /^(\/(etc|var|usr|proc|sys|run|lib|lib64|dev|bin|sbin|tmp|boot)(\/|$)|[a-z]:\\(windows|program files|programdata)(\\|$))/i;
 
 // 과제지 "2. 과제 요구사항"을 요구사항(가.나.다.) 단위로 나눈다. 장비별 묶음(### A. 장비 → #### 가. 제목)이면 묶음 장비를 함께 기록
 function leavesOf(taskMd, picks) {
@@ -77,7 +80,7 @@ function measure(sec, seed) {
   const inTask = s => TTl.includes(String(s).toLowerCase());
   const lines = cmdLines(pk.scriptTxt);
   const R = { a: [], b: [], c: [], d: [] }; // { v: 'fail'|'unk', why, ex }
-  const add = (k, v, why, ex) => R[k].push({ v, why, ex: ex == null ? '' : String(ex) });
+  const add = (k, v, why, ex) => R[k].push({ v, why, ex: ex == null ? '' : String(ex) }); // v: fail | unk(미확인) | ind(미확인(간접) — 과제지에서 간접적으로만 정해짐, 통과로 치지 않음)
 
   // (a) IP·장비 = 충돌 검사(conflict-core check) 결과 그대로, 파일 경로는 새로 확인
   for (const x of CC.check(pk)) add('a', 'fail', '충돌 검사: ' + x.k, x.msg);
@@ -104,7 +107,8 @@ function measure(sec, seed) {
       if (inTask(q) || (/^[A-Za-z]:$/.test(q) && new RegExp(`(^|[^A-Za-z])${q[0]}\\s*드라이브`, 'i').test(TT))) ok = true; // 매핑 드라이브 "T 드라이브"
     }
     if (ok) continue;
-    if (SYS_PATH.test(p)) add('a', 'unk', '채점이 쓰는 시스템 경로가 과제지에 없음(과제지에 적어야 하는지 판단 불가)', p);
+    if (SSH_DEFAULT.test(p)) add('a', 'ind', 'SSH 키 기본 경로(과제지엔 없고 도구 기본값으로 정해짐)', p);
+    else if (SYS_PATH.test(p)) add('a', 'unk', '채점이 쓰는 시스템 경로가 과제지에 없음(과제지에 적어야 하는지 판단 불가)', p);
     else add('a', 'fail', '채점이 쓰는 경로가 과제지에 없음', p);
   }
 
@@ -171,7 +175,11 @@ function measure(sec, seed) {
     if (m[1] === '0.0.0.0' || +m[2] > 32 || m[1].split('.').some(x => +x > 255)) continue;
     checked++;
     if (TT.includes(m[0]) || nets.has(netKey(m[1], +m[2]))) continue;
-    add('c', 'fail', '채점 대역이 과제지에 없음', m[0]);
+    // 과제지 대역 2개 이상을 묶는 상위 대역(경로 축약 등) — 요구사항에서 계산되는 간접값
+    const sup = netKey(m[1], +m[2]), size = 2 ** (32 - +m[2]), base = ip2n(sup.split('/')[0]);
+    const inner = [...nets].filter(n => { const [ip, len] = n.split('/'); return +len > +m[2] && ip2n(ip) >= base && ip2n(ip) < base + size; });
+    if (inner.length >= 2) add('c', 'ind', '과제지 대역들을 묶는 축약 대역(요구사항에서 계산됨)', m[0]);
+    else add('c', 'fail', '채점 대역이 과제지에 없음', m[0]);
   }
   const noCmd = (pk.scriptTxt.match(/^# \(명령 없음/gm) || []).length;
   if (noCmd) add('c', 'unk', '채점 명령이 없는 항목이 있음(값 확인 불가)', noCmd + '개');
@@ -236,29 +244,32 @@ const dupSeeds = ok.length - new Set(ok.map(r => r.sec + '|' + r.actual)).size;
 const L = [];
 L.push(`# 완성도 측정 — ${SECTIONS.join('·')}과제 × seed 1~${SEEDS}`, '');
 L.push(`- 대상: 충돌 검사 통과 패키지 ${ok.length}개 (요청 ${results.length}개 중 충돌 검사 통과 못 함 ${gateFail.length}개 제외${dupSeeds ? `, seed 대체로 같은 패키지가 된 것 ${dupSeeds}개 포함` : ''})`);
-L.push('- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, VM 수 지정 없음, ungradable 제외)', '- 판정: 실패 > 미확인 > 통과 (미확인은 통과로 치지 않음)', '');
+L.push('- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, VM 수 지정 없음, ungradable 제외)', '- 판정: 실패 > 미확인 > 미확인(간접) > 통과 (미확인·미확인(간접)은 통과로 치지 않음. 간접 = 과제지에 값은 없지만 요구사항·도구 기본값으로 정해짐)', '');
 
 // 1
-const verdict = (r, k) => r.R[k].some(x => x.v === 'fail') ? 'fail' : r.R[k].some(x => x.v === 'unk') ? 'unk' : 'pass';
+const VN = { fail: '실패', unk: '미확인', ind: '미확인(간접)' };
+const verdict = (r, k) => r.R[k].some(x => x.v === 'fail') ? 'fail' : r.R[k].some(x => x.v === 'unk') ? 'unk' : r.R[k].some(x => x.v === 'ind') ? 'ind' : 'pass';
 const NAMES = { a: '(a) 채점 IP·장비·파일이 과제지에 있음', b: '(b) 요구사항의 장비가 구성표에 있음', c: '(c) 채점에 필요한 값(도메인·계정·대역)이 과제지에 있음', d: '(d) 같은 장비에 모순된 요구 없음' };
-L.push('## 1. 읽고 풀 수 있음', '', `| 검사 | 통과 | 실패 | 미확인 | 통과율 | ${SECTIONS.map(s => s + '과제').join(' | ')} |`, `|---|---|---|---|---|${SECTIONS.map(() => '---').join('|')}|`);
+L.push('## 1. 읽고 풀 수 있음', '', `| 검사 | 통과 | 실패 | 미확인 | 미확인(간접) | 통과율 | ${SECTIONS.map(s => s + '과제').join(' | ')} |`, `|---|---|---|---|---|---|${SECTIONS.map(() => '---').join('|')}|`);
 for (const k of ['a', 'b', 'c', 'd']) {
-  const c = { pass: 0, fail: 0, unk: 0 }; ok.forEach(r => c[verdict(r, k)]++);
-  L.push(`| ${NAMES[k]} | ${c.pass} | ${c.fail} | ${c.unk} | ${pct(c.pass, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(r => verdict(r, k) === 'pass').length, o.length); }).join(' | ')} |`);
+  const c = { pass: 0, fail: 0, unk: 0, ind: 0 }; ok.forEach(r => c[verdict(r, k)]++);
+  L.push(`| ${NAMES[k]} | ${c.pass} | ${c.fail} | ${c.unk} | ${c.ind} | ${pct(c.pass, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(r => verdict(r, k) === 'pass').length, o.length); }).join(' | ')} |`);
 }
 {
   const all = r => ['a', 'b', 'c', 'd'].every(k => verdict(r, k) === 'pass');
   const anyFail = r => ['a', 'b', 'c', 'd'].some(k => verdict(r, k) === 'fail');
-  const p = ok.filter(all).length, f = ok.filter(anyFail).length;
-  L.push(`| **1 전체 (a~d 모두 통과)** | ${p} | ${f} | ${ok.length - p - f} | ${pct(p, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(all).length, o.length); }).join(' | ')} |`);
+  const anyUnk = r => !anyFail(r) && ['a', 'b', 'c', 'd'].some(k => verdict(r, k) === 'unk');
+  const p = ok.filter(all).length, f = ok.filter(anyFail).length, u = ok.filter(anyUnk).length;
+  L.push(`| **1 전체 (a~d 모두 통과)** | ${p} | ${f} | ${u} | ${ok.length - p - f - u} | ${pct(p, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(all).length, o.length); }).join(' | ')} |`);
 }
 L.push('', '### 1. 사유별 패키지 수 (한 패키지가 여러 사유에 들 수 있음)', '', '| 검사 | 판정 | 사유 | 패키지 | 자주 나온 값 |', '|---|---|---|---|---|');
 for (const k of ['a', 'b', 'c', 'd']) {
   const by = {};
   for (const r of ok) { const seen = new Set(); for (const x of r.R[k]) { const key = x.v + '|' + x.why; const b = by[key] = by[key] || { n: 0, ex: {} }; if (!seen.has(key)) { b.n++; seen.add(key); } if (x.ex) b.ex[x.ex] = (b.ex[x.ex] || 0) + 1; } }
-  const keys = Object.keys(by).sort((x, y) => (x[0] === 'f' ? 0 : 1) - (y[0] === 'f' ? 0 : 1) || by[y].n - by[x].n);
+  const ord = { fail: 0, unk: 1, ind: 2 };
+  const keys = Object.keys(by).sort((x, y) => ord[x.split('|')[0]] - ord[y.split('|')[0]] || by[y].n - by[x].n);
   if (!keys.length) L.push(`| ${k} | - | (없음) | 0 | |`);
-  for (const key of keys) { const [v, why] = key.split('|'); const ex = Object.entries(by[key].ex).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([e, n]) => `${e.replace(/\|/g, '\\|')} ×${n}`).join(', '); L.push(`| ${k} | ${v === 'fail' ? '실패' : '미확인'} | ${why} | ${by[key].n} | ${ex} |`); }
+  for (const key of keys) { const [v, why] = key.split('|'); const ex = Object.entries(by[key].ex).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([e, n]) => `${e.replace(/\|/g, '\\|')} ×${n}`).join(', '); L.push(`| ${k} | ${VN[v]} | ${why} | ${by[key].n} | ${ex} |`); }
 }
 
 // 2
@@ -298,6 +309,6 @@ for (const s of [...SECTIONS, 0]) {
 }
 if (process.argv.includes('--detail')) { // 패키지별 실패·미확인 값 (판정 확인용)
   L.push('', '## 패키지별 상세', '');
-  for (const r of ok) for (const k of ['a', 'b', 'c', 'd']) for (const x of r.R[k]) L.push(`- ${r.sec}과제 seed ${r.actual} (${k}) ${x.v === 'fail' ? '실패' : '미확인'}: ${x.why} — ${x.ex}`);
+  for (const r of ok) for (const k of ['a', 'b', 'c', 'd']) for (const x of r.R[k]) L.push(`- ${r.sec}과제 seed ${r.actual} (${k}) ${VN[x.v]}:${x.why} — ${x.ex}`);
 }
 console.log(L.join('\n'));
