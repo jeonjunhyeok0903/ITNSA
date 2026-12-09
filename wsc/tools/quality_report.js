@@ -7,7 +7,7 @@
 //                       (d) 같은 장비에 서로 모순될 수 있는 요구가 없음
 //      판정 = 실패 > 미확인 > 미확인(간접) > 통과. 확인할 수 없는 것은 "미확인", 과제지에 값은 없고 요구사항·도구 기본값으로만
 //      정해지는 것(축약 대역, ~/.ssh 기본 키 경로)은 "미확인(간접)"으로 따로 세고 둘 다 통과로 치지 않는다
-//   2. 기출과 같은 구조·난이도: 장비 수·요구사항 수·배점 합·예상 시간을 data/의 실제 기출 분포(최소·중앙값·최대)와 비교
+//   2. 기출과 같은 구조·난이도: 장비 수·요구사항 수·배점 합·채점 항목 수를 data/의 실제 기출 분포(최소·중앙값·최대)와 비교
 //   3. 빈칸 없음: 모범답안 "작성 필요" 0곳인 패키지 비율
 // 사용법: node tools/quality_report.js [--seeds 150] [--sections 1,2,3] [--detail]   (--detail = 패키지별 실패·미확인 값도 출력)
 'use strict';
@@ -29,6 +29,7 @@ const MG = rd('module_grading.json');
 // random_task.js pkgData()와 같은 데이터(4과제 구성도 그림만 뺌 — 1~3과제는 쓰지 않음)
 const data = { grading: mergeGrading(rd('grading.json')), links: MG.links, ungradable: MG.ungradable, exact: MG.exact, addr: MG.addr, graders: MG.graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages: {} };
 const catalog = rd('catalog.json');
+const rawGrading = rd('grading.json'); // 항목 수 기준: grading-merge 전 원본(적색 항목 포함)
 
 // ── 공용 ──
 const unesc = s => String(s).replace(/<[^>]+>/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\\([\\`*_{}\[\]<>|])/g, '$1');
@@ -201,7 +202,7 @@ function measure(sec, seed) {
   for (const c of (pk.vmInfo && pk.vmInfo.conflicts) || []) add('d', 'fail', 'VM 수 맞춤으로 한 요구사항의 장비가 합쳐짐', c.to);
 
   // 2. 구조·난이도
-  const metrics = { dev: topo.hosts.length, req: res.picks.length, pts: Math.round(pk.flat.reduce((a, f) => a + f.pts, 0) * 100) / 100, time: pk.balance.estMin };
+  const metrics = { dev: topo.hosts.length, req: res.picks.length, pts: Math.round(pk.flat.reduce((a, f) => a + f.pts, 0) * 100) / 100, items: pk.flat.length };
 
   // 3. 빈칸
   const todos = [];
@@ -221,12 +222,10 @@ function pastDist(sec) {
   const rows = tasks.map(t => {
     const g = data.grading[t];
     const its = (g && g.items) || [];
-    // 예상 시간: package-core balance와 같은 식(원본 항목 몫 = 240분 × 원본 배점 ÷ 그 기출 총점)을 기출 자신에 적용
-    const time = g && g.total ? Math.round(its.reduce((a, it) => a + 240 * (it.pts || 1) / g.total, 0)) : null;
-    return { t, dev: (data.hosts[t] || []).length, req: prepared.filter(m => m.task === t && m.cat !== '기타').length, pts: g && g.source !== 'reverse' ? g.total : null, time, src: g && g.source };
+    return { t, dev: (data.hosts[t] || []).length, req: prepared.filter(m => m.task === t && m.cat !== '기타').length, pts: g && g.source !== 'reverse' ? g.total : null, items: ((rawGrading[t] || {}).items || []).length || null, itemsNoRed: its.length || null, src: g && g.source };
   });
   const out = {};
-  for (const k of ['dev', 'req', 'pts', 'time']) {
+  for (const k of ['dev', 'req', 'pts', 'items', 'itemsNoRed']) {
     const v = rows.filter(r => r[k] != null).map(r => r[k]);
     out[k] = { vals: rows.map(r => `${r.t.slice(2)}:${r[k] == null ? '-' : r[k]}`).join(' '), min: Math.min(...v), max: Math.max(...v), med: median(v), n: v.length };
   }
@@ -273,26 +272,24 @@ for (const k of ['a', 'b', 'c', 'd']) {
 }
 
 // 2
-const MN = { dev: '장비 수', req: '요구사항 수', pts: '배점 합', time: '예상 시간(분)' };
-const BASIS = { dev: 'data/hosts.json 기출별 장비 수', req: "data/modules.json 기출별 모듈 수('기타' 제외 — 생성기가 뽑지 않는 분류)", pts: 'data/grading.json 기출별 total (2022는 채점지가 없어 역설계 값이라 제외)', time: 'package-core 시간 추정식을 기출 자신에 적용 (240 × 항목 배점 ÷ 총점 합)' };
+const MN = { dev: '장비 수', req: '요구사항 수', pts: '배점 합', items: '채점 항목 수' };
+const BASIS = { dev: 'data/hosts.json 기출별 장비 수', req: "data/modules.json 기출별 모듈 수('기타' 제외 — 생성기가 뽑지 않는 분류)", pts: 'data/grading.json 기출별 total (2022는 채점지가 없어 역설계 값이라 제외)', items: 'data/grading.json 기출별 items 수(원본, 적색 항목 포함 — 2022는 과제지에서 역설계한 항목). 예상 시간 대신 쓰는 작업량 지표(시간 자체는 아님)' };
 L.push('', '## 2. 기출과 같은 구조·난이도', '', '### 기출 분포 (범위 = 같은 과제 기출의 최소~최대)', '', '| 과제 | 지표 | 최소 | 중앙값 | 최대 | 기출 값 (연도-과제:값) | 근거 |', '|---|---|---|---|---|---|---|');
 const dist = {};
-for (const s of SECTIONS) { dist[s] = pastDist(s); for (const k of Object.keys(MN)) { const d = dist[s][k]; L.push(`| ${s} | ${MN[k]} | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | ${BASIS[k]} |`); } }
-const degenerate = s => dist[s].time.min === dist[s].time.max;
+for (const s of SECTIONS) { dist[s] = pastDist(s); for (const k of Object.keys(MN)) { const d = dist[s][k]; L.push(`| ${s} | ${MN[k]} | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | ${BASIS[k]}${k === 'items' ? ` 적색 제외(grading-merge 후) 기준이면 ${dist[s].itemsNoRed.min}~${dist[s].itemsNoRed.max}` : ''} |`); } }
 L.push('', '### 패키지 비교', '', '| 과제 | 지표 | 패키지 최소 | 중앙값 | 최대 | 범위 안 | 아래 | 위 | 통과율 |', '|---|---|---|---|---|---|---|---|---|');
-const inRange = (r, k) => { const d = dist[r.sec][k]; if (k === 'time' && degenerate(r.sec)) return 'unk'; return r.metrics[k] < d.min ? 'low' : r.metrics[k] > d.max ? 'high' : 'in'; };
+const inRange = (r, k) => { const d = dist[r.sec][k]; return r.metrics[k] < d.min ? 'low' : r.metrics[k] > d.max ? 'high' : 'in'; };
 for (const s of SECTIONS) {
   const o = ok.filter(r => r.sec === s);
   for (const k of Object.keys(MN)) {
     const v = o.map(r => r.metrics[k]);
-    if (k === 'time' && degenerate(s)) { L.push(`| ${s} | ${MN[k]} | ${Math.min(...v)} | ${median(v)} | ${Math.max(...v)} | 미확인 ${o.length} | - | - | - |`); continue; }
     const c = { in: 0, low: 0, high: 0 }; o.forEach(r => c[inRange(r, k)]++);
     L.push(`| ${s} | ${MN[k]} | ${Math.min(...v)} | ${median(v)} | ${Math.max(...v)} | ${c.in} | ${c.low} | ${c.high} | ${pct(c.in, o.length)} |`);
   }
-  const all = o.filter(r => ['dev', 'req', 'pts'].every(k => inRange(r, k) === 'in')).length;
-  L.push(`| ${s} | **장비·요구사항·배점 모두 범위 안**${degenerate(s) ? ' (시간은 미확인)' : ''} | | | | ${all} | | | ${pct(all, o.length)} |`);
+  const all = o.filter(r => Object.keys(MN).every(k => inRange(r, k) === 'in')).length;
+  L.push(`| ${s} | **4개 지표 모두 범위 안** | | | | ${all} | | | ${pct(all, o.length)} |`);
 }
-if (SECTIONS.some(degenerate)) L.push('', '- 예상 시간: 추정식이 기출 자신에 대해서는 항상 240분(항목 몫의 합 = 총점)이라 기출 분포가 한 점 → 범위를 만들 수 없어 미확인');
+L.push('', '- 채점 항목 수: 예전 "예상 시간"(240분 × 원본 배점 ÷ 총점)은 기출 자신에 대해 항상 약 240분이 나오는 순환 정의라 채점 항목 수로 바꿈');
 
 // 3
 L.push('', '## 3. 빈칸 없음 (모범답안 "작성 필요" 0곳)', '', '| 과제 | 패키지 | 0곳 | 비율 | 1곳 이상 | 모범답안 없음(미확인) |', '|---|---|---|---|---|---|');
