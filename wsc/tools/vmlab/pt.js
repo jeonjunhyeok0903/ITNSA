@@ -54,12 +54,57 @@ function tagOf(buf) { // 원본 파일의 저장된 태그와 계산한 태그
 }
 
 const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+// PT는 파일을 열 때 설정의 "vlan N / name X"와 "vtp mode"를 적용하지 않는다(vlan.dat = XML <VLANS>·<VTP>) → XML에 직접 넣는다
+const VTP_MODE = { server: 0, client: 1, transparent: 2 }; // PT 9.0에서 저장해 확인한 값(0·1)
+function vlanDat(body, lines) {
+  const vl = new Map(), vtp = {}; let cur = null;
+  for (const l of lines) {
+    let m;
+    if ((m = l.match(/^vlan (\d+)$/))) { cur = m[1]; if (!vl.has(cur)) vl.set(cur, null); continue; }
+    if (cur && (m = l.match(/^\s+name (\S+)/))) { vl.set(cur, m[1]); continue; }
+    if (!/^\s/.test(l)) cur = null;
+    if ((m = l.match(/^vtp (domain|password|version) (\S+)/))) vtp[m[1]] = m[2];
+    if ((m = l.match(/^vtp mode (server|client|transparent)/))) vtp.mode = VTP_MODE[m[1]];
+  }
+  if (vl.size) body = body.replace(/<VLANS>([\s\S]*?)<\/VLANS>/g, (all, inner) => {
+    const indent = (inner.match(/\n(\s*)<VLAN\b/) || [, '          '])[1];
+    for (const [n, nm] of vl) {
+      if (/^(1|100[2-5])$/.test(n)) continue;
+      const name = nm || `VLAN${n.padStart(4, '0')}`;
+      const re = new RegExp(`<VLAN\\b[^>]*\\bnumber="${n}"[^>]*/>`);
+      if (re.test(inner)) { if (nm) inner = inner.replace(re, t => t.replace(/\bname="[^"]*"/, `name="${esc(name)}"`)); continue; }
+      const tag = `<VLAN number="${n}" rspan="0" name="${esc(name)}"/>`;
+      const at = inner.search(/<VLAN\b[^>]*\bnumber="100[2-5]"/);
+      inner = at >= 0 ? inner.slice(0, at) + tag + `\n${indent}` + inner.slice(at) : inner.replace(/\s*$/, m => `\n${indent}${tag}${m}`);
+    }
+    return `<VLANS>${inner}</VLANS>`;
+  });
+  // "license boot module c2900 technology-package uck9" → 재부팅 없이 켜진 상태로(공식 솔루션 파일의 값: CURRENT_BOOT 2, NEXT_REBOOT 2, Active, In Use)
+  //   (PT는 라이선스가 꺼져 있으면 파일을 열 때 telephony-service 같은 줄을 버린다)
+  for (const l of lines) {
+    const m = l.match(/^license boot module \S+ technology-package (\S+)/); if (!m) continue;
+    body = body.replace(/<LICENSE>([\s\S]*?)<\/LICENSE>/g, (all, t) => !new RegExp(`<FEATURE_NAME>${m[1]}</FEATURE_NAME>`).test(t) ? all
+      : `<LICENSE>${t.replace(/<CURRENT_BOOT>[^<]*</, '<CURRENT_BOOT>2<').replace(/<NEXT_REBOOT>[^<]*</, '<NEXT_REBOOT>2<').replace(/<LICENSE_STATE>[^<]*</, '<LICENSE_STATE>Active, In Use<')}</LICENSE>`);
+  }
+  const F = { domain: 'DOMAIN_NAME', password: 'PASSWORD', version: 'VERSION', mode: 'MODE' };
+  if (Object.keys(vtp).length) body = body.replace(/<VTP>([\s\S]*?)<\/VTP>/g, (all, inner) => {
+    for (const [k, v] of Object.entries(vtp)) inner = inner.replace(new RegExp(`<${F[k]}>[^<]*</${F[k]}>`), `<${F[k]}>${esc(String(v))}</${F[k]}>`);
+    return `<VTP>${inner}</VTP>`;
+  });
+  return body;
+}
+
 function inject(xml, byHost) {
   let done = [];
   const out = xml.replace(/<DEVICE>([\s\S]*?)<\/DEVICE>/g, (all, body) => {
     const name = (body.match(/<NAME[^>]*>([^<]*)<\/NAME>/) || [])[1] || '';
     const add = byHost[name.toLowerCase()]; if (!add) return all;
-    const lines = add.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim() && !/^\s*!/.test(l) && !/^(end|write( memory)?|wr|exit|configure terminal|conf t|enable)$/i.test(l.trim()));
+    const lines0 = add.split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim() && !/^\s*!/.test(l) && !/^(end|write( memory)?|wr|exit|configure terminal|conf t|enable)$/i.test(l.trim()));
+    // PT는 설정 줄의 vlan N / name X를 파일을 열 때 제대로 반영하지 못한다(마지막 vlan 이름이 VLAN0NNN으로 남음)
+    //   → vlan 블록은 설정 줄에서 빼고 vlanDat()로 XML <VLANS>(vlan.dat)에 직접 넣는다
+    const lines = [];
+    let inVlan = false;
+    for (const l of lines0) { if (/^vlan \d/.test(l)) { inVlan = true; continue; } if (inVlan && /^\s/.test(l)) continue; inVlan = false; lines.push(l); }
     const put = (b, tag) => b.replace(new RegExp(`(<${tag}>)([\\s\\S]*?)(\\s*)(</${tag}>)`), (m, a, inner, ws, z) => {
       const indent = (inner.match(/\n(\s*)<LINE>/) || [, '      '])[1];
       inner = inner.replace(/\s*<LINE>end<\/LINE>\s*$/, '');
@@ -68,7 +113,8 @@ function inject(xml, byHost) {
     let b = put(body, 'RUNNINGCONFIG'); b = put(b, 'STARTUPCONFIG');
     const hn = lines.map(l => l.match(/^hostname\s+(\S+)/)).filter(Boolean).pop();
     if (hn) b = b.replace(/<SYS_NAME>[^<]*<\/SYS_NAME>/, `<SYS_NAME>${esc(hn[1])}</SYS_NAME>`);
-    done.push(`${name}(${lines.length}줄)`);
+    b = vlanDat(b, lines0);
+    done.push(`${name}(${lines0.length}줄)`);
     return `<DEVICE>${b}</DEVICE>`;
   });
   return { xml: out, done };
@@ -95,37 +141,46 @@ function build() {
 function grade() {
   const f = opt('pkt'), sc = opt('script'), out = path.resolve(opt('out') || '.');
   const cs = configs(decode(fs.readFileSync(f)));
-  const cfgOf = d => (cs.find(c => c.name.toLowerCase() === (d || '').toLowerCase()) || {}).config;
-  const blocks = []; let cur = null;
-  for (const l of fs.readFileSync(sc, 'utf8').replace(/^﻿/, '').replace(/\r/g, '').split('\n')) {
+  // running-config + vlan.dat(VLAN 이름·VTP — PT는 running-config에 안 씀)
+  const cfgOf = d => { const x = cs.find(c => c.name.toLowerCase() === (d || '').toLowerCase()); return x && (x.config || x.extra) ? [x.config, x.extra].filter(Boolean).join('\n').replace(/[ \t]+$/gm, '') : null; }; // PT는 일부 줄 끝에 공백을 남김
+  // 블록: # N번 / # 배점: / # 장비: A, B / # 기대: (첫 장비) / ## 장비 B → 그 뒤 # 기대:는 B 것 (3과제 grade.ps1과 같은 형식)
+  const blocks = []; let cur = null, sec = null;
+  for (const l of fs.readFileSync(sc, 'utf8').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n')) {
     let m;
-    if ((m = l.match(/^#\s*(\d+)번/))) { cur = { no: m[1], dev: null, cmds: [], expect: [], score: 1 }; blocks.push(cur); continue; }
+    if ((m = l.match(/^#\s*(\d+)번/))) { cur = { no: m[1], devs: [], cmds: [], secs: [], score: 1 }; sec = null; blocks.push(cur); continue; }
     if (!cur) continue;
-    if ((m = l.match(/^#\s*장비\s*:\s*(.+)$/))) { cur.dev = m[1].split(/[,/ ]+/)[0].trim(); continue; }
-    if ((m = l.match(/^#\s*기대\s*:\s*(.+)$/))) { cur.expect.push(m[1].trim()); continue; }
+    if ((m = l.match(/^##\s*(?:장비\s*:?\s*)?(\S+)\s*$/))) { sec = { dev: m[1], expect: [] }; cur.secs.push(sec); continue; }
+    if ((m = l.match(/^#\s*장비\s*:\s*(.+)$/))) { cur.devs = m[1].split(/[,/ ]+/).map(x => x.trim()).filter(Boolean); continue; }
+    if ((m = l.match(/^#\s*기대\s*:\s*(.+)$/))) { if (!sec) { sec = { dev: cur.devs[0] || null, expect: [] }; cur.secs.push(sec); } sec.expect.push(m[1].trim()); continue; }
+    if ((m = l.match(/^#\s*없음\s*:\s*(.+)$/))) { if (!sec) { sec = { dev: cur.devs[0] || null, expect: [] }; cur.secs.push(sec); } sec.expect.push('!' + m[1].trim()); continue; }
     if ((m = l.match(/^#\s*배점\s*:\s*([\d.]+)/))) { cur.score = +m[1]; continue; }
     if (l.trim() && !/^\s*#/.test(l)) cur.cmds.push(l);
   }
-  const rep = [`# ${path.basename(f)} 채점 출력 (${new Date().toLocaleString('ko-KR')})`, '# Packet Tracer 파일의 장비별 running-config 기준 판정 (show 결과가 필요한 항목은 PT에서 직접 확인)'];
+  const rep = [`# ${path.basename(f)} 채점 출력 (${new Date().toLocaleString('ko-KR')})`, '# Packet Tracer 파일의 장비별 running-config(+vlan.dat) 기준 판정 (show 결과가 필요한 항목은 PT에서 직접 확인)'];
   const sum = [`# ${path.basename(f)} 채점 요약  O=맞음 X=틀림 -=판정 없음 수동=직접 확인`]; let tot = 0, got = 0, man = 0;
   for (const b of blocks) {
-    const c = cfgOf(b.dev); tot += b.score;
-    rep.push('', `===== ${b.no}번 · 장비: ${b.dev || '?'} =====`, ...b.cmds.map(x => `(채점 명령) ${x}`));
-    let r;
-    if (!c) { r = '수동'; man++; rep.push('(파일에서 이 장비의 설정을 찾지 못함 — PT에서 직접 확인)'); }
-    else if (!b.expect.length) { r = '-'; man++; rep.push('(기대 줄 없음 — 아래 설정 보고 판단)', c); }
+    tot += b.score; const devs = b.secs.length ? b.secs.map(x => x.dev) : b.devs;
+    rep.push('', `===== ${b.no}번 · 장비: ${devs.join(', ') || '?'} =====`, ...b.cmds.map(x => `(채점 명령) ${x}`));
+    let r, miss = [];
+    if (!b.secs.length) { r = '-'; man++; rep.push('(기대 줄 없음 — PT에서 직접 확인)'); }
     else {
-      const miss = b.expect.filter(e => !new RegExp(e, 'im').test(c)); r = miss.length ? 'X' : 'O'; if (!miss.length) got += b.score;
-      rep.push(...b.expect.map(e => `${new RegExp(e, 'im').test(c) ? '  ✓' : '  ✗'} ${e}`), `[판정] ${r}`);
+      let noCfg = false;
+      for (const s of b.secs) {
+        const c = cfgOf(s.dev); rep.push(`--- ${s.dev}`);
+        if (!c) { noCfg = true; rep.push('(파일에서 이 장비의 설정을 찾지 못함)'); continue; }
+        for (const e of s.expect) { const neg = e.startsWith('!'), re = neg ? e.slice(1) : e; const ok = new RegExp(re, 'im').test(c) !== neg; if (!ok) miss.push(`${s.dev}: ${e}`); rep.push(`${ok ? '  ✓' : '  ✗'} ${e}`); }
+      }
+      r = noCfg ? '수동' : miss.length ? 'X' : 'O'; if (r === 'O') got += b.score; if (r === '수동') man++;
+      rep.push(`[판정] ${r}`);
     }
-    sum.push(`${b.no.padStart(4)}번  ${r}  ${(b.dev || '?').padEnd(10)} ${String(b.score).padStart(4)}점`);
+    sum.push(`${b.no.padStart(4)}번  ${r}  ${devs.join(',').padEnd(14)} ${String(b.score).padStart(4)}점  ${miss.slice(0, 3).join(' / ')}`);
   }
-  sum.push(`합계(자동 판정): ${got} / ${tot}점   (판정 없음·수동 ${man}개)`);
+  sum.push(`합계(자동 판정): ${Math.round(got * 100) / 100} / ${Math.round(tot * 100) / 100}점   (판정 없음·수동 ${man}개)`);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, '채점출력.txt'), rep.join('\n') + '\n', 'utf8');
   fs.writeFileSync(path.join(out, '채점요약.txt'), sum.join('\n') + '\n', 'utf8');
   const cdir = path.join(out, 'configs'); fs.mkdirSync(cdir, { recursive: true });
-  for (const c of cs) if (c.config) fs.writeFileSync(path.join(cdir, c.name.replace(/[\\/:*?"<>|]/g, '_') + '.txt'), c.config + '\n', 'utf8');
+  for (const c of cs) if (c.config || c.extra) fs.writeFileSync(path.join(cdir, c.name.replace(/[\\/:*?"<>|]/g, '_') + '.txt'), [c.config, c.extra].filter(Boolean).join('\n') + '\n', 'utf8');
   console.log(sum.join('\n')); console.log(`saved: ${path.join(out, '채점출력.txt')}`);
 }
 
