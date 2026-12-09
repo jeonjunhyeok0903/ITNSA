@@ -52,12 +52,17 @@
   const STOPW = new Set('서비스 구성 확인 테스트 설정 검증 동작 항목 채점 기본 and the 및 구축 관리 인증 네트워크 내부 외부'.split(' '));
   const toks = s => ((s || '').toLowerCase().match(/[a-z][a-z0-9.+-]{1,}|[가-힣]{2,}/g) || []).filter(w => !STOPW.has(w));
 
-  function mapGrading(picks, grading, hostsDB, links, shared) {
+  function mapGrading(picks, grading, hostsDB, links, shared, exact) {
     const res = picks.map(() => []);
     const byTask = {};
     picks.forEach((p, i) => (byTask[p.task] = byTask[p.task] || []).push(i));
-    for (const [task, idxs] of Object.entries(byTask)) {
-      const g = grading[task]; if (!g) continue;
+    for (const [task, all] of Object.entries(byTask)) {
+      const g0 = grading[task]; if (!g0) continue;
+      // 수동 고정(data/module_grading.json exact): 그 모듈은 적힌 번호만 갖고, 적힌 번호는 같은 기출의 다른 모듈에 자동 연결하지 않는다
+      const fixed = new Set(Object.entries(exact || {}).filter(([id]) => id.startsWith(task + '-')).flatMap(([, ns]) => ns));
+      const idxs = all.filter(i => !(exact || {})[picks[i].id]);
+      for (const i of all) if ((exact || {})[picks[i].id]) res[i].push(...exact[picks[i].id].map(n => g0.items.find(x => x.no === n)).filter(Boolean));
+      const g = Object.assign({}, g0, { items: g0.items.filter(it => !fixed.has(it.no)) });
       // 연결 조건: 분류가 같거나, 채점 항목 제목 단어가 모듈 제목에 있음. 본문 언급(영문 기술명)은 동점 깨기용
       for (const it of g.items) {
         const ic = itemCat(it), it_t = toks(`${it.group} ${it.title}`), it_title = toks(it.title);
@@ -875,7 +880,12 @@
     // 분류는 제목 공백을 정리해 다시 매긴다("L1  및 L2 네트워킹"처럼 공백이 겹치면 L2 스위칭 대신 라우팅이 됐음). 뽑기 결과는 그대로
     const picks = res.picks.map(p => Object.assign({}, p, { cat: G.categorize({ title: String(p.title).replace(/\s+/g, ' '), host: p.host }) }));
     const shared = {};
-    const mapped = mapGrading(picks, data.grading, data.hosts, data.links, shared);
+    const mapped = mapGrading(picks, data.grading, data.hosts, data.links, shared, data.exact);
+    // 과제지에 없는데 원본 채점이 쓰는 주소(data/module_grading.json addr): 모듈 본문 끝에 원본 주소로 붙인다 → 아래 IP 대역 변환이 과제지·채점에 똑같이 적용
+    //  채점 연결(mapGrading)이 끝난 뒤에 붙여서 연결 결과에는 영향이 없다
+    const addrNotes = [];
+    picks.forEach((p, i) => { for (const a of (data.addr || {})[p.id] || []) { p.text = `${p.text || ''}
+${a.text}`; addrNotes.push({ i, a }); } });
     const counts = {}; picks.forEach(p => counts[p.task] = (counts[p.task] || 0) + 1);
     const baseTask = Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0][0];
 
@@ -1143,6 +1153,10 @@
       O.push('', '## IP 대역 변경', '', '| 기출 | 원래 대역 | 새 대역 |', '|---|---|---|');
       for (const [k, v] of Object.entries(R.map)) { const [t, g] = k.split('|'); O.push(`| ${t} | ${g}.x.x | ${v}.x.x |`); }
       for (const [k, v] of Object.entries(R.v6)) { const [t, g] = k.split('|'); O.push(`| ${t} | ${g}:: | ${v}:: |`); }
+    }
+    if (addrNotes.length) {
+      O.push('', '## 주소 지정 문장 (과제지에 대역이 안 나오는 주소를 채점이 써서 붙임 — data/module_grading.json addr)', '', '| # | 모듈 | 붙인 문장 | 근거 |', '|---|---|---|---|');
+      addrNotes.forEach(({ i, a }) => O.push(`| ${i + 1} | ${picks[i].task} ${picks[i].title} | ${rm(picks[i].task, a.text)} | ${String(a.src).replace(/\|/g, '\\|')} |`));
     }
     if (R) O.push('', fixedIp ? '- IP 대역: 고정 목록 사용(사설 10.10 → 10.20 → …, 공인 211.100 → 211.110 → …, 구역 연결 200.200.200.0/24)' : '- IP 대역: seed 난수로 새 대역');
     if (vmWant) {
