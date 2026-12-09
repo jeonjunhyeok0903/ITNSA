@@ -1,0 +1,79 @@
+// 2027 WSC 생성기·실습 회귀 테스트 — node tools/test/run.js  (실패가 있으면 종료 코드 1)
+//   1) VM 수 맞춤: 1~3과제 × VM 2,3,4,6,8 × seed 4개 → 지정 대수 이내, 한 요구사항 장비 합침 충돌 0, S2S VPN이면 라우터 2대 이상
+//   2) IP 대역 고정: VM 수 자동 패키지의 구간이 고정 목록(사설 10.x·172.20+, 공인 211.100+, 연결 200.200.200.0/24) 안
+//   3) 학습용 실습: 모든 주제가 만들어지고, 채점 번호마다 명령·# 기대:가 있고, IOS 기본값(exec-timeout 10 0)을 요구하지 않음
+// 패키지는 메모리에서만 만든다(tasks/에 쓰지 않음)
+'use strict';
+const fs = require('fs'), path = require('path');
+const ROOT = path.resolve(__dirname, '..', '..');
+const G = require(path.join(ROOT, 'tools/gen-core.js'));
+const P = require(path.join(ROOT, 'tools/package-core.js'));
+const X = require(path.join(ROOT, 'tools/practice-core.js'));
+const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
+const modsRaw = rd('modules.json'), mods = Array.isArray(modsRaw) ? modsRaw : modsRaw.modules;
+const data = { grading: rd('grading.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: null, topoImages: {} };
+const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
+const S2S = /S2S|site.?to.?site|사이트\s*간|\bGRE\b/i;
+
+let pass = 0; const fails = [];
+const ok = (cond, msg) => { if (cond) pass++; else fails.push(msg); };
+const quiet = fn => { const l = console.log, w = console.warn; console.log = console.warn = () => {}; try { return fn(); } finally { console.log = l; console.warn = w; } };
+
+// 1) VM 수 맞춤
+const isInfra3 = h => h.l2 || /router|firewall|isp|switch/.test(h.role);
+const isRouter = h => /router|firewall|isp/.test(h.role);
+let vmCases = 0;
+for (const sec of [1, 2, 3]) for (const vm of [2, 3, 4, 6, 8]) for (const seed of [1, 7, 42, 901]) {
+  const tag = `[VM] 과제${sec} VM${vm} seed${seed}`;
+  let res, pk;
+  try {
+    res = G.generate(mods, { section: sec, years: YEARS, seed, vmCount: vm, hosts: data.hosts, hostsOf: P.moduleRefs(data, sec) });
+    pk = quiet(() => P.buildPackage(res, data, { vmCount: vm, fixedIp: true }));
+  } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); continue; }
+  vmCases++;
+  const vmHosts = pk.topo.hosts.filter(h => sec !== 3 || !isInfra3(h));
+  ok(vmHosts.length <= vm, `${tag}: VM ${vmHosts.length}대 > ${vm}대 (${vmHosts.map(h => h.name).join(', ')})`);
+  ok(!(pk.vmInfo.conflicts || []).length, `${tag}: 합침 충돌 ${JSON.stringify(pk.vmInfo.conflicts)}`);
+  ok(res.picks.length > 0, `${tag}: 요구사항 0개`);
+  if (sec !== 3 && res.picks.some(p => S2S.test(`${p.title}\n${p.text || ''}`)))
+    ok(pk.topo.hosts.filter(isRouter).length >= 2, `${tag}: S2S VPN인데 라우터 ${pk.topo.hosts.filter(isRouter).length}대`);
+}
+
+// 2) IP 대역 고정 (VM 수 자동)
+const fixedNet = net => {
+  const [a, b] = net.split('.').map(Number);
+  return a === 10 || (a === 172 && b >= 20) || (a === 211 && b >= 100) || net.startsWith('200.200.200.') || (a === 192 && b === 168);
+};
+for (const sec of [1, 2, 3]) for (const seed of [1, 7, 42]) {
+  const tag = `[IP] 과제${sec} seed${seed}`;
+  try {
+    const res = G.generate(mods, { section: sec, years: YEARS, seed });
+    const pk = quiet(() => P.buildPackage(res, data, { fixedIp: true }));
+    const bad = [...new Set(pk.topo.hosts.flatMap(h => (h.ifs || []).map(f => f.net)).filter(n => n && !fixedNet(n)))];
+    ok(!bad.length, `${tag}: 고정 목록 밖 구간 ${bad.join(', ')}`);
+  } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
+}
+
+// 3) 학습용 실습 주제
+let topics = 0;
+for (const sec of [1, 2, 3]) for (const t of X.list(sec)) {
+  const tag = `[실습] 과제${sec} ${t.id}`;
+  try {
+    const pk = quiet(() => X.build({ section: sec, topics: [...(t.deps || []), t.id] }));
+    topics++;
+    const blocks = pk.scriptTxt.split(/^# (\d+)번\s*$/m).slice(1);
+    ok(blocks.length > 0, `${tag}: 채점 번호 없음`);
+    for (let i = 0; i < blocks.length; i += 2) {
+      const body = blocks[i + 1];
+      const cmds = body.split('\n').filter(l => l.trim() && !l.startsWith('#'));
+      ok(cmds.length > 0, `${tag} ${blocks[i]}번: 명령 없음`);
+      ok(/^# 기대:/m.test(body), `${tag} ${blocks[i]}번: # 기대: 없음`);
+    }
+    ok(!/exec-timeout 10 0/.test(pk.scriptTxt), `${tag}: IOS 기본값 exec-timeout 10 0을 채점(running-config에 안 나옴)`);
+    ok(pk.taskMd && pk.gradeMd && pk.answerMd, `${tag}: 과제지·채점기준표·모범답안 중 빈 것`);
+  } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
+}
+
+console.log(`VM 수 맞춤 ${vmCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
+if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
+console.log('모두 통과');
