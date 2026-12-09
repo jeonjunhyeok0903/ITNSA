@@ -234,7 +234,7 @@
         const infra = /router|firewall|isp/.test(h.role);
         const l2 = !!(h.uplink && h.uplink.length); // IP 구간 없이 다른 장비에 매달린 L2 스위치(hosts.manual uplink)
         if (!ref && !infra && !l2) continue;
-        all.push({ task, ref, name: h.name, role: h.role, note: h.note || '',
+        all.push({ task, ref, name: h.name, role: h.role, note: h.note || '', os: h.os || '',
           ip4: l2 ? [] : (h.ip4 || []).map(x => tx(task, x)), ip6: (h.ip6 || []).map(x => tx(task, x)),
           mgmt: (h.mgmt || []).map(x => tx(task, x)), uplink: h.uplink || [], via: h.via || '', l2,
           dhcp: !!h.dhcp, lan: h.lan ? tx(task, h.lan) : '', merged: !!h.merged });
@@ -769,6 +769,47 @@
       return m ? '#'.repeat(Math.min(6, m[1].length + by)) + ' ' + head(m[2]) : l;
     }).join('\n');
   }
+  // ── 구역 연결 일반 템플릿: data/backbone.json 항목이 없는 경계 ISP·라우터 (방화벽은 수작업) ──
+  //  OS = hosts의 os 또는 섹션 기본(1과제 linux, 2과제 windows, 3과제 ios). 새 NIC 이름은 기존 인터페이스 수 기준 예시
+  const LNX_NIC = ['ens33', 'ens37', 'ens38', 'ens39', 'ens40', 'ens41', 'ens42', 'ens43'];
+  const maskOf = len => [0, 1, 2, 3].map(i => 256 - 2 ** (8 - Math.max(0, Math.min(8, len - i * 8)))).join('.');
+  function backboneCfg(os, n, ip, routes, isGw) {
+    if (os === 'windows') {
+      const nic = `Ethernet${n}`;
+      if (!isGw) return routes.map(r => `route -p add ${r.net.split('/')[0]} mask ${maskOf(+r.net.split('/')[1])} ${r.via}`);
+      return [`# 새 NIC 이름은 Get-NetAdapter로 확인(예: ${nic})`, `New-NetIPAddress -InterfaceAlias ${nic} -IPAddress ${ip} -PrefixLength 24`, 'Set-NetIPInterface -Forwarding Enabled',
+        ...routes.map(r => `New-NetRoute -DestinationPrefix ${r.net} -InterfaceAlias ${nic} -NextHop ${r.via} | Out-Null`),
+        '# NAT 예외: RRAS NAT는 공용으로 지정한 인터페이스에만 적용 — 새 NIC는 NAT 인터페이스로 추가하지 않는다'];
+    }
+    if (os === 'ios') {
+      const rt = routes.map(r => `ip route ${r.net.split('/')[0]} ${maskOf(+r.net.split('/')[1])} ${r.via}`);
+      if (!isGw) return rt;
+      return [`! 새 인터페이스 이름은 show ip interface brief로 확인(예: GigabitEthernet0/${n})`, `interface GigabitEthernet0/${n}`, ` ip address ${ip} 255.255.255.0`, ' no shutdown', 'exit', ...rt,
+        '! NAT 예외: 새 인터페이스에 ip nat inside/outside를 걸지 않으면 백본 쪽 트래픽은 변환하지 않는다'];
+    }
+    if (!isGw) return ['# 영구 적용은 /etc/network/interfaces의 해당 인터페이스에 up 줄로', ...routes.map(r => `ip route add ${r.net} via ${r.via}`)];
+    const nic = LNX_NIC[n] || `ens${33 + n}`;
+    return [`# 새 NIC 이름은 ip -br a로 확인(예: ${nic})`, "cat >> /etc/network/interfaces <<'EOF'", `auto ${nic}`, `iface ${nic} inet static`, `    address ${ip}/24`,
+      ...routes.map(r => `    up ip route add ${r.net} via ${r.via}`), 'EOF', `ifup ${nic}`,
+      "echo 'net.ipv4.ip_forward=1' > /etc/sysctl.d/90-backbone.conf && sysctl --system",
+      '# NAT 예외: iptables NAT를 쓰는 장비면 백본으로 나가는 트래픽은 변환하지 않는다', `iptables -t nat -I POSTROUTING 1 -o ${nic} -j ACCEPT`];
+  }
+  function genericBackbone(gw, routes, osOf, topo) {
+    const f = gw.ifs.find(x => x.extra), n = gw.ifs.filter(x => !x.extra).length, os = osOf(gw);
+    const block = (o, lines) => lines.length ? ['```' + (o === 'windows' ? 'powershell' : o === 'linux' ? 'bash' : ''), ...lines, '```', ''] : [];
+    const out = [`#### ${gw.name} (${(gw.src || []).join('+')}) — 백본 ${f.ip}/24`, '', `> 일반 템플릿(역할 ${gw.role} · OS ${os}) 자동 생성 · 새 NIC 이름은 예시 · 실검증 전`, '',
+      `${gw.name} — 새 NIC를 ${topo.backbone} 구간에 연결, 다른 구역 대역은 그 구역 경계 장비로`, '', ...block(os, backboneCfg(os, n, f.ip, routes, true))];
+    // 같은 구역에서 경계 장비와 구간을 공유하는 장비: 다른 구역 대역을 경계 장비 쪽으로
+    const gwNets = new Map(gw.ifs.filter(x => !x.extra && x.ip !== 'DHCP').map(x => [x.net, x.ip])), zone = new Set(f.zone || []);
+    const nbrs = topo.hosts.filter(h => h !== gw && /^(router|isp|firewall)$/.test(h.role) && !h.ifs.some(x => x.extra) && h.ifs.some(x => gwNets.has(x.net)) && h.ifs.every(x => zone.has(x.net)));
+    for (const h of nbrs) {
+      const via = gwNets.get(h.ifs.find(x => gwNets.has(x.net)).net);
+      if (h.role === 'firewall') { out.push(`- ⚠ ${h.name}(방화벽): 다른 구역 대역을 ${via}(${gw.name})로 보내는 경로와 허용 정책은 직접 추가`, ''); continue; }
+      out.push(`${h.name} — 다른 구역 대역을 ${gw.name}(${via})로`, '', ...block(osOf(h), backboneCfg(osOf(h), 0, null, routes.map(r => ({ net: r.net, via })), false)));
+    }
+    return out;
+  }
+
   function buildSolution(c) {
     const { sec, res, picks, mapped, flat, rm, topo, SOL, hostsTx, extend, baseTask, backbone: BB } = c;
     const newNo = {}; flat.forEach(f => { if (!f.src.placeholder) (newNo[`${f.task}|${f.src.no}`] = newNo[`${f.task}|${f.src.no}`] || []).push(f.no); }); // 나눈 항목은 새 번호가 여럿
@@ -833,11 +874,14 @@
         //  {ip}=이 장비 백본 주소, {bb}=백본 대역, {net}/{via}가 있는 줄은 다른 구역 대역마다 반복(via = 그 구역 경계 장비 백본 주소)
         const entryOf = h => { for (const t of h.src || []) for (const [k, v] of Object.entries(BB || {})) { const [kt, kn] = k.split('|'); if (kt === t && rm(t, kn).toLowerCase() === h.name.toLowerCase()) return { task: t, e: v }; } return null; };
         const others = h => gws.filter(g => g !== h).flatMap(g => { const f = g.ifs.find(x => x.extra); return (f.zone || []).map(net => ({ net, via: f.ip })); });
-        const missing = gws.filter(h => !entryOf(h));
+        // 수작업 항목이 없으면 ISP·라우터는 일반 템플릿(genericBackbone), 방화벽은 정책·NAT가 장비마다 달라 수작업 필요로 남김
+        const osOf = h => h.os || (sec === 2 ? 'windows' : sec === 3 ? 'ios' : 'linux');
+        const missing = gws.filter(h => !entryOf(h) && h.role === 'firewall');
         L.push(`### 0-1b. 구역 연결 — 섞은 기출 구역을 \`${topo.backbone}\` 구간(INTERNET)으로 잇기`, '');
         L.push(`- 경계 장비: ${gws.map(h => `${h.name} ${h.ifs.find(f => f.extra).ip}/24`).join(', ')} (새 NIC를 이 구간에 연결)`, '');
         for (const h of gws) {
-          const got = entryOf(h); if (!got) continue;
+          const got = entryOf(h);
+          if (!got) { if (h.role !== 'firewall') L.push(...genericBackbone(h, others(h), osOf, topo)); continue; }
           const { task, e } = got, ip = h.ifs.find(f => f.extra).ip, routes = others(h);
           L.push(`#### ${h.name} (${task}) — 백본 ${ip}/24`, '', `> 근거: ${e.src} · 실검증 전`, '');
           for (const st of e.steps) {
@@ -854,7 +898,7 @@
         }
         if (missing.length) {
           todo++;
-          L.push(`**${TODO}** ${missing.map(h => `${h.name}(${(h.src || []).join('+')})`).join(', ')}: data/backbone.json에 연결 절이 없습니다.`, '');
+          L.push(`**${TODO}** ${missing.map(h => `${h.name}(${(h.src || []).join('+')})`).join(', ')}: 방화벽이라 일반 템플릿을 쓰지 않습니다(정책·NAT가 장비마다 다름) — data/backbone.json에 연결 절을 쓰세요.`, '');
           L.push('- 새 NIC에 위 백본 주소, 다른 구역 대역으로 가는 정적 경로 추가, NAT를 쓰는 장비는 상대 구역 대역을 NAT 예외로, 기본 차단 정책이면 백본 인터페이스 허용 규칙 추가', '- 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders 추가', '');
         }
       }
