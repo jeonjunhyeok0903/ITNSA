@@ -98,7 +98,7 @@ function build() {
   const byHost = {};
   for (const s of steps) { if (s.type !== 'ios' || !s.host) continue; const k = s.host.toLowerCase(); (byHost[k] = byHost[k] || []).push(s.text.replace(/\r/g, '')); }
   for (const k of Object.keys(byHost)) if (!T.nodes.find(n => n.label.toLowerCase() === k)) warn.push(`모범답안 장비 ${k}가 토폴로지에 없음`);
-  const add = []; let snoopLate = false;
+  const add = [];
   for (const n of T.nodes) {
     if (!IOS.test(n.def)) continue;
     const ans = (byHost[n.label.toLowerCase()] || []).join('\n!\n');
@@ -112,24 +112,13 @@ function build() {
     if (n.def === 'iosvl2' && lines.some(l => /^vlan \d/.test(l))) {
       const modes = lines.filter(l => /^vtp mode /.test(l)), last = modes.length ? modes[modes.length - 1] : 'vtp mode server';
       lines = ['vtp mode transparent', ...lines.filter(l => !/^vtp mode /.test(l))];
-      if (!/transparent/.test(last)) lines.push(last); // off도 되돌린다(빠뜨리면 transparent로 남음 — 03-hq 실측)
+      if (!/transparent|off/.test(last)) lines.push(last);
     }
-    // iosvl2는 startup-config의 전역 `ip dhcp snooping …` 줄을 부팅 때 버린다(trust·DAI 줄은 남음, 03-hq 실측)
-    // → 부팅 후 push로 넣고, DHCP 클라이언트는 그 뒤 인터페이스를 껐다 켜서 바인딩이 생기게 한다
-    let late = [];
-    if (n.def === 'iosvl2') { late = lines.filter(l => /^(no )?ip dhcp snooping\b/.test(l)); lines = lines.filter(l => !/^(no )?ip dhcp snooping\b/.test(l)); if (late.length) snoopLate = true; }
     let size = 0, cut = lines.length;
     for (let j = 0; j < lines.length; j++) { size += Buffer.byteLength(lines[j]) + 1; if (size > DAY0_MAX) { cut = j; while (cut > 0 && /^ /.test(lines[cut])) cut--; break; } }
     n.conf = lines.slice(0, cut).join('\n');
-    const rest = [...lines.slice(cut), ...late];
-    if (rest.length) { fs.mkdirSync(pushDir, { recursive: true }); fs.writeFileSync(path.join(pushDir, n.label + '.txt'), rest.join('\n') + '\n', 'utf8'); }
+    if (cut < lines.length) { fs.mkdirSync(pushDir, { recursive: true }); fs.writeFileSync(path.join(pushDir, n.label + '.txt'), lines.slice(cut).join('\n') + '\n', 'utf8'); }
     add.push(n);
-  }
-  // DHCP snooping을 부팅 후 넣는 랩이면, DHCP 클라이언트는 그 뒤(파일 이름 ~장비 → push 마지막) 인터페이스를 껐다 켜서 주소를 다시 받는다
-  if (snoopLate) for (const n of add) {
-    let cur = ''; const ifs = [];
-    for (const l of n.conf.split('\n')) { const m = /^interface (\S+)/.exec(l); if (m) cur = m[1]; else if (/^\S/.test(l)) cur = ''; else if (cur && /^ ip address dhcp\b/.test(l)) ifs.push(cur); }
-    if (ifs.length) { fs.mkdirSync(pushDir, { recursive: true }); fs.writeFileSync(path.join(pushDir, '~' + n.label + '.txt'), ifs.map(i => `interface ${i}\n shutdown\n no shutdown`).join('\n') + '\n', 'utf8'); }
   }
   // 관리망 노드
   let k = Math.max(...T.nodes.map(n => +n.id.slice(1))) + 1;
@@ -139,12 +128,13 @@ function build() {
   T.nodes.push(ext, sw); T.links.push({ n1: ext.id, n2: sw.id, i1: 'i0', i2: 'i0' });
   add.forEach((n, i) => { const f = ensureIf(n, mgmtIf(n.def)); T.links.push({ n1: n.id, n2: sw.id, i1: f.id, i2: `i${i + 1}` }); });
   T.title = opt('title') || `${T.title} (풀이 랩)`;
+  fs.mkdirSync(path.dirname(path.resolve(opt('out'))), { recursive: true });
   fs.writeFileSync(outF, emit(T), 'utf8');
   fs.writeFileSync(path.join(labDir, 'cml-mgmt.json'), JSON.stringify(mgmt, null, 1), 'utf8');
   console.log(`CML yaml: ${outF}`);
   console.log(`  관리 주소: ${Object.entries(mgmt).map(([a, b]) => `${a}=${b}`).join(' ')}`);
   for (const n of add) { const c = (byHost[n.label.toLowerCase()] || []).join('\n').split('\n').filter(l => l.trim()).length; console.log(`  ${n.label.padEnd(10)} 모범답안 ${c}줄${fs.existsSync(path.join(pushDir, n.label + '.txt')) ? ' (4KB 초과분은 부팅 후 push)' : ''}`); }
-  if (fs.existsSync(pushDir)) console.log(`  ⚠ 일부 설정이 day-0 한도(4KB)를 넘거나 부팅 후에 넣어야 함(iosvl2 DHCP snooping) → START 후 메뉴 P(또는 node cml.js push --dir "${labDir}")`);
+  if (fs.existsSync(pushDir)) console.log(`  ⚠ 일부 설정이 day-0 한도(4KB)를 넘음 → START 후 메뉴 P(또는 node cml.js push --dir "${labDir}")`);
   for (const w of warn) console.log('  ⚠ ' + w);
 }
 
@@ -152,8 +142,8 @@ function push() {
   const dir = path.resolve(opt('dir') || '.'), pd = path.join(dir, 'push');
   const mg = JSON.parse(fs.readFileSync(path.join(dir, 'cml-mgmt.json'), 'utf8'));
   if (!fs.existsSync(pd)) { console.log('넣을 설정 없음 (모두 day-0에 들어감)'); return; }
-  for (const f of fs.readdirSync(pd).sort((x, y) => (x[0] === '~') - (y[0] === '~') || x.localeCompare(y))) {
-    const dev = f.replace(/\.txt$/, '').replace(/^~/, ''); const lines = fs.readFileSync(path.join(pd, f), 'utf8').split('\n').filter(Boolean);
+  for (const f of fs.readdirSync(pd)) {
+    const dev = f.replace(/\.txt$/, ''); const lines = fs.readFileSync(path.join(pd, f), 'utf8').split('\n').filter(Boolean);
     try {
       const out = execFileSync(process.execPath, [path.join(__dirname, 'tel.js'), mg[dev], 'conf t', ...lines, 'end'], { encoding: 'utf8', timeout: 300000, env: { ...process.env, IDLE: '1500' } });
       const errs = out.split('\n').filter(l => /^%|Invalid input/i.test(l.trim()));

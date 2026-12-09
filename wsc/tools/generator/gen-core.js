@@ -73,12 +73,12 @@
   const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
   function shuffle(r, arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-  // opts: { section, years:[..], count, seed, core:true, exclude:[cat...] }
+  // opts: { section, years:[..], count, seed, core:true, exclude:[cat...], skip:[모듈 id...] }
   function generate(allModules, opts) {
     const section = +opts.section;
     const seed = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
     const r = rng(seed);
-    const pool = prepare(allModules).filter(m => m.section === section && opts.years.map(Number).includes(m.year) && !(opts.exclude || []).includes(m.cat));
+    const pool = prepare(allModules).filter(m => m.section === section && opts.years.map(Number).includes(m.year) && !(opts.exclude || []).includes(m.cat) && !(opts.skip || []).includes(m.id));
     const byCat = {};
     for (const m of pool) (byCat[m.cat] = byCat[m.cat] || []).push(m);
     const count = +opts.count || DEFAULT_COUNT[section];
@@ -117,94 +117,13 @@
         if (alt.length) { yc[p.year]--; picks[i] = pick(r, alt); yc[picks[i].year] = (yc[picks[i].year] || 0) + 1; }
       }
     });
-    // VM(장비) 수 지정: 요구사항이 가리키는 장비가 그 대수 안에 들어오도록 모듈을 다시 고른다
-    let vmFit = null;
-    if (+opts.vmCount > 0 && opts.hosts) {
-      const f = fitVm(r, section, pool, byCat, chosenCats, count, +opts.vmCount, opts.hosts, opts.core !== false, +opts.maxTasks || DEFAULT_MAX_TASKS[section], opts.hostsOf);
-      picks = f.picks; vmFit = f.info;
-    }
     const per = Math.round((TOTAL[section] / Math.max(1, picks.length)) * 100) / 100;
     return {
-      seed, section, years: opts.years.map(Number).sort(), count: picks.length, ...(vmFit ? { vmFit } : {}),
+      seed, section, years: opts.years.map(Number).sort(), count: picks.length,
       poolSize: pool.length, availableCats: Object.keys(byCat).sort(),
       picks: picks.map(p => ({ id: p.id, task: p.task, year: p.year, cat: p.cat, host: p.host, title: p.title, text: p.text, chars: p.chars, ...(p.tables ? { tables: p.tables } : {}) })),
       estPointsEach: per, total: TOTAL[section],
     };
-  }
-
-  // ── VM 수 맞춤 ──
-  // 장비 종류: 3과제는 라우터·스위치가 CML 노드라 VM으로 세지 않는다(서버·PC만). 1·2과제는 모두 VM
-  const hostKind = (h, sec) => (h.l2 || h.role === 'switch') ? 'infra' : /^(router|firewall|isp)$/.test(h.role) ? (sec === 3 ? 'infra' : 'router') : h.role === 'client' ? 'client' : 'server';
-  const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const tableStr = m => Object.values(m.tables || {}).flatMap(t => (t.rows || []).flat().filter(Boolean).map(c => c.t)).join('\n');
-  // 모듈이 가리키는 장비(그 기출의 장비 이름이 담당 장비 칸·제목·본문·표에 나오면). 이름은 적힌 대소문자 그대로,
-  // 숫자·하이픈이 있는 이름(web01, a-edge)은 소문자 표기도 인정 — "Windows Server" 같은 일반 단어에 걸리지 않게
-  function moduleHosts(m, hostsOfTask, sec) {
-    const s = `${m.host || ''}\n${m.title}\n${m.text || ''}\n${tableStr(m)}`, out = new Set();
-    for (const h of hostsOfTask) {
-      if (hostKind(h, sec) === 'infra') continue;
-      const forms = [h.name]; if (/[\d-]/.test(h.name) && h.name !== h.name.toLowerCase()) forms.push(h.name.toLowerCase());
-      if (h.fqdn) forms.push(h.fqdn.split('.')[0]);
-      if (forms.some(f => f && new RegExp(`(^|[^A-Za-z0-9-])${reEsc(f)}(?![A-Za-z0-9-])`).test(s))) out.add(m.task + '|' + h.name);
-    }
-    return out;
-  }
-  // 고른 장비 집합이 실제로 차지하는 VM 수: 요구사항이 가리키는 장비 수
-  //  + (1·2과제) 그 기출들에 라우터·방화벽·ISP가 있는데 하나도 안 골랐으면 1 — 구성도에 기반 라우터는 늘 남고, 패키지가 하나로 합친다
-  function vmCost(K, tasks, hostsDB, sec) {
-    if (sec === 3) return K.size;
-    const kindOf = k => { const [t, n] = k.split('|'); const h = (hostsDB[t] || []).find(x => x.name === n); return h ? hostKind(h, sec) : 'server'; };
-    const hasRouter = [...tasks].some(t => (hostsDB[t] || []).some(h => hostKind(h, sec) === 'router'));
-    return K.size + (hasRouter && ![...K].some(k => kindOf(k) === 'router') ? 1 : 0);
-  }
-  // hostsOf: 모듈 → 장비 집합(package-core moduleRefs — 구성도와 같은 기준). 없으면 본문에서 직접 찾는다
-  function fitVm(r, sec, pool, byCat, chosenCats, count, want, hostsDB, useCore, maxTasks, hostsOf) {
-    const H = new Map(); for (const m of pool) H.set(m.id, hostsOf ? hostsOf(m) : moduleHosts(m, hostsDB[m.task] || [], sec));
-    // 사이트 간 VPN(S2S·GRE)은 본문에 장비 이름이 없어도 라우터 두 대가 있어야 성립 → 그 기출의 라우터 2대(ISP 아닌 것 먼저)를 장비로 잡는다.
-    // 라우터가 2대 안 되는 기출의 S2S 모듈은 쓰지 않는다(3과제는 라우터가 CML 장비라 해당 없음)
-    const S2S = /S2S|site.?to.?site|사이트\s*간|\bGRE\b/i;
-    if (sec !== 3) for (const m of pool) {
-      if (!S2S.test(`${m.title}\n${m.text || ''}`)) continue;
-      const rts = (hostsDB[m.task] || []).filter(h => hostKind(h, sec) === 'router').sort((a, b) => (a.role === 'isp') - (b.role === 'isp'));
-      const have = [...H.get(m.id)].filter(k => rts.some(h => m.task + '|' + h.name === k));
-      if (rts.length < 2) { H.set(m.id, null); continue; }
-      const add = rts.filter(h => !have.includes(m.task + '|' + h.name)).slice(0, Math.max(0, 2 - have.length));
-      const ns = new Set([...H.get(m.id), ...add.map(h => m.task + '|' + h.name)]); ns.graded = H.get(m.id).graded; H.set(m.id, ns);
-    }
-    const tasksOf = (K, extra) => new Set([...[...K].map(k => k.split('|')[0]), ...(extra || [])]);
-    // 분류 순서: 핵심 분류 → 나머지(seed 순서)
-    const cats = [...(useCore ? CORE[sec].filter(c => byCat[c]) : []), ...chosenCats.filter(c => !(useCore && CORE[sec].includes(c))),
-      ...shuffle(r, Object.keys(byCat).filter(c => c !== '기타' && !chosenCats.includes(c)))];
-    const tries = [];
-    // 기준 기출을 바꿔 가며 해 보고, 요구사항을 가장 많이 담은 조합에 가까운 것(1개 차이까지) 중에서 seed로 하나 고른다
-    const starts = shuffle(r, [...new Set(pool.map(m => m.task))]);
-    for (const start of starts) {
-      const K = new Set(), tasks = new Set([start]), picks = [];
-      for (const pass of [0, 1]) for (const c of cats) {
-        if (picks.length >= count) break;
-        if (picks.some(p => p.cat === c)) continue;
-        // 장비를 하나도 안 가리키는 모듈은 장비를 내준 기출(또는 기준 기출)에서만 — 다른 기출 것은 어느 장비에 할지 알 수 없다
-        const hostTasks = tasksOf(K, [start]);
-        //  장비도 안 가리키고 기출 채점 항목도 없는 모듈은 어디에 하고 어떻게 채점할지 알 수 없어 뺀다
-        let cand = byCat[c].filter(m => { const h = H.get(m.id); return h && (pass === 0 ? m.task === start : true) && !picks.includes(m) && (h.size || (hostTasks.has(m.task) && h.graded !== false)); });
-        cand = cand.map(m => { const K2 = new Set([...K, ...H.get(m.id)]); const T2 = tasksOf(K2, [...tasks, m.task]); return { m, K2, T2, cost: vmCost(K2, T2, hostsDB, sec), add: K2.size - K.size }; })
-          .filter(x => x.cost <= want && x.T2.size <= maxTasks);
-        if (!cand.length) continue;
-        // 기출 채점 항목이 연결되는 모듈 먼저(장비를 적게 가리키는 모듈을 고르다 보면 채점 항목 없는 모듈로 쏠림)
-        // → 새로 늘어나는 장비가 가장 적은 것 → 그중 담당 장비가 드러나는 것(장비를 하나도 안 가리키는 모듈은 어디에 할지 모호) 우선
-        const graded = cand.filter(x => H.get(x.m.id).graded);
-        if (graded.length) cand = graded;
-        const minAdd = Math.min(...cand.map(x => x.add));
-        const tied = cand.filter(x => x.add === minAdd), named = tied.filter(x => H.get(x.m.id).size);
-        const pick = shuffle(r, named.length ? named : tied)[0];
-        picks.push(pick.m); for (const k of pick.K2) K.add(k); for (const t of pick.T2) tasks.add(t);
-      }
-      tries.push({ n: picks.length, picks, K, tasks: new Set(picks.map(p => p.task)) });
-    }
-    const top = Math.max(...tries.map(t => t.n));
-    const best = shuffle(r, tries.filter(t => t.n >= top - 1 && t.n > 0))[0] || tries[0];
-    const info = { want, hosts: [...best.K], tasks: [...best.tasks], cost: vmCost(best.K, best.tasks, hostsDB, sec), wanted: count };
-    return { picks: best.picks, info };
   }
 
   const SECTION_NAME = { 1: 'Linux Environments', 2: 'Windows Environments', 3: 'Network Environments', 4: 'Secret Challenges' };

@@ -54,7 +54,7 @@
 <body>
 <header>
   <div><h1>2027 WSC — 랜덤 과제 생성기</h1><div class="sub" id="built"></div></div>
-  <nav><button data-tab="gen" class="on">대회 과제 (기출 섞기)</button><button data-tab="prac">학습용 실습</button><button data-tab="sum">과제별 요약</button></nav>
+  <nav><button data-tab="gen" class="on">랜덤 생성</button><button data-tab="sum">과제별 요약</button></nav>
 </header>
 <main>
   <section id="tab-gen">
@@ -68,11 +68,6 @@
         <div class="field"><label>섞을 기출 수(최대)</label><input type="number" id="maxTasks" min="1" max="6"></div>
         <div class="field"><label>seed (비우면 랜덤)</label><input type="text" id="seed" placeholder="예: 2027"></div>
         <div class="field"><label>핵심 서비스 포함</label><div class="chips"><span class="chip on" id="core">매년 나온 핵심 분류 반드시 포함</span></div></div>
-      </div>
-      <div class="row" style="margin-top:14px">
-        <div class="field"><label>VM(장비) 수 (비우면 자동)</label><input type="number" id="vms" min="1" max="30" placeholder="자동"></div>
-        <div class="field"><label>IP 대역</label><div class="chips"><span class="chip on" id="fixIp">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</span></div></div>
-        <div class="field" style="max-width:520px"><label>&nbsp;</label><div class="meta" style="margin:0">VM 수를 정하면 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 라우터는 하나로 합침, 3과제는 서버·PC만 셈). 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></div>
       </div>
       <div class="field" style="margin-top:14px"><label>제외할 분류 (클릭해서 끄기)</label><div class="chips" id="cats"></div></div>
       <div class="actions"><button class="btn" id="go">랜덤 과제 생성</button></div>
@@ -111,41 +106,6 @@
     </div>
   </section>
 
-  <section id="tab-prac" class="hidden">
-    <div class="panel">
-      <div class="row">
-        <div class="field"><label>과제(섹션)</label><div class="chips" id="prSec"></div></div>
-        <div class="field"><label>VM(장비) 수 (비우면 자동)</label><input type="number" id="prVms" min="1" max="8" placeholder="자동"></div>
-      </div>
-      <div class="field" style="margin-top:14px"><label>실습 주제 (여러 개 선택 — 먼저 필요한 주제는 자동으로 같이 들어감)</label><div class="chips" id="prTopics"></div></div>
-      <div class="actions"><button class="btn" id="prGo">실습 과제 만들기</button><button class="btn ghost" id="prAll">전체 선택</button><button class="btn ghost" id="prNone">선택 해제</button></div>
-      <p class="meta">기출을 섞지 않고 주제별로 직접 만든 짧은 연습 과제입니다(예: NAT 설정, AD 구성). 대회 과제와 같은 양식(과제지·채점기준표·채점스크립트·모범답안)이고 IP 대역은 고정입니다 — 1과제 10.10.10.0/24 + 외부 211.100.10.0/24, 2과제 10.20.10.0/24, 3과제 10.30.x.0 + 211.100.30.0/30. 명령줄: <code>node tools/practice.js --section 1 --topics nat,dns [--vms 3]</code> → <code>tasks/&lt;N&gt;과제/P-…/</code> (과제풀이 run.ps1로 랩 구성·채점)</p>
-    </div>
-    <div class="panel pkg hidden" id="prPkg">
-      <h3 id="prTitle">학습용 실습 과제</h3>
-      <div class="meta" id="prMeta"></div>
-      <div class="actions">
-        <button class="btn" id="qTask">과제지 PDF</button>
-        <button class="btn" id="qGrade">채점기준표 PDF</button>
-        <button class="btn" id="qScript">채점스크립트 .txt</button>
-        <button class="btn" id="qSol">모범답안 .md</button>
-        <span class="grp">원본</span>
-        <button class="btn ghost small" id="qmTask">과제지.md</button>
-        <button class="btn ghost small" id="qmGrade">채점기준표.md</button>
-        <button class="btn ghost small" id="qmSrc">출처.md</button>
-        <button class="btn ghost small" id="qmTopo">구성도 그림</button>
-        <button class="btn ghost small" id="qmJson">토폴로지.json</button>
-        <button class="btn ghost small hidden" id="qmYaml">토폴로지.yaml (CML)</button>
-        <span class="grp">미리보기</span>
-        <button class="btn ghost small" id="qvTask">과제지</button>
-        <button class="btn ghost small" id="qvGrade">채점기준표</button>
-        <button class="btn ghost small" id="qvScript">스크립트</button>
-        <button class="btn ghost small" id="qvSol">모범답안</button>
-      </div>
-      <iframe id="qView" class="hidden"></iframe>
-    </div>
-  </section>
-
   <section id="tab-sum" class="hidden">
     <div class="panel"><div class="row">
       <div class="field"><label>과제</label><div class="chips" id="fSec"></div></div>
@@ -159,7 +119,7 @@
 <script src="data.js"></script>
 <script src="gen-core.js"></script>
 <script src="package-core.js"></script>
-<script src="practice-core.js"></script>
+<script src="conflict-core.js"></script>
 <script>
 (function () {
   const D = window.WSC_DATA, G = window.WSCGen;
@@ -174,11 +134,12 @@
   // 탭
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-    for (const t of ['gen', 'prac', 'sum']) $('tab-' + t).classList.toggle('hidden', b.dataset.tab !== t);
+    $('tab-gen').classList.toggle('hidden', b.dataset.tab !== 'gen');
+    $('tab-sum').classList.toggle('hidden', b.dataset.tab !== 'sum');
   });
 
   // 상태
-  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null, fixIp: true };
+  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null };
   function chip(parent, label, on, onclick, cls) { const c = document.createElement('span'); c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.onclick = onclick; parent.appendChild(c); return c; }
   function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = G.DEFAULT_COUNT[s]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; drawSections(); drawCats(); }); }
   function drawYears() { $('years').innerHTML = ''; for (const y of YEARS) chip($('years'), y + (y === 2022 ? ' (채점지X)' : ''), st.years.has(y), () => { st.years.has(y) ? st.years.delete(y) : st.years.add(y); drawYears(); drawCats(); }); }
@@ -192,8 +153,6 @@
     }
   }
   $('core').onclick = () => { st.core = !st.core; $('core').classList.toggle('on', st.core); $('core').textContent = st.core ? '매년 나온 핵심 분류 반드시 포함' : '핵심 분류 강제 안 함'; };
-  $('fixIp').onclick = () => { st.fixIp = !st.fixIp; $('fixIp').classList.toggle('on', st.fixIp); $('fixIp').textContent = st.fixIp ? '고정 (사설 10.10→10.20…, 공인 211.100→211.110…)' : 'seed마다 랜덤 대역'; if (st.res) buildPkg(); };
-  $('vms').onchange = () => { if (st.res) gen(String(st.res.seed).replace('*', '')); };
   $('count').value = G.DEFAULT_COUNT[1]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[1];
   drawSections(); drawYears(); drawCats();
 
@@ -202,9 +161,7 @@
     $('result').classList.remove('hidden');
     const ys = {}; r.picks.forEach(p => ys[p.year] = (ys[p.year] || 0) + 1);
     $('resMeta').innerHTML = `seed <b>${r.seed}</b> · ${SEC[r.section]} · 모듈 ${r.picks.length}개 (후보 ${r.poolSize}) · 연도 분포 ${Object.entries(ys).map(([y, n]) => y + '×' + n).join(', ')} · 배점 합계 ${r.total}점`
-      + (r.vmFit ? ` · <b>VM ${r.vmFit.want}대 맞춤</b>: 요구사항이 쓰는 장비 ${r.vmFit.hosts.length ? r.vmFit.hosts.map(k => esc(k.split('|')[1])).join(', ') : '(기반 라우터만)'} (기출 ${r.vmFit.tasks.map(esc).join(', ')})`
-        + (r.picks.length < r.vmFit.wanted ? ` <span class="warn">· ${r.vmFit.want}대 안에서 쓸 수 있는 요구사항이 ${r.picks.length}개뿐(목표 ${r.vmFit.wanted}개) — VM 수를 늘리면 더 담김</span>` : '') : '')
-      + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '');
+      + (r.section === 3 || r.section === 4 ? '' : '') + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '');
     $('resBody').innerHTML = '';
     r.picks.forEach((p, i) => {
       const tr = document.createElement('tr');
@@ -212,11 +169,7 @@
         <td><details><summary>${p.host ? esc(p.host) + ' › ' : ''}${esc(p.title)}</summary><pre>${esc(p.text)}</pre></details></td>
         <td><button class="btn ghost small">다른 연도로</button></td>`;
       tr.querySelector('button').onclick = () => {
-        let alt = D.modules.filter(m => m.section === r.section && st.years.has(m.year) && m.cat === p.cat && m.id !== p.id);
-        if (r.vmFit) { // VM 수를 정했으면 지금 장비·기출 안에서만 바꾼다
-          const refs = window.WSCPkg.moduleRefs(D.pkg, r.section), K = new Set(r.vmFit.hosts), T = new Set(r.vmFit.tasks);
-          alt = alt.filter(m => T.has(m.task) && [...refs(m)].every(k => K.has(k)));
-        }
+        const alt = D.modules.filter(m => m.section === r.section && st.years.has(m.year) && m.cat === p.cat && m.id !== p.id);
         if (!alt.length) return toast('같은 분류의 다른 모듈이 없습니다');
         r.picks[i] = alt[Math.floor(Math.random() * alt.length)]; r.seed = r.seed + '*'; render();
       };
@@ -228,15 +181,12 @@
   // 출제 패키지 (package-core.js)
   let pk = null;
   function buildPkg() {
-    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg, { vmCount: +$('vms').value || 0, fixedIp: st.fixIp }); }
+    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg); }
     catch (e) { pk = null; $('pkg').classList.add('hidden'); console.error(e); return toast('패키지 생성 오류: ' + e.message); }
     $('pkg').classList.remove('hidden');
     const ph = pk.flat.filter(f => f.src.placeholder).length;
     $('pkgMeta').innerHTML = `기준 기출 <b>${esc(pk.baseTask)}</b> · 채점 항목 ${pk.flat.length}개` + (pk.topo ? ` · 장비 ${pk.topo.hosts.length}대 / 구간 ${pk.topo.segs.length}개` : ' · 4과제 원본 구성도')
-      + (pk.vmInfo && pk.vmInfo.want ? ` · VM ${pk.vmInfo.want}대 지정: ${pk.vmInfo.before}대 → ${pk.vmInfo.after}대` + (pk.vmInfo.after > pk.vmInfo.want ? ` <span class="warn">(라우터·방화벽·스위치는 합치지 않아 더 줄일 수 없음)</span>` : '') + (pk.merges.length ? ` — 합친 장비: ${pk.merges.map(m => esc(m[0] + ' ' + m[1] + '→' + m[2])).join(', ')}` : '')
-        + ((pk.vmInfo.conflicts || []).length ? ` <span class="warn">· 한 요구사항 안의 서로 다른 장비가 합쳐짐 ${pk.vmInfo.conflicts.length}건(${pk.vmInfo.conflicts.map(c => esc(c.names.join('+') + '→' + c.to)).join(', ')}) — 출처.md 확인</span>` : '') : '')
-      + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '')
-      + (pk.balance ? `<br>예상 소요 약 ${pk.balance.estMin}분(경기시간의 ${Math.round(pk.balance.ratio * 100)}%) · 항목당 ${pk.balance.perItem}점(기출 평균 ${pk.balance.avgPerItem}점)` + pk.balance.warn.map(w => ` <span class="warn">· ${esc(w)}</span>`).join('') : '');
+      + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '');
     if (!$('pView').classList.contains('hidden')) $('pView').srcdoc = viewHtml($('pView').dataset.kind);
   }
   const fname = (n, ext) => `${n}_${st.res.section}과제_${String(st.res.seed).replace('*', 'm')}.${ext}`;
@@ -267,69 +217,19 @@
   $('vScript').onclick = () => pk && view('script');
   $('vSol').onclick = () => pk && view('sol');
   $('pSol').onclick = () => pk && download(fname('모범답안', 'md'), pk.solutionMd, 'text/markdown;charset=utf-8');
-  // VM 수를 정하면 뽑기 단계에서 그 대수 안의 장비만 가리키는 요구사항을 고른다(gen-core fitVm + package-core moduleRefs)
-  function gen(seed) {
-    const vm = +$('vms').value || 0;
-    st.res = G.generate(D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl],
-      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null });
-    render();
-  }
   $('go').onclick = () => {
     if (!st.years.size) return toast('연도를 하나 이상 선택하세요');
-    gen($('seed').value.trim());
+    // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음
+    const safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed: $('seed').value.trim(), core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable }, D.pkg);
+    st.res = safe.res;
+    if (!safe.ok) toast('충돌 없는 과제를 못 찾았습니다(' + safe.tries + '번 시도): ' + safe.issues.map(x => x.k).join(', ') + ' — 연도·분류를 바꿔 보세요');
+    else if (safe.tries > 1) toast('seed ' + safe.res.requestedSeed + '은 충돌이 있어 seed ' + safe.res.seed + '로 대체했습니다');
+    render();
   };
   const recipe = () => G.toRecipe(st.res);
   $('copyMd').onclick = () => copy(recipe());
   $('copyReq').onclick = () => copy(`/wsc-create 아래 랜덤 조합 레시피로 제${st.res.section}과제 출제안을 만들어줘. 레시피는 tasks/${st.res.section}과제/R-${String(st.res.seed).replace('*', 'm')}/레시피.md 로 저장하고 시작해.\n\n` + recipe());
   $('dlMd').onclick = () => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([recipe()], { type: 'text/markdown' })); a.download = `레시피_${st.res.section}과제_${st.res.seed}.md`; a.click(); };
-
-  // 학습용 실습 탭 (practice-core.js)
-  const PR = window.WSCPractice;
-  const ps = { sec: 1, sel: new Set(['l-nat']), pk: null };
-  function drawPrac() {
-    $('prSec').innerHTML = '';
-    for (const s of [1, 2, 3]) chip($('prSec'), s + '과제 ' + PR.LAB[s].name, ps.sec === s, () => { if (ps.sec === s) return; ps.sec = s; ps.sel = new Set([PR.list(s)[0].id]); drawPrac(); });
-    $('prTopics').innerHTML = '';
-    for (const t of PR.list(ps.sec)) {
-      const c = chip($('prTopics'), `${t.title} · ${t.lv} · ${t.min}분`, ps.sel.has(t.id), () => { ps.sel.has(t.id) ? ps.sel.delete(t.id) : ps.sel.add(t.id); drawPrac(); });
-      c.title = t.id + (t.deps.length ? ' (먼저: ' + t.deps.map(d => PR.T[d].title).join(', ') + ')' : '');
-    }
-  }
-  function buildPrac() {
-    if (!ps.sel.size) return toast('주제를 하나 이상 고르세요');
-    try { ps.pk = PR.build({ section: ps.sec, topics: [...ps.sel], vmCount: +$('prVms').value || 0 }); }
-    catch (e) { console.error(e); return toast('실습 과제 생성 오류: ' + e.message); }
-    const q = ps.pk;
-    $('prPkg').classList.remove('hidden');
-    $('prTitle').textContent = q.title.replace(/_/g, ' ');
-    $('prMeta').innerHTML = `폴더 이름 <b>${esc(q.slug)}</b> · 주제 ${q.topics.map(t => esc(PR.T[t].title)).join(', ')} · 장비 ${q.hosts.length}대 (${esc(q.hosts.join(', '))}) · ${q.total}점 · 예상 ${q.minutes}분 / 경기시간 ${esc(q.time)}`;
-    $('qmYaml').classList.toggle('hidden', !q.yaml);
-    if (!$('qView').classList.contains('hidden')) $('qView').srcdoc = qViewHtml($('qView').dataset.kind);
-  }
-  const qf = (n, ext) => `${n}_${ps.pk.slug}.${ext}`;
-  const pre = t => `<pre style="font:12px Consolas,'GulimChe',monospace;white-space:pre-wrap;margin:16px">${esc(t)}</pre>`;
-  const qViewHtml = k => k === 'grade' ? ps.pk.gradeHtml : k === 'script' ? pre(ps.pk.scriptTxt) : k === 'sol' ? pre(ps.pk.answerMd) : ps.pk.taskHtml;
-  function qView(kind) {
-    const f = $('qView');
-    if (!f.classList.contains('hidden') && f.dataset.kind === kind) { f.classList.add('hidden'); return; }
-    f.dataset.kind = kind; f.classList.remove('hidden'); f.srcdoc = qViewHtml(kind);
-  }
-  const Q = (id, fn) => $(id).onclick = () => ps.pk && fn(ps.pk);
-  Q('qTask', q => printDoc(q.taskHtml)); Q('qGrade', q => printDoc(q.gradeHtml));
-  Q('qScript', q => download(qf('채점스크립트', 'txt'), q.scriptTxt, 'text/plain;charset=utf-8'));
-  Q('qSol', q => download(qf('모범답안', 'md'), q.answerMd, 'text/markdown;charset=utf-8'));
-  Q('qmTask', q => download(qf('과제지', 'md'), q.taskMd, 'text/markdown;charset=utf-8'));
-  Q('qmGrade', q => download(qf('채점기준표', 'md'), q.gradeMd, 'text/markdown;charset=utf-8'));
-  Q('qmSrc', q => download(qf('출처', 'md'), q.sourceMd, 'text/markdown;charset=utf-8'));
-  Q('qmTopo', q => download(qf('토폴로지', 'svg'), q.svg, 'image/svg+xml'));
-  Q('qmJson', q => download(qf('토폴로지', 'json'), q.topoJson, 'application/json'));
-  Q('qmYaml', q => q.yaml && download(qf('토폴로지', 'yaml'), q.yaml, 'text/yaml;charset=utf-8'));
-  Q('qvTask', () => qView('task')); Q('qvGrade', () => qView('grade')); Q('qvScript', () => qView('script')); Q('qvSol', () => qView('sol'));
-  $('prGo').onclick = buildPrac;
-  $('prAll').onclick = () => { ps.sel = new Set(PR.list(ps.sec).map(t => t.id)); drawPrac(); };
-  $('prNone').onclick = () => { ps.sel.clear(); drawPrac(); };
-  $('prVms').onchange = () => { if (ps.pk) buildPrac(); };
-  if (PR) drawPrac(); else $('tab-prac').innerHTML = '<div class="panel warn">practice-core.js를 못 읽었습니다 — node tools/random_task.js --build 로 다시 만드세요</div>';
 
   // 요약 탭
   const fs = { sec: new Set([1, 2, 3, 4]), year: new Set(YEARS) };
