@@ -4,7 +4,7 @@
 //   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--all-modules] [--save]
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
-//   node tools/random_task.js --section 1 --seed 7 --package [--no-pdf] : tasks/<N>과제/R-<seed>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
+//   node tools/random_task.js --section 1 --seed 7 --package [--vms N] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -33,6 +33,7 @@ if (has('build')) {
   fs.writeFileSync(path.join(__dirname, 'generator/data.js'), 'window.WSC_DATA = ' + JSON.stringify(data) + ';\n', 'utf8');
   fs.copyFileSync(path.join(__dirname, 'gen-core.js'), path.join(__dirname, 'generator/gen-core.js'));
   fs.copyFileSync(path.join(__dirname, 'package-core.js'), path.join(__dirname, 'generator/package-core.js'));
+  fs.copyFileSync(path.join(__dirname, 'practice-core.js'), path.join(__dirname, 'generator/practice-core.js'));
   fs.copyFileSync(path.join(__dirname, 'conflict-core.js'), path.join(__dirname, 'generator/conflict-core.js'));
   // 더블클릭 한 번으로 열리도록 데이터·로직을 한 파일에 인라인한 배포본
   const tpl = fs.readFileSync(path.join(__dirname, 'generator/index.html'), 'utf8');
@@ -40,6 +41,7 @@ if (has('build')) {
     .replace('<script src="data.js"></script>', () => '<script>window.WSC_DATA = ' + JSON.stringify(data).replace(/<\/script/gi, '<\\/script') + ';</script>')
     .replace('<script src="gen-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'gen-core.js'), 'utf8') + '</script>')
     .replace('<script src="package-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'package-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="practice-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'practice-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="conflict-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'conflict-core.js'), 'utf8') + '</script>');
   fs.writeFileSync(path.join(ROOT, '랜덤과제생성기.html'), inline, 'utf8');
   console.log(`화면 데이터 생성: 모듈 ${data.modules.length}개 → tools/generator/data.js, 단일 파일 → 랜덤과제생성기.html`);
@@ -48,30 +50,33 @@ if (has('build')) {
 
 const section = +(arg('section') || 1);
 const years = (arg('years') || '2020,2021,2022,2023,2024,2025').split(',').map(Number);
+// --vms N: 장비(VM) 수 지정(덜 쓰인 서버·클라이언트를 합침), --random-ip: 고정 대역 대신 seed 난수 대역
+const popts = { vmCount: +arg('vms') || 0, fixedIp: !has('random-ip') };
 const CC = require('./conflict-core');
-const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable };
+const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: +arg('vms') || 0, hosts: +arg('vms') ? JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) : null, hostsOf: +arg('vms') ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) }, section) : null };
 let res, safe = null;
 if (has('no-gate')) res = G.generate(modules, genOpts);
 else { // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음
-  safe = CC.generateSafe(G, P, modules, genOpts, pkgData());
+  safe = CC.generateSafe(G, P, modules, genOpts, pkgData(), 0, popts);
   res = safe.res;
   if (!safe.ok) { console.error(`충돌 없는 과제를 ${safe.tries}번 시도해도 못 찾았습니다. 마지막 문제:`); safe.issues.forEach(x => console.error(`  - ${x.k}: ${x.msg}`)); console.error('--no-gate 로 검사 없이 만들 수 있지만 충돌이 있는 과제입니다.'); process.exit(2); }
   if (safe.tries > 1) console.log(`충돌 검사: seed ${res.requestedSeed}은 충돌이 있어 seed ${res.seed}로 대체했습니다 (${safe.tries}번째 시도). 이 seed를 그대로 넣으면 같은 과제가 나옵니다.`);
 }
 const md = G.toRecipe(res);
+const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` : ''));
 function topoJson(pk) { // vmlab(tools/vmlab/plan.js)가 읽는 장비·구간 정보
   const t = pk.topo; if (!t) return null;
   return JSON.stringify({ hosts: t.hosts.map(h => ({ name: h.name, role: h.role, dhcp: !!h.dhcp, via: h.via || '', l2: !!h.l2, ifs: (h.ifs || []).map(f => ({ ip: f.ip, len: f.len, net: f.net })) })), segs: t.segs.map(x => ({ net: x.net, members: x.members, backbone: !!x.backbone })), backbone: t.backbone || null }, null, 1);
 }
 if (has('topo-json')) { // 기존 출제안 폴더에 토폴로지.json만 쓴다 (다른 파일은 건드리지 않음)
-  const pk = P.buildPackage(res, pkgData()); const tj = topoJson(pk);
-  const dir = path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}`);
+  const pk = P.buildPackage(res, pkgData(), popts); const tj = topoJson(pk);
+  const dir = outDir();
   if (tj) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, '토폴로지.json'), tj, 'utf8'); console.log('토폴로지.json:', path.relative(ROOT, dir)); } else console.log('토폴로지 없음');
   process.exit(0);
 }
 if (has('package')) {
-  const pk = safe && safe.pk ? safe.pk : P.buildPackage(res, pkgData());
-  const dir = path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}`);
+  const pk = safe && safe.pk ? safe.pk : P.buildPackage(res, pkgData(), popts);
+  const dir = outDir();
   fs.mkdirSync(dir, { recursive: true });
   const w = (n, c) => fs.writeFileSync(path.join(dir, n), c, 'utf8');
   w('레시피.md', md); w('과제지.md', pk.taskMd); w('채점기준표.md', pk.gradeMd); w('채점스크립트.txt', pk.scriptTxt); w('출처.md', pk.sourceMd);
@@ -95,7 +100,7 @@ if (has('package')) {
   process.exit(0);
 }
 if (has('save')) {
-  const dir = path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}`);
+  const dir = outDir();
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, '레시피.md'), md, 'utf8');
   console.log('저장:', path.relative(ROOT, path.join(dir, '레시피.md')));

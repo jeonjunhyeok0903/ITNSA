@@ -60,8 +60,9 @@
   }
 
   // 충돌이 없는 과제가 나올 때까지 seed를 바꿔 다시 뽑는다. 첫 시도가 사용자가 준 seed.
+  // popts = buildPackage 옵션(vmCount, fixedIp)
   // 반환 res.seed = 실제 쓴 seed (그 seed를 직접 넣으면 같은 과제가 바로 나온다), res.requestedSeed = 처음 요청한 seed
-  function generateSafe(G, P, modules, opts, pkgData, maxTries) {
+  function generateSafe(G, P, modules, opts, pkgData, maxTries, popts) {
     const base = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
     const N = maxTries || 80;
     let best = null;
@@ -69,9 +70,9 @@
       const seed = k === 0 ? base : (base + k * 104729) % 100000000;
       const res = G.generate(modules, Object.assign({}, opts, { seed }));
       res.requestedSeed = base;
-      if (+res.section === 4) return { res, pk: P.buildPackage(res, pkgData), tries: 1, issues: [], ok: true };
+      if (+res.section === 4) return { res, pk: P.buildPackage(res, pkgData, popts), tries: 1, issues: [], ok: true };
       let pk, issues;
-      try { pk = P.buildPackage(res, pkgData); issues = check(pk); }
+      try { pk = P.buildPackage(res, pkgData, popts); issues = check(pk); }
       catch (e) { issues = [{ k: '생성 오류', msg: e.message }]; pk = null; }
       if (!issues.length) return { res, pk, tries: k + 1, issues, ok: true };
       if (!best || issues.length < best.issues.length) best = { res, pk, tries: k + 1, issues, ok: false };
