@@ -739,7 +739,11 @@
     const lbl = d => d.split('.').slice(-2)[0];
     if (canon.main && !canon.internal) canon.internal = /\.local$/.test(canon.main) ? canon.main : lbl(canon.main) + '.local';
     if (canon.internal && !canon.main) canon.main = /\.local$/.test(canon.internal) ? lbl(canon.internal) + '.com' : canon.internal;
-    for (const role of ROLES) if (!canon[role]) for (const t of order) { const d = ((T[t] || {}).domains || {})[role]; if (d) { canon[role] = d; break; } }
+    // 다른 역할의 정규 도메인으로 이미 쓰인 값은 건너뛴다(2025-1 기준 + 2020-1: other=worldskills.org를 쓰면 skill39.net→worldskills.org와 겹쳐 fw 2대가 한 이름이 됨)
+    const usedDom = d => Object.values(canon).some(v => v.toLowerCase() === d.toLowerCase());
+    //  섞은 기출에서 못 채우면 identity.json의 나머지 기출(이름 순)에서 채운다 — 비워 두면 원래 도메인이 그대로 남아 같은 충돌이 생김
+    const rest = Object.keys(T).filter(t => !order.includes(t)).sort();
+    for (const role of ROLES) if (!canon[role]) for (const t of [...order, ...rest]) { const d = ((T[t] || {}).domains || {})[role]; if (d && !usedDom(d)) { canon[role] = d; break; } }
     const keep = new Set((ID.keep || []).map(s => s.toLowerCase()));
     const per = {}, log = [];
     for (const t of order) {
