@@ -954,7 +954,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     const U = sec === 4 ? null : makeUnify(data.identity, Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || (a === baseTask ? -1 : b === baseTask ? 1 : a.localeCompare(b))));
     const rm = (task, s) => sec === 4 || s == null ? s : remapText(R, task, U.fn(task, renameText(task, String(s))));
     const hostsTx = {};
-    const fillHostsTx = () => { for (const [t, list] of Object.entries(data.hosts)) hostsTx[t] = list.map(h => Object.assign({}, h, { name: renameText(t, h.name), fqdn: h.fqdn && U ? U.fn(t, renameText(t, h.fqdn)) : h.fqdn,
+    const fillHostsTx = () => { for (const [t, list] of Object.entries(data.hosts)) hostsTx[t] = list.map(h => Object.assign({}, h, { name: /\./.test(h.name) && U ? U.fn(t, renameText(t, h.name)) : renameText(t, h.name), fqdn: /* 이름이 FQDN이면(2020-1 fw 2대) 본문과 같게 도메인 통일 */ h.fqdn && U ? U.fn(t, renameText(t, h.fqdn)) : h.fqdn,
       ...(h.uplink ? { uplink: h.uplink.map(n => renameText(t, n)) } : {}), ...(h.via ? { via: renameText(t, h.via) } : {}),
       ...((RENAME[t] || []).some(x => x[3] && x[0].toLowerCase() === h.name.toLowerCase()) ? { merged: true } : {}) })); };
     fillHostsTx();
