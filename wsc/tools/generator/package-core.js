@@ -1181,10 +1181,13 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     if (sol) O.push('', '## 모범답안 초안', '', `- 모범답안.md: 요구사항 ${picks.length}개 중 ${sol.linked}개에 기출솔루션 절을 연결, "(연결 구간 — 작성 필요)" ${sol.todo}곳`, '- 솔루션에만 나오는 주소 대역도 위 표에 함께 넣어 같은 규칙으로 바꿈');
     O.push('', '## 확인 필요', '','- NetBIOS 이름·인증서 주체(O=, OU=) 등 도메인에서 파생된 다른 이름은 자동으로 바꾸지 않음 → 출제 확정 전 확인','- 채점 항목 연결은 분류·키워드 기반 자동 연결 → 채점기준표에서 누락·중복 확인', '- 2022(채점지 없음)·2023(채점 명령이 그림) 항목은 채점 명령을 직접 보완해야 함');
 
+    // 채점용 장비(data/module_grading.json graders): 과제지 구성에 없어도 되는 장비 — 채점스크립트 장비 줄 아래에 메모
+    const graders = {}; for (const t of Object.keys(counts)) for (const [n, note] of Object.entries((data.graders || {})[t] || {})) graders[n.toLowerCase()] = note;
+    const scriptOut = []; for (const l of L.join('\n').split('\n')) { scriptOut.push(l); const m = l.match(/^# 장비:\s*(.+?)\s*$/); if (m && graders[m[1].toLowerCase()]) scriptOut.push(`# (${graders[m[1].toLowerCase()]})`); }
     const title = `제${sec}과제_${res.seed}`;
     return {
-      title, baseTask, flat, topo, merges, vmInfo, fixedIp, balance,
-      taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: L.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg,
+      title, baseTask, flat, topo, merges, vmInfo, fixedIp, balance, graders: Object.keys(graders),
+      taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: scriptOut.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg,
       taskHtml: page('과제지_' + title, toHtml(T)), gradeHtml: page('채점기준표_' + title, toHtml(S)),
     };
   }

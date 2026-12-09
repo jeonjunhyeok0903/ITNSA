@@ -46,7 +46,8 @@
     // 3. 채점 장비
     const dev = new Set();
     pk.scriptTxt.split('\n').forEach(l => { const m = l.match(/^# 장비:\s*(.+)$/); if (m) m[1].replace(/\([^)]*\)?/g, ' ').split(/[,/ ]+/).map(x => x.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '')).forEach(x => x && /[A-Za-z]/.test(x) && dev.add(x)); }); // 괄호 설명·한글 설명어는 장비 이름이 아님
-    const md = [...dev].filter(x => !known(x) && !/^(DHCP|없음|-)$/.test(x));
+    const graders = new Set((pk.graders || []).map(x => x.toLowerCase())); // 채점용 장비(data/module_grading.json graders)는 과제지에 없어도 됨
+    const md = [...dev].filter(x => !known(x) && !graders.has(x.toLowerCase()) && !/^(DHCP|없음|-)$/.test(x));
     if (md.length) out.push({ k: '채점 장비가 과제지에 없음', msg: md.slice(0, 5).join(', ') });
 
     // 4. 같은 장비·같은 파일 두 번
