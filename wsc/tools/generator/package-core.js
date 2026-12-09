@@ -223,6 +223,8 @@
   }
   const nameRe = n => new RegExp(`(^|[^A-Za-z0-9-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'i');
 
+  // 경계 후보 동률(라우터·방화벽이 원래 구성에서 같은 바깥 경계)일 때 라우터를 고를지
+  const FLIP_TIE = true;
   function buildTopology(picks, mapped, hostsDB, tx, r, only, fixed) {
     const tasks = [...new Set(picks.map(p => p.task))];
     const all = [];
@@ -303,15 +305,42 @@
     const comps = {};
     for (const h of hosts) if (h.ifs.length) (comps[find('h:' + h.name)] = comps[find('h:' + h.name)] || []).push(h);
     const groups = Object.values(comps);
-    let backbone = null;
+    let backbone = null; const gwInfo = []; // gwInfo: 방화벽이 경계로 뽑힌 구역의 분류(측정·출처용)
     if (groups.length > 1) {
       const [a, b, c] = fixed ? FIX_BACKBONE : [PUB_A[Math.floor(r() * PUB_A.length)], 1 + Math.floor(r() * 250), Math.floor(r() * 250)];
       backbone = `${a}.${b}.${c}.0/24`;
       const bs = seg(backbone); bs.backbone = true;
       let k = 1;
+      // 기출 원래 구성에서 인터넷 쪽 기준점(ISP 역할 장비, 없으면 공인 주소 장비)까지 장비 hop 수 — 경계 후보 비교용
+      const distMemo = {};
+      const isPriv = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+      const edgeDist = (task) => {
+        if (distMemo[task]) return distMemo[task];
+        const H = (hostsDB[task] || []).filter(h => (h.ip4 || []).length), netsOf = h => h.ip4.map(x => netOf(x).net);
+        // 기준점: ISP 역할 → 없으면 사설 주소(IPv4 사설·IPv6 ULA)가 전혀 없는 공인 장비(인터넷 쪽 라우터) → 그래도 없으면 공인 주소가 있는 장비
+        const pureOuter = h => h.ip4.every(x => !isPriv(x)) && !(h.ip6 || []).some(x => /^f[cd]/i.test(x));
+        let cur = H.filter(h => h.role === 'isp'); if (!cur.length) cur = H.filter(pureOuter); if (!cur.length) cur = H.filter(h => h.ip4.some(x => !isPriv(x)));
+        const d = {}; cur.forEach(h => d[h.name] = 0);
+        for (let lv = 0; cur.length; lv++) {
+          const nets = new Set(cur.flatMap(netsOf));
+          cur = H.filter(h => d[h.name] == null && netsOf(h).some(n => nets.has(n))); cur.forEach(h => d[h.name] = lv + 1);
+        }
+        return (distMemo[task] = d);
+      };
+      const distOf = h => { const v = edgeDist(h.task)[h.name]; return v == null ? Infinity : v; };
       for (const gr of groups) {
         const pr = { isp: 0, firewall: 1, router: 2 };
-        const gw = gr.slice().sort((x, y) => (pr[x.role] ?? 5) - (pr[y.role] ?? 5) || y.ifs.length - x.ifs.length)[0];
+        let gw = gr.slice().sort((x, y) => (pr[x.role] ?? 5) - (pr[y.role] ?? 5) || y.ifs.length - x.ifs.length)[0];
+        // 방화벽이 뽑혔고 구역에 ISP가 없을 때: 원래 구성에서 라우터와 방화벽이 인터넷 쪽 기준점에서 같은 거리(둘 다 바깥 경계)면
+        //  어느 쪽에 백본을 붙여도 기출 구조가 같으므로 라우터(일반 템플릿)로. 그 밖(방화벽만 경계·한쪽이 안쪽)은 그대로
+        if (gw.role === 'firewall') {
+          const rts = gr.filter(h => h.role === 'router'), fws = gr.filter(h => h.role === 'firewall');
+          const dF = Math.min(...fws.map(distOf)), dR = rts.length ? Math.min(...rts.map(distOf)) : Infinity;
+          const cls = !rts.length ? 'firewall-only' : !isFinite(dF) || !isFinite(dR) ? 'unknown' : dR === dF ? 'tie' : dR < dF ? 'router-outer' : 'firewall-outer';
+          let pick = null;
+          if (cls === 'tie' && FLIP_TIE) { pick = rts.filter(h => distOf(h) === dR).sort((x, y) => y.ifs.length - x.ifs.length)[0]; gw = pick; }
+          gwInfo.push({ cls, firewall: fws.find(h => distOf(h) === dF) && fws.find(h => distOf(h) === dF).name, router: rts.length ? rts.sort((x, y) => distOf(x) - distOf(y))[0].name : '', dF, dR, picked: gw.name });
+        }
         // 라우터·방화벽이 없는 섬(서버·PC만)은 주소를 새로 만들지 않고 그 구간을 INTERNET 구름 아래에 붙인다
         if (!(gw.role in pr)) { for (const h of gr) for (const f of h.ifs) { const s = segs.get(f.net); if (s) s.uplink = backbone; } continue; }
         const ip = `${a}.${b}.${c}.${k++}`;
@@ -319,7 +348,7 @@
         gw.ifs.push({ ip, len: 24, net: backbone, extra: true, zone: [...new Set(gr.flatMap(h => h.ifs.map(f => f.net)))].filter(n => n && n !== backbone) }); bs.members.push(gw.name);
       }
     }
-    return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links };
+    return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links, gwInfo };
   }
 
   // ── 구성도(기출 스타일): 구간별 색 둥근 상자(이름 - 네트워크 주소) 안에 서버·PC 아이콘, 라우터·방화벽은 아이콘,
