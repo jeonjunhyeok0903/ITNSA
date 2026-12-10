@@ -9,7 +9,10 @@
 //      정해지는 것(축약 대역, ~/.ssh 기본 키 경로)은 "미확인(간접)"으로 따로 세고 둘 다 통과로 치지 않는다
 //   2. 기출과 같은 구조·난이도: 장비 수·요구사항 수·배점 합·채점 항목 수를 data/의 실제 기출 분포(최소·중앙값·최대)와 비교
 //   3. 빈칸 없음: 모범답안 "작성 필요" 0곳인 패키지 비율
-// 사용법: node tools/quality_report.js [--seeds 150] [--sections 1,2,3] [--detail]   (--detail = 패키지별 실패·미확인 값도 출력)
+// 사용법: node tools/quality_report.js [--seeds 150] [--sections 1,2,3] [--detail] [--vm-target max|median|1:13,2:16,3:22]
+//   --detail = 패키지별 실패·미확인 값도 출력
+//   --vm-target = random_task.js --vms N 과 같은 조건(VM 수 맞춤)으로 측정. max·median = 과제별 기출 장비 수(data/hosts.json)의
+//                 최대·중앙값(소수는 반올림), 또는 과제:대수 목록. 3과제는 package-core가 서버·PC만 세어 맞춘다(라우터·스위치 제외)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -23,6 +26,7 @@ const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
 
 const SEEDS = +(arg('seeds') || 150);
 const SECTIONS = (arg('sections') || '1,2,3').split(',').map(Number);
+const VM_TARGET = arg('vm-target') || ''; // '' = VM 수 지정 없음(random_task.js --package 기본값)
 const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
 const modules = rd('modules.json');
 const MG = rd('module_grading.json');
@@ -72,10 +76,23 @@ function leavesOf(taskMd, picks) {
   return out;
 }
 
+// --vm-target → 과제별 목표 VM 수 (0 = 지정 없음)
+const vmDistCache = {};
+function vmTargetOf(sec) {
+  if (!VM_TARGET) return 0;
+  if (VM_TARGET === 'max' || VM_TARGET === 'median') { const d = (vmDistCache[sec] = vmDistCache[sec] || pastDist(sec)).dev; return Math.round(VM_TARGET === 'max' ? d.max : d.med); }
+  if (/^\d+$/.test(VM_TARGET)) return +VM_TARGET;
+  const m = VM_TARGET.split(',').map(x => x.split(':')).find(([s]) => +s === sec);
+  return m ? +m[1] : 0;
+}
+const hostsOfCache = {};
 function measure(sec, seed) {
-  const genOpts = { section: sec, years: YEARS, seed, core: true, skip: MG.ungradable, vmCount: 0, hosts: null, hostsOf: null };
-  const safe = CC.generateSafe(G, P, modules, genOpts, data, 0, { vmCount: 0, fixedIp: true });
-  if (!safe.ok || !safe.pk) return { sec, seed, gateFail: true, issues: safe.issues };
+  const vm = vmTargetOf(sec);
+  // random_task.js와 같은 조건: --vms N 이면 뽑기 단계(fitVm)에 hosts·hostsOf(원본 grading.json 기준 moduleRefs)를 넘긴다
+  const hostsOf = vm ? (hostsOfCache[sec] = hostsOfCache[sec] || P.moduleRefs({ grading: rawGrading, hosts: data.hosts }, sec)) : null;
+  const genOpts = { section: sec, years: YEARS, seed, core: true, skip: MG.ungradable, vmCount: vm, hosts: vm ? data.hosts : null, hostsOf };
+  const safe = CC.generateSafe(G, P, modules, genOpts, data, 0, { vmCount: vm, fixedIp: true });
+  if (!safe.ok || !safe.pk) return { sec, seed, vm, tries: safe.tries, gateFail: true, issues: safe.issues };
   const pk = safe.pk, res = safe.res, topo = pk.topo;
   const TT = unesc(pk.taskMd), TTl = TT.toLowerCase();
   const inTask = s => TTl.includes(String(s).toLowerCase());
@@ -212,7 +229,7 @@ function measure(sec, seed) {
     const m = l.match(/\(([^()]*작성 필요[^()]*)\)/), mk = m ? m[1] : l.trim().slice(0, 40);
     todos.push(/찾지 못했/.test(l) ? `${mk} / 요구사항에 맞는 기출솔루션 절 없음` : /backbone\.json/.test(l) ? `${mk} / 경계 방화벽(data/backbone.json 항목 없음)` : mk);
   }
-  return { sec, seed, actual: res.seed, R, metrics, todos, hasSol: !!pk.solutionMd };
+  return { sec, seed, vm, tries: safe.tries, vmInfo: pk.vmInfo || null, actual: res.seed, R, metrics, todos, hasSol: !!pk.solutionMd };
 }
 
 // ── 기출 분포 (항목 2 근거) ──
@@ -243,7 +260,20 @@ const dupSeeds = ok.length - new Set(ok.map(r => r.sec + '|' + r.actual)).size;
 const L = [];
 L.push(`# 완성도 측정 — ${SECTIONS.join('·')}과제 × seed 1~${SEEDS}`, '');
 L.push(`- 대상: 충돌 검사 통과 패키지 ${ok.length}개 (요청 ${results.length}개 중 충돌 검사 통과 못 함 ${gateFail.length}개 제외${dupSeeds ? `, seed 대체로 같은 패키지가 된 것 ${dupSeeds}개 포함` : ''})`);
-L.push('- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, VM 수 지정 없음, ungradable 제외)', '- 판정: 실패 > 미확인 > 미확인(간접) > 통과 (미확인·미확인(간접)은 통과로 치지 않음. 간접 = 과제지에 값은 없지만 요구사항·도구 기본값으로 정해짐)', '');
+L.push(`- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, ${VM_TARGET ? `VM 수 지정 --vm-target ${VM_TARGET} → ${SECTIONS.map(s => `${s}과제 ${vmTargetOf(s)}대`).join(', ')}` : 'VM 수 지정 없음'}, ungradable 제외)`, '- 판정: 실패 > 미확인 > 미확인(간접) > 통과 (미확인·미확인(간접)은 통과로 치지 않음. 간접 = 과제지에 값은 없지만 요구사항·도구 기본값으로 정해짐)', '');
+
+// 0. 충돌 검사·VM 수 맞춤 (요청한 패키지 전체 기준)
+{
+  L.push('## 0. 충돌 검사·VM 수 맞춤', '', '| 과제 | 목표 VM | 충돌 검사 통과 | 통과율 | 평균 재시도(통과분) | 평균 재시도(전체) | VM 수 맞춤 합쳐짐 패키지 | 합쳐짐 건수 | 맞춘 VM 수 최소·중앙값·최대 | 목표 이하 |', '|---|---|---|---|---|---|---|---|---|---|');
+  const avg = a => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 100) / 100 : '-';
+  for (const s of SECTIONS) {
+    const all = results.filter(r => r.sec === s), o = ok.filter(r => r.sec === s);
+    const cf = o.filter(r => ((r.vmInfo || {}).conflicts || []).length), cfN = o.reduce((a, r) => a + ((r.vmInfo || {}).conflicts || []).length, 0);
+    const vm = vmTargetOf(s), af = o.filter(r => r.vmInfo && r.vmInfo.want).map(r => r.vmInfo.after);
+    L.push(`| ${s} | ${vm || '지정 없음'} | ${o.length}/${all.length} | ${pct(o.length, all.length)} | ${avg(o.map(r => r.tries - 1))} | ${avg(all.map(r => (r.tries || 1) - 1))} | ${cf.length} | ${cfN} | ${af.length ? `${Math.min(...af)} · ${median(af)} · ${Math.max(...af)}` : '-'} | ${af.length ? `${af.filter(x => x <= vm).length}/${af.length}` : '-'} |`);
+  }
+  L.push('', '- 재시도 = 충돌 검사 때문에 seed를 바꿔 다시 뽑은 횟수(generateSafe tries − 1, 최대 79). 맞춘 VM 수 = package-core vmInfo.after(3과제는 서버·PC만)', '');
+}
 
 // 1
 const VN = { fail: '실패', unk: '미확인', ind: '미확인(간접)' };
