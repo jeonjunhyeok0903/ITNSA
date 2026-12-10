@@ -184,6 +184,12 @@
   // VM 수 맞춤 목표: 끄면 0, 칸이 비면 기출 최대(package-core defaultVmTarget — random_task.js 기본값과 같음)
   const vmDefault = () => window.WSCPkg.defaultVmTarget(D.pkg.hosts, st.section);
   const vmWant = () => st.vmFit ? (+$('vms').value || vmDefault()) : 0;
+  // VM 수 맞춤 뽑기의 모듈 → 장비: random_task.js --build가 CLI와 같은 기준(원본 grading.json)으로 미리 계산한 D.refs. 없으면(예전 data.js) 직접 계산
+  const refsOf = sec => {
+    const R = (D.refs || {})[sec];
+    if (!R) return window.WSCPkg.moduleRefs(D.pkg, sec);
+    return m => { const r = R[m.id] || [0]; const o = new Set(r.slice(1)); o.graded = !!r[0]; return o; };
+  };
   const vmOpts = () => { const vm = vmWant(); return vm ? { vmCount: vm, fixedIp: st.fixIp, sameRoleOnly: true } : { vmCount: 0, fixedIp: st.fixIp }; };
   const vmHint = () => { $('vms').placeholder = !st.vmFit ? '끔' : vmDefault() ? '기본 ' + vmDefault() + '대' : '맞춤 없음'; $('vms').disabled = !st.vmFit; };
   function chip(parent, label, on, onclick, cls) { const c = document.createElement('span'); c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.onclick = onclick; parent.appendChild(c); return c; }
@@ -222,7 +228,7 @@
       tr.querySelector('button').onclick = () => {
         let alt = D.modules.filter(m => m.section === r.section && st.years.has(m.year) && m.cat === p.cat && m.id !== p.id);
         if (r.vmFit) { // VM 수를 정했으면 지금 장비·기출 안에서만 바꾼다
-          const refs = window.WSCPkg.moduleRefs(D.pkg, r.section), K = new Set(r.vmFit.hosts), T = new Set(r.vmFit.tasks);
+          const refs = refsOf(r.section), K = new Set(r.vmFit.hosts), T = new Set(r.vmFit.tasks);
           alt = alt.filter(m => T.has(m.task) && [...refs(m)].every(k => K.has(k)));
         }
         if (!alt.length) return toast('같은 분류의 다른 모듈이 없습니다');
@@ -281,7 +287,7 @@
     // 모듈 수를 비우면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑고(package-core generateBalanced, 같은 seed),
     // 그 수·seed로 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음 — random_task.js와 같은 순서
     const gopts = { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable,
-      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null };
+      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? refsOf(st.section) : null };
     const bal = window.WSCPkg.generateBalanced(D.modules, gopts, D.pkg, vmOpts());
     const safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, Object.assign({}, gopts, { count: bal.count, seed: bal.res.seed }), D.pkg, 0, vmOpts());
     st.res = safe.res;

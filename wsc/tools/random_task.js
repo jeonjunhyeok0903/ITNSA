@@ -31,6 +31,15 @@ if (has('build')) {
   const services = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/services.json'), 'utf8'));
   const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
   const data = { modules: G.prepare(modules), services, sections: cat.sections, pkg: pkgData(), built: new Date().toISOString().slice(0, 10) };
+  // 화면의 VM 수 맞춤 뽑기(hostsOf)가 CLI와 같은 기준을 쓰게: 모듈 → 장비(package-core moduleRefs)를 원본 grading.json으로 미리 계산해 넣음
+  //   (화면엔 보강된 채점 데이터(pkg.grading)만 있어 직접 계산하면 CLI와 다른 모듈을 고름 — 1과제 seed 7: 화면 15→13대·항목 18, CLI 13→13대·항목 21)
+  //   refs[과제][모듈 id] = [채점 항목 연결 여부 1/0, '기출|장비', …]
+  const rawGrading = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/grading.json'), 'utf8'));
+  data.refs = {};
+  for (const sec of [1, 2, 3]) {
+    const f = P.moduleRefs({ grading: rawGrading, hosts: data.pkg.hosts }, sec); data.refs[sec] = {};
+    for (const m of data.modules.filter(x => x.section === sec)) { const o = f(m); data.refs[sec][m.id] = [o.graded ? 1 : 0, ...o]; }
+  }
   fs.mkdirSync(path.join(__dirname, 'generator'), { recursive: true });
   fs.writeFileSync(path.join(__dirname, 'generator/data.js'), 'window.WSC_DATA = ' + JSON.stringify(data) + ';\n', 'utf8');
   fs.copyFileSync(path.join(__dirname, 'gen-core.js'), path.join(__dirname, 'generator/gen-core.js'));
