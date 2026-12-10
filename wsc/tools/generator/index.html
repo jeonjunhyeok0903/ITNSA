@@ -70,9 +70,10 @@
         <div class="field"><label>핵심 서비스 포함</label><div class="chips"><span class="chip on" id="core">매년 나온 핵심 분류 반드시 포함</span></div></div>
       </div>
       <div class="row" style="margin-top:14px">
-        <div class="field"><label>VM(장비) 수 (비우면 자동)</label><input type="number" id="vms" min="1" max="30" placeholder="자동"></div>
+        <div class="field"><label>VM(장비) 수 (비우면 기출 최대)</label><input type="number" id="vms" min="1" max="30" placeholder="자동"></div>
+        <div class="field"><label>VM 수 맞춤</label><div class="chips"><span class="chip on" id="vmFit">켬 (같은 역할끼리만 합침)</span></div></div>
         <div class="field"><label>IP 대역</label><div class="chips"><span class="chip on" id="fixIp">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</span></div></div>
-        <div class="field" style="max-width:520px"><label>&nbsp;</label><div class="meta" style="margin:0">VM 수를 정하면 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 라우터는 하나로 합침, 3과제는 서버·PC만 셈). 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></div>
+        <div class="field" style="max-width:520px"><label>&nbsp;</label><div class="meta" style="margin:0">기본으로 VM 수를 기출 최대 대수(1·2과제 전체 장비, 3과제 서버·PC)에 맞춰, 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 장비는 같은 역할끼리만 합침, 4과제는 맞춤 없음). 칩을 끄면 맞춤 없이 뽑습니다. 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></div>
       </div>
       <div class="field" style="margin-top:14px"><label>제외할 분류 (클릭해서 끄기)</label><div class="chips" id="cats"></div></div>
       <div class="actions"><button class="btn" id="go">랜덤 과제 생성</button></div>
@@ -179,9 +180,14 @@
   });
 
   // 상태
-  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null, fixIp: true };
+  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null, fixIp: true, vmFit: true };
+  // VM 수 맞춤 목표: 끄면 0, 칸이 비면 기출 최대(package-core defaultVmTarget — random_task.js 기본값과 같음)
+  const vmDefault = () => window.WSCPkg.defaultVmTarget(D.pkg.hosts, st.section);
+  const vmWant = () => st.vmFit ? (+$('vms').value || vmDefault()) : 0;
+  const vmOpts = () => { const vm = vmWant(); return vm ? { vmCount: vm, fixedIp: st.fixIp, sameRoleOnly: true } : { vmCount: 0, fixedIp: st.fixIp }; };
+  const vmHint = () => { $('vms').placeholder = !st.vmFit ? '끔' : vmDefault() ? '기본 ' + vmDefault() + '대' : '맞춤 없음'; $('vms').disabled = !st.vmFit; };
   function chip(parent, label, on, onclick, cls) { const c = document.createElement('span'); c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.onclick = onclick; parent.appendChild(c); return c; }
-  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = G.DEFAULT_COUNT[s]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; drawSections(); drawCats(); }); }
+  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = G.DEFAULT_COUNT[s]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; vmHint(); drawSections(); drawCats(); }); }
   function drawYears() { $('years').innerHTML = ''; for (const y of YEARS) chip($('years'), y + (y === 2022 ? ' (채점지X)' : ''), st.years.has(y), () => { st.years.has(y) ? st.years.delete(y) : st.years.add(y); drawYears(); drawCats(); }); }
   function pool() { return D.modules.filter(m => m.section === st.section && st.years.has(m.year)); }
   function drawCats() {
@@ -195,8 +201,9 @@
   $('core').onclick = () => { st.core = !st.core; $('core').classList.toggle('on', st.core); $('core').textContent = st.core ? '매년 나온 핵심 분류 반드시 포함' : '핵심 분류 강제 안 함'; };
   $('fixIp').onclick = () => { st.fixIp = !st.fixIp; $('fixIp').classList.toggle('on', st.fixIp); $('fixIp').textContent = st.fixIp ? '고정 (사설 10.10→10.20…, 공인 211.100→211.110…)' : 'seed마다 랜덤 대역'; if (st.res) buildPkg(); };
   $('vms').onchange = () => { if (st.res) gen(String(st.res.seed).replace('*', '')); };
+  $('vmFit').onclick = () => { st.vmFit = !st.vmFit; $('vmFit').classList.toggle('on', st.vmFit); $('vmFit').textContent = st.vmFit ? '켬 (같은 역할끼리만 합침)' : '끔 (맞춤 없음)'; vmHint(); if (st.res) gen(String(st.res.seed).replace('*', '')); };
   $('count').value = G.DEFAULT_COUNT[1]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[1];
-  drawSections(); drawYears(); drawCats();
+  drawSections(); drawYears(); drawCats(); vmHint();
 
   function render() {
     const r = st.res;
@@ -229,12 +236,12 @@
   // 출제 패키지 (package-core.js)
   let pk = null;
   function buildPkg() {
-    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg, { vmCount: +$('vms').value || 0, fixedIp: st.fixIp }); }
+    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg, vmOpts()); }
     catch (e) { pk = null; $('pkg').classList.add('hidden'); console.error(e); return toast('패키지 생성 오류: ' + e.message); }
     $('pkg').classList.remove('hidden');
     const ph = pk.flat.filter(f => f.src.placeholder).length;
     $('pkgMeta').innerHTML = `기준 기출 <b>${esc(pk.baseTask)}</b> · 채점 항목 ${pk.flat.length}개` + (pk.topo ? ` · 장비 ${pk.topo.hosts.length}대 / 구간 ${pk.topo.segs.length}개` : ' · 4과제 원본 구성도')
-      + (pk.vmInfo && pk.vmInfo.want ? ` · VM ${pk.vmInfo.want}대 지정: ${pk.vmInfo.before}대 → ${pk.vmInfo.after}대` + (pk.vmInfo.after > pk.vmInfo.want ? ` <span class="warn">(라우터·방화벽·스위치는 합치지 않아 더 줄일 수 없음)</span>` : '') + (pk.merges.length ? ` — 합친 장비: ${pk.merges.map(m => esc(m[0] + ' ' + m[1] + '→' + m[2])).join(', ')}` : '')
+      + (pk.vmInfo && pk.vmInfo.want ? ` · VM ${pk.vmInfo.want}대 지정: ${pk.vmInfo.before}대 → ${pk.vmInfo.after}대` + (pk.vmInfo.after > pk.vmInfo.want ? ` <span class="warn">(${esc(pk.vmInfo.stop || '라우터·방화벽·스위치는 합치지 않아 더 줄일 수 없음')})</span>` : '') + (pk.merges.length ? ` — 합친 장비: ${pk.merges.map(m => esc(m[0] + ' ' + m[1] + '→' + m[2])).join(', ')}` : '')
         + ((pk.vmInfo.conflicts || []).length ? ` <span class="warn">· 한 요구사항 안의 서로 다른 장비가 합쳐짐 ${pk.vmInfo.conflicts.length}건(${pk.vmInfo.conflicts.map(c => esc(c.names.join('+') + '→' + c.to)).join(', ')}) — 출처.md 확인</span>` : '') : '')
       + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '')
       + (pk.balance ? `<br>예상 소요 약 ${pk.balance.estMin}분(경기시간의 ${Math.round(pk.balance.ratio * 100)}%) · 항목당 ${pk.balance.perItem}점(기출 평균 ${pk.balance.avgPerItem}점)` + pk.balance.warn.map(w => ` <span class="warn">· ${esc(w)}</span>`).join('') : '');
@@ -270,10 +277,10 @@
   $('pSol').onclick = () => pk && download(fname('모범답안', 'md'), pk.solutionMd, 'text/markdown;charset=utf-8');
   // VM 수를 정하면 뽑기 단계에서 그 대수 안의 장비만 가리키는 요구사항을 고른다(gen-core fitVm + package-core moduleRefs)
   function gen(seed) {
-    const vm = +$('vms').value || 0;
+    const vm = vmWant();
     // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음
     const safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable,
-      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null }, D.pkg, 0, { vmCount: vm, fixedIp: st.fixIp });
+      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null }, D.pkg, 0, vmOpts());
     st.res = safe.res;
     if (!safe.ok) toast('충돌 없는 과제를 못 찾았습니다(' + safe.tries + '번 시도): ' + safe.issues.map(x => x.k).join(', ') + ' — 연도·분류를 바꿔 보세요');
     else if (safe.tries > 1) toast('seed ' + safe.res.requestedSeed + '은 충돌이 있어 seed ' + safe.res.seed + '로 대체했습니다');
