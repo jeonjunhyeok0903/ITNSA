@@ -297,7 +297,9 @@
       let k = 1;
       for (const gr of groups) {
         const pr = { isp: 0, firewall: 1, router: 2 };
-        const gw = gr.slice().sort((x, y) => (pr[x.role] ?? 5) - (pr[y.role] ?? 5) || y.ifs.length - x.ifs.length)[0];
+        // 투명(L2) 방화벽은 경로를 못 가지므로 경계 장비로 고르지 않는다
+        const prOf = h => /투명|transparent/i.test(h.note || '') ? 5 : (pr[h.role] ?? 5);
+        const gw = gr.slice().sort((x, y) => prOf(x) - prOf(y) || y.ifs.length - x.ifs.length)[0];
         // 라우터·방화벽이 없는 섬(서버·PC만)은 주소를 새로 만들지 않고 그 구간을 INTERNET 구름 아래에 붙인다
         if (!(gw.role in pr)) { for (const h of gr) for (const f of h.ifs) { const s = segs.get(f.net); if (s) s.uplink = backbone; } continue; }
         const ip = `${a}.${b}.${c}.${k++}`;
@@ -305,6 +307,59 @@
       }
     }
     return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links };
+  }
+
+  // 기출 구역 연결: 경계 장비(INTERNET 구간 ★ 주소가 있는 장비)마다 자기 구역 내부망과 다른 구역으로 가는 경로
+  function backboneZones(topo) {
+    const bb = topo.backbone, byName = new Map(topo.hosts.map(h => [h.name, h]));
+    const gws = topo.hosts.filter(h => (h.ifs || []).some(f => f.extra && f.net === bb));
+    const zoneOf = gw => { // INTERNET 구간을 빼고 구간·L2 연결·via로 닿는 장비들의 IPv4 구간
+      const seen = new Set([gw.name]), nets = new Set(), q = [gw];
+      while (q.length) {
+        const h = q.shift();
+        for (const f of h.ifs || []) if (f.net !== bb && f.ip !== 'DHCP') { nets.add(f.net); for (const s of topo.segs) if (s.net === f.net) for (const m of s.members) if (!seen.has(m) && byName.has(m)) { seen.add(m); q.push(byName.get(m)); } }
+        const nb = [...(topo.links || []).filter(([a, b]) => a === h.name || b === h.name).map(([a, b]) => a === h.name ? b : a), h.via, ...topo.hosts.filter(o => o.via === h.name).map(o => o.name)].filter(Boolean);
+        for (const m of nb) if (!seen.has(m) && byName.has(m)) { seen.add(m); q.push(byName.get(m)); }
+      }
+      return [...nets].filter(n => n !== bb);
+    };
+    const zones = gws.map(gw => ({ gw, ip: gw.ifs.find(f => f.extra && f.net === bb).ip, nets: zoneOf(gw), k: gw.ifs.filter(f => !f.extra).length }));
+    // 상대 구역 대역이 a.b.0.0/16 하나에 모여 있고 그 /16에 다른 구역 대역이 없으면 /16 하나로 묶는다
+    const b16 = n => n.split('.').slice(0, 2).join('.') + '.0.0/16';
+    zones.forEach(z => {
+      z.routes = [];
+      for (const o of zones) {
+        if (o === z) continue;
+        const own = o.nets.filter(n => !z.nets.includes(n)), others = zones.filter(x => x !== o).flatMap(x => x.nets);
+        const done = new Set();
+        for (const n of own) {
+          const sup = b16(n), net = others.some(x => b16(x) === sup) ? n : sup;
+          if (!done.has(net)) { done.add(net); z.routes.push({ net, via: o.ip, to: o.gw.name }); }
+        }
+      }
+    });
+    return zones;
+  }
+  const maskOf = len => [0, 1, 2, 3].map(i => { const b = Math.max(0, Math.min(8, len - i * 8)); return 256 - (1 << (8 - b)); }).join('.');
+  // 인터페이스 이름: 기출솔루션 관례(Linux VMware ens33·ens37·ens38…, Windows Ethernet0·1…, IOS Gi0/N) — 기존 인터페이스 다음 번호
+  function backboneConfig(z, sec) {
+    const { gw, ip, routes, k } = z, ios = sec === 3 && !/^(server|client)$/.test(gw.role);
+    const L = [`**${gw.name}** — INTERNET 구간 ${ip}/24${routes.length ? ', 경로 ' + routes.length + '개' : ''}`, ''];
+    if (ios && gw.role === 'firewall') { // ASA
+      const ifn = `GigabitEthernet0/${k}`;
+      L.push('```', `interface ${ifn}`, ' nameif internet', ' security-level 0', ` ip address ${ip} 255.255.255.0`, ' no shutdown', ...routes.map(r => `route internet ${r.net.split('/')[0]} ${maskOf(+r.net.split('/')[1])} ${r.via}`), '```');
+    } else if (ios) {
+      const ifn = `GigabitEthernet0/${k}`;
+      L.push('```', `interface ${ifn}`, ` ip address ${ip} 255.255.255.0`, ' no shutdown', ...routes.map(r => `ip route ${r.net.split('/')[0]} ${maskOf(+r.net.split('/')[1])} ${r.via}`), '```');
+    } else if (sec === 2) { // Windows
+      const ifn = `Ethernet${k}`;
+      L.push('```powershell', `New-NetIPAddress -InterfaceAlias ${ifn} -IPAddress ${ip} -PrefixLength 24`, ...routes.map(r => `New-NetRoute -DestinationPrefix ${r.net} -InterfaceAlias ${ifn} -NextHop ${r.via}`), '```');
+    } else { // Linux(Debian, ifupdown)
+      const ifn = ['ens33', 'ens37', 'ens38', 'ens39', 'ens40', 'ens41'][k] || `ens${33 + k}`;
+      L.push('```', `# /etc/network/interfaces 에 추가 → systemctl restart networking`, `auto ${ifn}`, `iface ${ifn} inet static`, `    address ${ip}/24`, ...routes.map(r => `    up ip route add ${r.net} via ${r.via}`), '```');
+    }
+    if (routes.length) L.push('', `- 경로: ${routes.map(r => `${r.net} → ${r.via}(${r.to})`).join(', ')}`);
+    return L;
   }
 
   // ── 구성도(기출 스타일): 구간별 색 둥근 상자(이름 - 네트워크 주소) 안에 서버·PC 아이콘, 라우터·방화벽은 아이콘,
@@ -813,11 +868,9 @@
       for (const h of topo.hosts) L.push(`| ${h.name} | ${h.l2 ? (h.mgmtIfs.map(f => `${f.ip}/${f.len} (관리)`).join('<br>') || '-') + ` · L2, ${h.uplink.join('·')}에 연결` : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}${f.extra ? ' ★' : ''}`).join('<br>') || '-'} | ${(h.src || []).join(', ')}${h.ifs.some(f => f.extra) ? ' · ★ 기출 구역 연결용 새 주소' : ''} |`);
       L.push('');
       if (topo.backbone) {
-        todo++;
-        const gws = topo.hosts.filter(h => h.ifs.some(f => f.extra));
-        L.push(`**${TODO}** 섞은 기출 구역을 \`${topo.backbone}\` 구간(INTERNET)으로 잇습니다.`, '');
-        L.push(`- ${gws.map(h => `${h.name}: ${h.ifs.find(f => f.extra).ip}/24`).join(', ')} 인터페이스 추가`);
-        L.push('- 각 구역 경계 장비에 다른 구역 내부망으로 가는 경로(정적 경로 또는 기존 라우팅 프로토콜 재분배) 추가, NAT를 쓰는 구역은 상대 구역 대역을 NAT 예외로', '- 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders 추가', '');
+        L.push(`### 0-1-1. 기출 구역 연결 (${topo.backbone} INTERNET 구간)`, '', `섞은 기출 구역마다 경계 장비 하나에 INTERNET 구간 주소(★)를 주고, 다른 구역 내부망으로 가는 정적 경로를 넣습니다.`, '');
+        for (const z of backboneZones(topo)) L.push(...backboneConfig(z, sec), '');
+        L.push('- 구역 안의 다른 라우터·서버가 상대 구역에 가야 하면 경계 장비를 기본 게이트웨이로 쓰거나, 그 구역 라우팅 프로토콜에 정적 경로를 재분배(`redistribute static`)합니다.', '- 방화벽 정책·NAT를 쓰는 구역은 상대 구역 대역을 허용하고 NAT 예외로 둡니다. 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders를 추가합니다.', '');
       }
     } else if (sec === 4) L.push('- 주소는 기준 기출 원본 토폴로지 그대로입니다(과제지 부록 구성도 참고).', '');
     let bn = topo ? 1 : 0;
