@@ -18,6 +18,8 @@
 //                 최대·중앙값(소수는 반올림), 또는 과제:대수 목록. 3과제는 package-core가 서버·PC만 세어 맞추므로(라우터·스위치 제외)
 //                 max·median도 기출 3과제의 서버·PC 수(vmCountOf와 같은 기준)를 쓴다
 //   --any-role = random_task.js --any-role 과 같음: 라우터·방화벽·ISP를 역할 구분 없이 합침(--same-role은 예전 플래그, 이제 기본)
+//   요구사항 수: random_task.js·화면과 같이 package-core generateBalanced(예상 소요 80~95%가 되게 수를 고름) → 그 수·seed로 충돌 검사.
+//   --no-balance = 요구사항 수를 기본값(gen-core DEFAULT_COUNT)으로 고정(2026-12-10 upstream merge 전 측정과 같은 조건)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -98,7 +100,9 @@ function measure(sec, seed) {
   // random_task.js와 같은 조건: --vms N 이면 뽑기 단계(fitVm)에 hosts·hostsOf(원본 grading.json 기준 moduleRefs)를 넘긴다
   const hostsOf = vm ? (hostsOfCache[sec] = hostsOfCache[sec] || P.moduleRefs({ grading: rawGrading, hosts: data.hosts }, sec)) : null;
   const genOpts = { section: sec, years: YEARS, seed, core: true, skip: MG.ungradable, vmCount: vm, hosts: vm ? data.hosts : null, hostsOf };
-  const safe = CC.generateSafe(G, P, modules, genOpts, data, 0, Object.assign({ vmCount: vm, fixedIp: true }, vm && SAME_ROLE ? { sameRoleOnly: true } : {}));
+  const popts = Object.assign({ vmCount: vm, fixedIp: true }, vm && SAME_ROLE ? { sameRoleOnly: true } : {});
+  const bal = process.argv.includes('--no-balance') ? null : P.generateBalanced(modules, genOpts, data, popts);
+  const safe = CC.generateSafe(G, P, modules, bal ? Object.assign({}, genOpts, { count: bal.count, seed: bal.res.seed }) : genOpts, data, 0, popts);
   if (!safe.ok || !safe.pk) return { sec, seed, vm, tries: safe.tries, gateFail: true, issues: safe.issues };
   const pk = safe.pk, res = safe.res, topo = pk.topo;
   const TT = unesc(pk.taskMd), TTl = TT.toLowerCase();
@@ -281,7 +285,7 @@ const dupSeeds = ok.length - new Set(ok.map(r => r.sec + '|' + r.actual)).size;
 const L = [];
 L.push(`# 완성도 측정 — ${SECTIONS.join('·')}과제 × seed 1~${SEEDS}`, '');
 L.push(`- 대상: 충돌 검사 통과 패키지 ${ok.length}개 (요청 ${results.length}개 중 충돌 검사 통과 못 함 ${gateFail.length}개 제외${dupSeeds ? `, seed 대체로 같은 패키지가 된 것 ${dupSeeds}개 포함` : ''})`);
-L.push(`- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, ${VM_TARGET === 'none' ? 'VM 수 맞춤 끔 (--vm-target none = random_task.js --no-vm-fit, 예전 기본)' : `VM 수 맞춤 ${!arg('vm-target') ? '(random_task.js 기본값) ' : ''}--vm-target ${VM_TARGET}${SAME_ROLE ? ' + 같은 역할끼리만 합침' : ' --any-role'} → ${SECTIONS.map(s => `${s}과제 ${vmTargetOf(s)}대`).join(', ')}`}, ungradable 제외)`, '- 판정: 실패 > 미확인 > 미확인(간접) > 의도된 합침(같은 역할) > 통과 (미확인·미확인(간접)은 통과로 치지 않음. 간접 = 과제지에 값은 없지만 요구사항·도구 기본값으로 정해짐. 의도된 합침 = VM 수 맞춤이 같은 역할 장비를 합침 — 실패 아님, 통과율에도 안 넣고 따로 셈)', '');
+L.push(`- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, ${process.argv.includes('--no-balance') ? '요구사항 수 고정(--no-balance)' : '요구사항 수 자동 조절(generateBalanced)'}, ${VM_TARGET === 'none' ? 'VM 수 맞춤 끔 (--vm-target none = random_task.js --no-vm-fit, 예전 기본)' : `VM 수 맞춤 ${!arg('vm-target') ? '(random_task.js 기본값) ' : ''}--vm-target ${VM_TARGET}${SAME_ROLE ? ' + 같은 역할끼리만 합침' : ' --any-role'} → ${SECTIONS.map(s => `${s}과제 ${vmTargetOf(s)}대`).join(', ')}`}, ungradable 제외)`, '- 판정: 실패 > 미확인 > 미확인(간접) > 의도된 합침(같은 역할) > 통과 (미확인·미확인(간접)은 통과로 치지 않음. 간접 = 과제지에 값은 없지만 요구사항·도구 기본값으로 정해짐. 의도된 합침 = VM 수 맞춤이 같은 역할 장비를 합침 — 실패 아님, 통과율에도 안 넣고 따로 셈)', '');
 
 // 0. 충돌 검사·VM 수 맞춤 (요청한 패키지 전체 기준)
 {
