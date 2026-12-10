@@ -364,6 +364,7 @@ function srcPath(rel) {
 
 (async () => {
   const a = process.argv.slice(2);
+  if (a[0] === '--json' && a[1]) { const r = await parse(path.resolve(a[1])); process.stdout.write(JSON.stringify(r)); return; } // vmlab/plan.js가 과제지 PDF 구성표를 읽을 때
   if (a[0]) {
     const r = await parse(path.resolve(a[0]));
     console.log(r.lines.join('\n'));

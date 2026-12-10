@@ -13,11 +13,40 @@ const find = re => fs.readdirSync(dir).find(f => re.test(f));
 const mdF = find(/^과제지.*\.md$/), pdfF = find(/^과제지.*\.pdf$/i) || find(/\.pdf$/i);
 let rows = [], text = '', source = '';
 if (mdF) { source = mdF; text = fs.readFileSync(path.join(dir, mdF), 'utf8'); rows = fromHtml(text); }
-if (!rows.length && pdfF) { source = pdfF; text = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', path.join(dir, pdfF), '-'], { encoding: 'utf8', maxBuffer: 64 << 20 }); rows = fromPdf(text); }
+if (!rows.length && pdfF) {
+  source = pdfF; text = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', path.join(dir, pdfF), '-'], { encoding: 'utf8', maxBuffer: 64 << 20 });
+  // PDF 표 선 격자로 구성표를 칸째 읽는다(tools/doctables.js) — 안 되면 예전 줄 단위 추정
+  try {
+    const r = JSON.parse(execFileSync(process.execPath, [path.join(__dirname, '..', 'doctables.js'), '--json', path.join(dir, pdfF)], { encoding: 'utf8', maxBuffer: 64 << 20 }));
+    rows = fromHtml(tablesToHtml(r.tables || []));
+  } catch (e) { console.warn('⚠ PDF 표 읽기 실패 — 줄 단위로 추정:', e.message.split('\n')[0]); }
+  if (!rows.length) rows = fromPdf(text);
+}
+// doctables 표(rows: 칸 {t, rs, cs} / 병합으로 가려진 칸 null) → fromHtml 이 읽는 HTML. 칸 안 줄바꿈은 <br>,
+// 장비 이름이 칸 폭 때문에 "int-⏎srv"처럼 쪼개진 것은 붙인다
+function tablesToHtml(tables) {
+  const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return tables.filter(Boolean).map(t => '<table>' + t.rows.map((row, r) => '<tr>' + row.filter(Boolean).map((c, k) => {
+    let v = c.t || '';
+    if (r > 0 && k === 0) v = v.replace(/-\n(?=\S)/g, '-');
+    return `<td rowspan="${c.rs || 1}" colspan="${c.cs || 1}">${esc(v).replace(/\n/g, '<br>')}</td>`;
+  }).join('') + '</tr>').join('') + '</table>').join('\n');
+}
 if (!rows.length) { console.error('시스템 구성표(Device / IP Address)를 찾지 못했습니다:', dir); process.exit(1); }
 
 // HTML 표(rowspan 포함) → [{device, ip4[], ip6[], services, note}]
+// 구성표가 쪽을 넘어가 표가 여러 개로 나뉘면(PDF) 머리 행이 맞는 표를 모두 읽어 장비 이름으로 합친다
 function fromHtml(t) {
+  const all = [];
+  for (const r of fromHtmlEach(t)) {
+    const o = all.find(x => x.device.toLowerCase() === r.device.toLowerCase());
+    if (!o) { all.push(r); continue; }
+    for (const k of ['ip4', 'ip6']) for (const a of r[k]) if (!o[k].includes(a)) o[k].push(a);
+    if (r.dhcp) o.dhcp = true; if (!o.services) o.services = r.services; if (!o.note) o.note = r.note;
+  }
+  return all;
+}
+function* fromHtmlEach(t) {
   for (const tm of t.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/g)) {
     const trs = [...tm[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<t([hd])([^>]*)>([\s\S]*?)<\/t[hd]>/g)].map(c => ({ rs: +(c[2].match(/rowspan="(\d+)"/) || [0, 1])[1], cs: +(c[2].match(/colspan="(\d+)"/) || [0, 1])[1], v: c[3].replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').trim() })));
     if (!trs.length) continue;
@@ -42,9 +71,8 @@ function fromHtml(t) {
       const add = v => { if (!v || v === hold) return; for (const x of v.split(/[\s,]+/)) { if (/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(x)) cur.ip4.push(x); else if (/^[0-9a-f:]+:[0-9a-f:]*\/\d+$/i.test(x)) cur.ip6.push(x.toLowerCase()); else if (/^dhcp$/i.test(x)) cur.dhcp = true; } };
       add(g[iIp]); if (i6 >= 0) add(g[i6]);
     }
-    if (out.length) return out;
+    yield* out;
   }
-  return [];
 }
 // pdftotext -layout 의 "시스템 구성표" 부분 → 줄 단위 추정
 function fromPdf(t) {
@@ -92,9 +120,11 @@ const hosts = rows.map(r => {
   return { name: r.device, role, template: tpl, ip4: r.ip4, ip6: r.ip6, dhcp: !!r.dhcp || (client && !r.ip4.length), services: r.services.replace(/\s+/g, ' ').trim(), note: r.note, disks: /디스크/.test(r.note) ? 1 : 0 };
 });
 // 과제지 장비 절(### X. host…)에 "디스크를 디바이스에 추가"가 있으면 빈 디스크 1개(백업 등)
-for (const part of text.split(/^#{2,3}\s*[A-Z]\.\s*/m).slice(1)) {
+// (PDF는 pdftotext 줄 "E. mail.worldskills.org" 가 장비 절 머리)
+const hostSplit = source.endsWith('.md') ? /^#{2,3}\s*[A-Z]\.\s*/m : /^\s{0,4}[A-H]\.\s+(?=[A-Za-z0-9][\w-]*(?:\.[\w.-]+)?\s*$)/m;
+for (const part of text.split(hostSplit).slice(1)) {
   const nm = (part.match(/^([\w-]+)/) || [])[1]; if (!nm) continue;
-  const body = part.split(/^## /m)[0];
+  const body = source.endsWith('.md') ? part.split(/^## /m)[0] : part.split(/^\s{0,4}\d\.\s/m)[0];
   if (/디스크를\s*(디바이스에\s*)?추가|디스크\s*추가/.test(body)) { const h = hosts.find(x => x.name.toLowerCase() === nm.toLowerCase()); if (h) h.disks = Math.max(h.disks, 1); }
 }
 
@@ -126,6 +156,13 @@ for (const h of hosts.filter(h => !h.nics.length && h.template !== 'cml')) {
     const gw = pre && hosts.find(o => o !== h && o.role === 'router' && o.name.toLowerCase().replace(/[-_]?(R|RT|ROUTER|EDGE|FW)$/i, '') === pre);
     if (gw) { const lan = gw.nics.filter(n => !/\/(30|31)$/.test(n.net)).sort((a, b) => segs.get(b.net).members.length - segs.get(a.net).members.length)[0]; if (lan) net = lan.net; }
   }
+  // 클라이언트 IPv6 주소와 같은 /64를 가진 라우터 NIC의 구간(구성표에 "DHCP + 2001:db8:a447::20/64"처럼 적힌 경우)
+  if (!net && h.ip6.length) {
+    const pf = h.ip6[0].split('/')[0].toLowerCase().split(':').slice(0, 4).join(':');
+    for (const o of hosts) { if (o === h || o.role !== 'router') continue; const n = o.nics.find(m => m.ip6.some(a => a.split('/')[0].toLowerCase().split(':').slice(0, 4).join(':') === pf)); if (n) { net = n.net; break; } }
+  }
+  // 과제지 DHCP 표의 Gateway/Range 주소가 들어가는 구간
+  if (!net) { for (const m of text.matchAll(/(?:Gateway|게이트웨이|Range|범위)\s*[:|]?\s*(\d+\.\d+\.\d+\.\d+)/gi)) { const ip = ip2n(m[1]); const s = [...segs.values()].find(s => { const [b, l] = s.net.split('/'); const size = 2 ** (32 - +l); return ip >= ip2n(b) && ip < ip2n(b) + size; }); if (s && !/\/(30|31)$/.test(s.net)) { net = s.net; break; } } }
   if (!net && segs.size === 1) net = [...segs.keys()][0]; // 구간이 하나뿐이면 거기
   if (net) { h.nics.push({ net, segment: seg(net).name, ip4: [], ip6: [...h.ip6], dhcp: true }); seg(net).members.push(h.name); }
   else { h.nics.push({ net: null, segment: null, ip4: [], ip6: [], dhcp: true }); warnings.push(`${h.name}: DHCP 클라이언트가 붙을 구간을 모름 → 계획.json 의 segment 를 채우세요`); }
