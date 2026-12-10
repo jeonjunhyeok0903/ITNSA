@@ -272,8 +272,9 @@
   function vmWant() { return +st.section === 4 ? 0 : G.vmsOf(st.section, $('vms').value); }
   function gen(seed) {
     const vm = vmWant();
-    st.res = G.generate(D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl],
-      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null });
+    // 모듈 수를 비우면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(package-core generateBalanced)
+    st.res = window.WSCPkg.generateBalanced(D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl],
+      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null }, D.pkg, { vmCount: vm, fixedIp: st.fixIp }).res;
     render();
   }
   $('go').onclick = () => {
