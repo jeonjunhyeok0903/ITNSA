@@ -223,7 +223,7 @@
         all.push({ task, ref, name: h.name, role: h.role, note: h.note || '',
           ip4: l2 ? [] : (h.ip4 || []).map(x => tx(task, x)), ip6: (h.ip6 || []).map(x => tx(task, x)),
           mgmt: (h.mgmt || []).map(x => tx(task, x)), uplink: h.uplink || [], via: h.via || '', l2,
-          dhcp: !!h.dhcp, lan: h.lan ? tx(task, h.lan) : '', merged: !!h.merged });
+          dhcp: !!h.dhcp, lan: h.lan ? tx(task, h.lan) : '', merged: !!h.merged, nested: h.nested || '' });
       }
     }
     // L2 스위치는 참조됐거나, 남은 끝 장비가 그 스위치에 붙어(via) 있을 때만 남긴다(아래에서 다시 확인)
@@ -942,8 +942,9 @@
     const vmInfo = { want: 0, before: 0, after: 0, min: 0 }, merges = [];
     // 같은 종류끼리만 합친다: 라우터·방화벽·ISP / 서버 / 클라이언트. L2 스위치는 그대로
     // 3과제는 라우터·스위치(CML 노드)가 과제 자체라 합치지 않고, VM 수 = 서버·PC(Linux/Windows VM)만 센다
-    const KIND = h => h.l2 || h.role === 'switch' ? 'infra' : /^(router|firewall|isp)$/.test(h.role) ? (sec === 3 ? 'infra' : 'router') : h.role === 'client' ? 'client' : 'server';
-    const vmCountOf = tp => tp.hosts.filter(h => sec !== 3 || KIND(h) !== 'infra').length;
+    const KIND = h => h.nested ? 'nested' : h.l2 || h.role === 'switch' ? 'infra' : /^(router|firewall|isp)$/.test(h.role) ? (sec === 3 ? 'infra' : 'router') : h.role === 'client' ? 'client' : 'server';
+    // 중첩 VM(hosts.manual nested = 다른 VM 안의 Hyper-V VM)은 VMware VM이 아니라 세지 않고 합치지도 않는다
+    const vmCountOf = tp => tp.hosts.filter(h => KIND(h) !== 'nested' && (sec !== 3 || KIND(h) !== 'infra')).length;
     function planMerge(tp, want) {
       const hs = tp.hosts, score = {};
       // 뽑기 단계(VM 수 맞춤)가 요구사항용으로 잡아 둔 장비(예: S2S VPN의 라우터 2대)는 합치지 않는다

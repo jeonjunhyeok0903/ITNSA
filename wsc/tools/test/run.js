@@ -31,7 +31,7 @@ for (const sec of [1, 2, 3]) for (const vm of [2, 3, 4, 6, 8]) for (const seed o
     pk = quiet(() => P.buildPackage(res, data, { vmCount: vm, fixedIp: true }));
   } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); continue; }
   vmCases++;
-  const vmHosts = pk.topo.hosts.filter(h => sec !== 3 || !isInfra3(h));
+  const vmHosts = pk.topo.hosts.filter(h => !h.nested && (sec !== 3 || !isInfra3(h))); // 중첩 VM(Hyper-V 안)은 VMware VM이 아님
   ok(vmHosts.length <= vm, `${tag}: VM ${vmHosts.length}대 > ${vm}대 (${vmHosts.map(h => h.name).join(', ')})`);
   ok(!(pk.vmInfo.conflicts || []).length, `${tag}: 합침 충돌 ${JSON.stringify(pk.vmInfo.conflicts)}`);
   ok(res.picks.length > 0, `${tag}: 요구사항 0개`);
@@ -76,6 +76,10 @@ for (const sec of [1, 2, 3]) for (const t of X.list(sec)) {
   } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
 }
 
-console.log(`VM 수 맞춤 ${vmCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
+// 4) 기본 설정 패키지 기준선(tools/test/baseline.js, seed 30개): 장비 수가 기출 최대 이내, 요구사항이 가리키는 장비가 구성표(hosts.json)에 있음
+try { const o = require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'baseline.js'), '--seeds', '30'], { encoding: 'utf8' }); pass++; console.log(o.trim()); }
+catch (e) { fails.push(`[기준선] ${(e.stdout || e.message).trim()}`); }
+
+console.log(`VM 수 맞춤 ${vmCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');
