@@ -70,7 +70,7 @@
         <div class="field"><label>핵심 서비스 포함</label><div class="chips"><span class="chip on" id="core">매년 나온 핵심 분류 반드시 포함</span></div></div>
       </div>
       <div class="row" style="margin-top:14px">
-        <div class="field"><label>VM(장비) 수 (비우면 자동)</label><input type="number" id="vms" min="1" max="30" placeholder="자동"></div>
+        <div class="field"><label>VM(장비) 수 (비우면 기출 중앙값, 0 = 맞추지 않음)</label><input type="number" id="vms" min="0" max="30" placeholder="기출 중앙값"></div>
         <div class="field"><label>IP 대역</label><div class="chips"><span class="chip on" id="fixIp">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</span></div></div>
         <div class="field" style="max-width:520px"><label>&nbsp;</label><div class="meta" style="margin:0">VM 수를 정하면 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 라우터는 하나로 합침, 3과제는 서버·PC만 셈). 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></div>
       </div>
@@ -228,7 +228,7 @@
   // 출제 패키지 (package-core.js)
   let pk = null;
   function buildPkg() {
-    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg, { vmCount: +$('vms').value || 0, fixedIp: st.fixIp }); }
+    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg, { vmCount: vmWant(), fixedIp: st.fixIp }); }
     catch (e) { pk = null; $('pkg').classList.add('hidden'); console.error(e); return toast('패키지 생성 오류: ' + e.message); }
     $('pkg').classList.remove('hidden');
     const ph = pk.flat.filter(f => f.src.placeholder).length;
@@ -268,8 +268,10 @@
   $('vSol').onclick = () => pk && view('sol');
   $('pSol').onclick = () => pk && download(fname('모범답안', 'md'), pk.solutionMd, 'text/markdown;charset=utf-8');
   // VM 수를 정하면 뽑기 단계에서 그 대수 안의 장비만 가리키는 요구사항을 고른다(gen-core fitVm + package-core moduleRefs)
+  // 비우면 기출 중앙값(1과제 12, 2과제 11, 3과제 6대), 0 = 맞추지 않음, 4과제는 해당 없음
+  function vmWant() { return +st.section === 4 ? 0 : G.vmsOf(st.section, $('vms').value); }
   function gen(seed) {
-    const vm = +$('vms').value || 0;
+    const vm = vmWant();
     st.res = G.generate(D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl],
       vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null });
     render();
