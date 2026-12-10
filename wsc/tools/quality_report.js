@@ -5,7 +5,8 @@
 //                       (b) 요구사항이 가리키는 장비가 시스템 구성표(토폴로지)에 있음
 //                       (c) 채점에 필요한 값(도메인·계정·대역)이 과제지에 있음
 //                       (d) 같은 장비에 서로 모순될 수 있는 요구가 없음
-//      판정 = 실패 > 미확인 > 미확인(간접) > 통과. 확인할 수 없는 것은 "미확인", 과제지에 값은 없고 요구사항·도구 기본값으로만
+//                           VM 수 맞춤이 기록한 합침(pk.merges)은 같은 역할이면 "의도된 합침(같은 역할)"(실패 아님), 역할이 다르면 실패
+//      판정 = 실패 > 미확인 > 미확인(간접) > 의도된 합침(같은 역할) > 통과. 확인할 수 없는 것은 "미확인", 과제지에 값은 없고 요구사항·도구 기본값으로만
 //      정해지는 것(축약 대역, ~/.ssh 기본 키 경로)은 "미확인(간접)"으로 따로 세고 둘 다 통과로 치지 않는다
 //   2. 기출과 같은 구조·난이도: 장비 수·요구사항 수·배점 합·채점 항목 수를 data/의 실제 기출 분포(최소·중앙값·최대)와 비교
 //   3. 빈칸 없음: 모범답안 "작성 필요" 0곳인 패키지 비율
@@ -206,10 +207,23 @@ function measure(sec, seed) {
   if (!checked && !noCmd) add('c', 'unk', '채점 명령에서 확인할 값(도메인·계정·대역)을 못 찾음', '');
 
   // (d) 같은 장비에 모순될 수 있는 요구
+  // VM 수 맞춤이 기록한 합침(pk.merges = [기출, 원래 장비, 합친 장비]): 같은 역할끼리 = 의도된 합침(실패 아님), 역할이 다르면 실패
+  const lc = s => String(s).toLowerCase();
+  const roleOf = (t, n) => ((data.hosts[t] || []).find(x => lc(x.name) === lc(n)) || {}).role || '?';
+  const topoRole = n => (topo.hosts.find(x => lc(x.name) === lc(n)) || {}).role || '?';
+  const mergedInto = {}; // 합친 장비 → { 기출: 합친 수 }
+  for (const [t, a, b] of pk.merges || []) {
+    const ra = roleOf(t, a), rb = topoRole(b);
+    (mergedInto[lc(b)] = mergedInto[lc(b)] || {})[t] = (mergedInto[lc(b)][t] || 0) + 1;
+    if (ra !== rb) add('d', 'fail', '역할이 다른 장비가 VM 수 맞춤으로 합쳐짐', `${ra}→${rb}`);
+    else add('d', 'int', 'VM 수 맞춤이 같은 역할 장비를 합침', ra);
+  }
   for (const h of topo.hosts) {
     const src = h.src || [];
-    const dup = src.filter((t, i) => src.indexOf(t) !== i);
-    if (dup.length) add('d', 'fail', '한 기출의 서로 다른 장비가 한 이름으로 합쳐짐', `${h.name}(${src.join('+')})`);
+    // 같은 기출 장비가 한 이름이 된 것 중 VM 수 맞춤 기록으로 설명되지 않는 것만 실패(예: 도메인 통일로 이름이 겹침)
+    const cnt = {}; src.forEach(t => cnt[t] = (cnt[t] || 0) + 1);
+    const unexplained = Object.keys(cnt).filter(t => cnt[t] > 1 && ((mergedInto[lc(h.name)] || {})[t] || 0) < cnt[t] - 1);
+    if (unexplained.length) add('d', 'fail', '한 기출의 서로 다른 장비가 한 이름으로 합쳐짐', `${h.name}(${src.join('+')})`);
     const tasks = [...new Set(src)];
     if (tasks.length > 1) {
       const by = new Set(leaves.filter(lf => lf.pick && tasks.includes(lf.pick.task) && (lf.refs || []).some(r => r.toLowerCase() === h.name.toLowerCase() || r.toLowerCase().split('.')[0] === h.name.toLowerCase().split('.')[0])).map(lf => lf.pick.task));
@@ -262,7 +276,7 @@ const dupSeeds = ok.length - new Set(ok.map(r => r.sec + '|' + r.actual)).size;
 const L = [];
 L.push(`# 완성도 측정 — ${SECTIONS.join('·')}과제 × seed 1~${SEEDS}`, '');
 L.push(`- 대상: 충돌 검사 통과 패키지 ${ok.length}개 (요청 ${results.length}개 중 충돌 검사 통과 못 함 ${gateFail.length}개 제외${dupSeeds ? `, seed 대체로 같은 패키지가 된 것 ${dupSeeds}개 포함` : ''})`);
-L.push(`- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, ${VM_TARGET ? `VM 수 지정 --vm-target ${VM_TARGET}${SAME_ROLE ? ' --same-role' : ''} → ${SECTIONS.map(s => `${s}과제 ${vmTargetOf(s)}대`).join(', ')}` : 'VM 수 지정 없음'}, ungradable 제외)`, '- 판정: 실패 > 미확인 > 미확인(간접) > 통과 (미확인·미확인(간접)은 통과로 치지 않음. 간접 = 과제지에 값은 없지만 요구사항·도구 기본값으로 정해짐)', '');
+L.push(`- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 분류, 고정 대역, ${VM_TARGET ? `VM 수 지정 --vm-target ${VM_TARGET}${SAME_ROLE ? ' --same-role' : ''} → ${SECTIONS.map(s => `${s}과제 ${vmTargetOf(s)}대`).join(', ')}` : 'VM 수 지정 없음'}, ungradable 제외)`, '- 판정: 실패 > 미확인 > 미확인(간접) > 의도된 합침(같은 역할) > 통과 (미확인·미확인(간접)은 통과로 치지 않음. 간접 = 과제지에 값은 없지만 요구사항·도구 기본값으로 정해짐. 의도된 합침 = VM 수 맞춤이 같은 역할 장비를 합침 — 실패 아님, 통과율에도 안 넣고 따로 셈)', '');
 
 // 0. 충돌 검사·VM 수 맞춤 (요청한 패키지 전체 기준)
 {
@@ -278,26 +292,27 @@ L.push(`- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 �
 }
 
 // 1
-const VN = { fail: '실패', unk: '미확인', ind: '미확인(간접)' };
-const verdict = (r, k) => r.R[k].some(x => x.v === 'fail') ? 'fail' : r.R[k].some(x => x.v === 'unk') ? 'unk' : r.R[k].some(x => x.v === 'ind') ? 'ind' : 'pass';
+// int = 의도된 합침(같은 역할): VM 수 맞춤이 기록한 같은 역할 장비 합침. 실패로 치지 않고 따로 센다(통과율에는 안 넣고 '통과+의도된 합침'을 따로 보임)
+const VN = { fail: '실패', unk: '미확인', ind: '미확인(간접)', int: '의도된 합침(같은 역할)' };
+const VORD = ['fail', 'unk', 'ind', 'int'];
+const verdict = (r, k) => VORD.find(v => r.R[k].some(x => x.v === v)) || 'pass';
 const NAMES = { a: '(a) 채점 IP·장비·파일이 과제지에 있음', b: '(b) 요구사항의 장비가 구성표에 있음', c: '(c) 채점에 필요한 값(도메인·계정·대역)이 과제지에 있음', d: '(d) 같은 장비에 모순된 요구 없음' };
-L.push('## 1. 읽고 풀 수 있음', '', `| 검사 | 통과 | 실패 | 미확인 | 미확인(간접) | 통과율 | ${SECTIONS.map(s => s + '과제').join(' | ')} |`, `|---|---|---|---|---|---|${SECTIONS.map(() => '---').join('|')}|`);
+L.push('## 1. 읽고 풀 수 있음', '', `| 검사 | 통과 | 실패 | 미확인 | 미확인(간접) | 의도된 합침(같은 역할) | 통과율 | 통과+의도된 합침 | ${SECTIONS.map(s => s + '과제').join(' | ')} |`, `|---|---|---|---|---|---|---|---|${SECTIONS.map(() => '---').join('|')}|`);
 for (const k of ['a', 'b', 'c', 'd']) {
-  const c = { pass: 0, fail: 0, unk: 0, ind: 0 }; ok.forEach(r => c[verdict(r, k)]++);
-  L.push(`| ${NAMES[k]} | ${c.pass} | ${c.fail} | ${c.unk} | ${c.ind} | ${pct(c.pass, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(r => verdict(r, k) === 'pass').length, o.length); }).join(' | ')} |`);
+  const c = { pass: 0, fail: 0, unk: 0, ind: 0, int: 0 }; ok.forEach(r => c[verdict(r, k)]++);
+  L.push(`| ${NAMES[k]} | ${c.pass} | ${c.fail} | ${c.unk} | ${c.ind} | ${c.int} | ${pct(c.pass, ok.length)} | ${pct(c.pass + c.int, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(r => verdict(r, k) === 'pass').length, o.length); }).join(' | ')} |`);
 }
 {
-  const all = r => ['a', 'b', 'c', 'd'].every(k => verdict(r, k) === 'pass');
-  const anyFail = r => ['a', 'b', 'c', 'd'].some(k => verdict(r, k) === 'fail');
-  const anyUnk = r => !anyFail(r) && ['a', 'b', 'c', 'd'].some(k => verdict(r, k) === 'unk');
-  const p = ok.filter(all).length, f = ok.filter(anyFail).length, u = ok.filter(anyUnk).length;
-  L.push(`| **1 전체 (a~d 모두 통과)** | ${p} | ${f} | ${u} | ${ok.length - p - f - u} | ${pct(p, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(all).length, o.length); }).join(' | ')} |`);
+  const worst = r => VORD.find(v => ['a', 'b', 'c', 'd'].some(k => verdict(r, k) === v)) || 'pass';
+  const all = r => worst(r) === 'pass';
+  const c = { pass: 0, fail: 0, unk: 0, ind: 0, int: 0 }; ok.forEach(r => c[worst(r)]++);
+  L.push(`| **1 전체 (a~d 모두 통과)** | ${c.pass} | ${c.fail} | ${c.unk} | ${c.ind} | ${c.int} | ${pct(c.pass, ok.length)} | ${pct(c.pass + c.int, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(all).length, o.length); }).join(' | ')} |`);
 }
 L.push('', '### 1. 사유별 패키지 수 (한 패키지가 여러 사유에 들 수 있음)', '', '| 검사 | 판정 | 사유 | 패키지 | 자주 나온 값 |', '|---|---|---|---|---|');
 for (const k of ['a', 'b', 'c', 'd']) {
   const by = {};
   for (const r of ok) { const seen = new Set(); for (const x of r.R[k]) { const key = x.v + '|' + x.why; const b = by[key] = by[key] || { n: 0, ex: {} }; if (!seen.has(key)) { b.n++; seen.add(key); } if (x.ex) b.ex[x.ex] = (b.ex[x.ex] || 0) + 1; } }
-  const ord = { fail: 0, unk: 1, ind: 2 };
+  const ord = { fail: 0, unk: 1, ind: 2, int: 3 };
   const keys = Object.keys(by).sort((x, y) => ord[x.split('|')[0]] - ord[y.split('|')[0]] || by[y].n - by[x].n);
   if (!keys.length) L.push(`| ${k} | - | (없음) | 0 | |`);
   for (const key of keys) { const [v, why] = key.split('|'); const ex = Object.entries(by[key].ex).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([e, n]) => `${e.replace(/\|/g, '\\|')} ×${n}`).join(', '); L.push(`| ${k} | ${VN[v]} | ${why} | ${by[key].n} | ${ex} |`); }
