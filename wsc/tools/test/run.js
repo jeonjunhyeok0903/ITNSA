@@ -1,6 +1,8 @@
 // 2027 WSC 생성기·실습 회귀 테스트 — node tools/test/run.js  (실패가 있으면 종료 코드 1)
 //   1) VM 수 맞춤: 1~3과제 × VM 2,3,4,6,8 × seed 4개 → 지정 대수 이내, 한 요구사항 장비 합침 충돌 0, S2S VPN이면 라우터 2대 이상
-//   2) IP 대역 고정: VM 수 자동 패키지의 구간이 고정 목록(사설 10.x·172.20+, 공인 211.100+, 연결 200.200.200.0/24) 안
+//   1b) 기본 VM 수 맞춤(random_task.js·화면 기본값): defaultVmTarget = hosts.json 기출 최대(4과제 0), 1~3과제 × seed 4개를 그 대수 + sameRoleOnly로
+//       → 역할이 다른 장비끼리 합침 0, 합침 충돌 0, 목표 이내거나 못 미친 이유(vmInfo.stop)가 있음
+//   2) IP 대역 고정: VM 수 맞춤 없는 패키지의 구간이 고정 목록(사설 10.x·172.20+, 공인 211.100+, 연결 200.200.200.0/24) 안
 //   3) 학습용 실습: 모든 주제가 만들어지고, 채점 번호마다 명령·# 기대:가 있고, IOS 기본값(exec-timeout 10 0)을 요구하지 않음
 // 패키지는 메모리에서만 만든다(tasks/에 쓰지 않음)
 'use strict';
@@ -41,7 +43,31 @@ for (const sec of [1, 2, 3]) for (const vm of [2, 3, 4, 6, 8]) for (const seed o
     ok(pk.topo.hosts.filter(isRouter).length >= 2, `${tag}: S2S VPN인데 라우터 ${pk.topo.hosts.filter(isRouter).length}대`);
 }
 
-// 2) IP 대역 고정 (VM 수 자동)
+// 1b) 기본 VM 수 맞춤 = defaultVmTarget + sameRoleOnly (기존 1)은 --vms N --any-role에 해당 — 코어 함수의 기본값은 그대로라 바꾸지 않음)
+let defCases = 0;
+for (const sec of [1, 2, 3, 4]) {
+  const want = P.defaultVmTarget(data.hosts, sec);
+  const past = Object.keys(data.hosts).filter(t => t.endsWith('-' + sec)).map(t => data.hosts[t].filter(h => P.vmCountable(h, sec)).length);
+  ok(sec === 4 ? want === 0 : want === Math.max(...past) && want > 0, `[기본VM] 과제${sec}: defaultVmTarget ${want} (기출 ${past.join(',')})`);
+  if (!want) continue;
+  for (const seed of [1, 7, 42, 901]) {
+    const tag = `[기본VM] 과제${sec} VM${want} seed${seed}`;
+    let pk;
+    try {
+      const res = G.generate(mods, { section: sec, years: YEARS, seed, vmCount: want, hosts: data.hosts, hostsOf: P.moduleRefs(data, sec) });
+      pk = quiet(() => P.buildPackage(res, data, { vmCount: want, fixedIp: true, sameRoleOnly: true }));
+    } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); continue; }
+    defCases++;
+    const roleOf = (t, n) => ((data.hosts[t] || []).find(h => h.name.toLowerCase() === String(n).toLowerCase()) || {}).role;
+    const final = n => (pk.topo.hosts.find(h => h.name.toLowerCase() === String(n).toLowerCase()) || {}).role;
+    const cross = (pk.merges || []).filter(([t, a, b]) => final(b) && roleOf(t, a) !== final(b));
+    ok(!cross.length, `${tag}: 역할이 다른 합침 ${cross.map(m => m.join(' ')).join(', ')}`);
+    ok(!(pk.vmInfo.conflicts || []).length, `${tag}: 합침 충돌 ${JSON.stringify(pk.vmInfo.conflicts)}`);
+    ok(pk.vmInfo.after <= want || !!pk.vmInfo.stop, `${tag}: ${pk.vmInfo.after}대 > 목표 ${want}대인데 못 미친 이유(vmInfo.stop)가 없음`);
+  }
+}
+
+// 2) IP 대역 고정 (VM 수 맞춤 없음)
 const fixedNet = net => {
   const [a, b] = net.split('.').map(Number);
   return a === 10 || (a === 172 && b >= 20) || (a === 211 && b >= 100) || net.startsWith('200.200.200.');
@@ -76,6 +102,6 @@ for (const sec of [1, 2, 3]) for (const t of X.list(sec)) {
   } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
 }
 
-console.log(`VM 수 맞춤 ${vmCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
+console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');
