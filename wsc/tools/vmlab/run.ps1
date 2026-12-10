@@ -21,6 +21,8 @@ $queue = New-Object Collections.Generic.Queue[string]; if ($Do) { $Do -split ';'
 
 function Ask($prompt) { if ($queue.Count) { $a = $queue.Dequeue(); Write-Host "$prompt$a"; return $a }; if ($Do) { return 'Q' }; return (Read-Host $prompt) }
 function Confirm($q) { if ($Yes) { Write-Host "$q [Y/n] Y"; return $true }; $a = Ask "$q [Y/n] "; return (-not $a -or $a -match '^[yY]') }
+# 랩을 지우는 질문은 엔터(빈 입력)를 '아니오'로 — 엔터 두 번에 랩이 지워지지 않게
+function ConfirmNo($q) { if ($Yes) { Write-Host "$q [y/N] y"; return $true }; $a = Ask "$q [y/N] "; return ($a -match '^[yY]') }
 function Ps1($name, [object[]]$a) { $a = @($a | Where-Object { $null -ne $_ -and "$_" -ne '' }); & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here $name) @a | Out-Host; return $LASTEXITCODE }
 function NodeOut([string[]]$a) { $o = & node.exe @a; return ($o -join "`n") }
 function Head($t) { Write-Host ''; Write-Host ("── {0} " -f $t).PadRight(60, '─') -ForegroundColor Cyan }
@@ -109,7 +111,7 @@ function Build([int[]]$sel) {
   if ($exists -and $st.built) {
     $drop = @($st.applied | Where-Object { $sel -notcontains $_ })
     if ($drop.Count) {
-      if (-not (Confirm ("이미 적용된 요구사항 {0} 을(를) 빼려면 랩을 지우고 새로 만들어야 합니다. 진행할까요?" -f ($drop -join ',')))) { return }
+      if (-not (ConfirmNo ("이미 적용된 요구사항 {0} 을(를) 빼려면 랩을 지우고 새로 만들어야 합니다. 진행할까요?" -f ($drop -join ',')))) { return }
       Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null; $fresh = $true; $st = @{ applied = @(); built = $false }; SaveState $st
     } else {
       if (-not (Confirm "'풀이 시작' 스냅샷으로 되돌린 뒤 추가 적용합니다 (그 뒤에 직접 한 작업은 사라짐). 진행할까요?")) { return }
@@ -192,7 +194,8 @@ while ($true) {
       foreach ($h in $vmHosts) { $v = Join-Path $cfg.vmRoot "$id\$($h.name)\$($h.name).vmx"; if (Test-Path -LiteralPath $v) { & $cfg.vmrun -T ws start $v $(if ($NoGui) { 'nogui' } else { 'gui' }) | Out-Null } }
       Start-Sleep 15; Ps1 'lab.ps1' @('-Plan', $planF, '-Reconnect') | Out-Null; continue
     }
-    '^[dD]$' { if (Confirm '이 랩의 VM을 모두 삭제합니다 (템플릿은 그대로)') { Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null; SaveState @{ applied = @(); built = $false } }; continue }
+    '^$' { continue }   # 엔터만 누르면 메뉴를 다시 보여 줌(아무것도 하지 않음)
+    '^[dD]$' { if (ConfirmNo '이 랩의 VM을 모두 삭제합니다 (템플릿은 그대로)') { Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null; SaveState @{ applied = @(); built = $false } }; continue }
     default {
       $sel = ParseSel $a
       if ($null -eq $sel) { Write-Host '알 수 없는 입력' -ForegroundColor Red; Start-Sleep 1; continue }
