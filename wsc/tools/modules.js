@@ -51,8 +51,12 @@ function splitModules(t) {
   if (mods.length < 4) {
     const alt = [];
     let c = null;
-    const isTitle = l => l.length <= 28 && !/[다요]\.?$|[.:;,)]$|^\d|^-|^│|^\[\[/.test(l) && /[A-Za-z가-힣]/.test(l);
+    // 따옴표로 시작하는 줄(“This is ELECTPLUS Page.” 같은 웹 페이지 문구)은 제목이 아니다
+    const isTitle = l => l.length <= 28 && !/[다요]\.?$|[.:;,)]$|^\d|^-|^│|^\[\[|^["“‘']/.test(l) && /[A-Za-z가-힣]/.test(l);
+    // 번호 붙은 부록 제목("4. IP Address Table" 등)에서 앞 모듈을 끝낸다 — 주소표가 마지막 장비 모듈(2020-3 remote)에 붙던 것
+    const isAppendix = l => /^\d+\.\s*(IP\s*Address\s*Table|주소\s*할당표|IP\s*주소\s*표)/i.test(l) || (/^\d+\.\s*\S/.test(l) && SKIP_AREA.test(l) && l.length <= 28);
     for (const l of L) {
+      if (isAppendix(l)) { if (c && c.text.length >= 1) alt.push(c); c = null; continue; }
       if (isTitle(l)) { if (c && c.text.length >= 1) alt.push(c); c = { title: l, host: '', text: [] }; }
       else if (c) c.text.push(l);
     }
