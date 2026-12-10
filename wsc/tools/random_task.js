@@ -4,7 +4,7 @@
 //   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--all-modules] [--save]
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
-//   node tools/random_task.js --section 1 --seed 7 --package [--vms N] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
+//   node tools/random_task.js --section 1 --seed 7 --package [--vms N [--same-role]] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -50,8 +50,9 @@ if (has('build')) {
 
 const section = +(arg('section') || 1);
 const years = (arg('years') || '2020,2021,2022,2023,2024,2025').split(',').map(Number);
-// --vms N: 장비(VM) 수 지정(덜 쓰인 서버·클라이언트를 합침), --random-ip: 고정 대역 대신 seed 난수 대역
+// --vms N: 장비(VM) 수 지정(덜 쓰인 서버·클라이언트를 합침), --same-role: 합칠 때 라우터·방화벽·ISP도 같은 역할끼리만(목표에 못 미치면 멈춤), --random-ip: 고정 대역 대신 seed 난수 대역
 const popts = { vmCount: +arg('vms') || 0, fixedIp: !has('random-ip') };
+if (has('same-role')) popts.sameRoleOnly = true;
 const CC = require('./conflict-core');
 const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: +arg('vms') || 0, hosts: +arg('vms') ? JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) : null, hostsOf: +arg('vms') ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) }, section) : null };
 let res, safe = null;
@@ -63,7 +64,7 @@ else { // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패�
   if (safe.tries > 1) console.log(`충돌 검사: seed ${res.requestedSeed}은 충돌이 있어 seed ${res.seed}로 대체했습니다 (${safe.tries}번째 시도). 이 seed를 그대로 넣으면 같은 과제가 나옵니다.`);
 }
 const md = G.toRecipe(res);
-const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` : ''));
+const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` + (popts.sameRoleOnly ? '-sr' : '') : ''));
 function topoJson(pk) { // vmlab(tools/vmlab/plan.js)가 읽는 장비·구간 정보
   const t = pk.topo; if (!t) return null;
   return JSON.stringify({ hosts: t.hosts.map(h => ({ name: h.name, role: h.role, dhcp: !!h.dhcp, via: h.via || '', l2: !!h.l2, ifs: (h.ifs || []).map(f => ({ ip: f.ip, len: f.len, net: f.net })) })), segs: t.segs.map(x => ({ net: x.net, members: x.members, backbone: !!x.backbone })), backbone: t.backbone || null }, null, 1);

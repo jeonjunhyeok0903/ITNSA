@@ -1070,6 +1070,8 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     // 3과제는 라우터·스위치(CML 노드)가 과제 자체라 합치지 않고, VM 수 = 서버·PC(Linux/Windows VM)만 센다
     const KIND = h => h.l2 || h.role === 'switch' ? 'infra' : /^(router|firewall|isp)$/.test(h.role) ? (sec === 3 ? 'infra' : 'router') : h.role === 'client' ? 'client' : 'server';
     const vmCountOf = tp => tp.hosts.filter(h => sec !== 3 || KIND(h) !== 'infra').length;
+    // opts.sameRoleOnly: 라우터·방화벽·ISP도 같은 역할끼리만 합친다(방화벽을 ISP에 합치는 일 없음). 목표에 못 미치면 거기서 멈춤
+    const sameRole = !!opts.sameRoleOnly;
     function planMerge(tp, want) {
       const hs = tp.hosts, score = {};
       // 뽑기 단계(VM 수 맞춤)가 요구사항용으로 잡아 둔 장비(예: S2S VPN의 라우터 2대)는 합치지 않는다
@@ -1084,16 +1086,18 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       }
       const by = k => hs.filter(h => KIND(h) === k).sort((a, b) => score[b.name] - score[a.name] || a.name.localeCompare(b.name));
       const infra = by('infra'), rt = by('router'), srv = by('server'), cli = by('client');
-      const min = (sec === 3 ? 0 : infra.length) + (rt.length ? 1 : 0) + (srv.length ? 1 : 0) + (cli.length ? 1 : 0);
+      // sameRole이면 라우터 묶음을 역할(router·firewall·isp)별로 나눠 역할마다 1대씩 남긴다. 아니면 한 묶음
+      const rtGroups = sameRole ? [...new Set(rt.map(h => h.role))].map(role => rt.filter(h => h.role === role)) : [rt];
+      const min = (sec === 3 ? 0 : infra.length) + rtGroups.filter(g => g.length).length + (srv.length ? 1 : 0) + (cli.length ? 1 : 0);
       let n = vmCountOf(tp) - Math.max(want, min);
       // 맨 앞(가장 많이 쓰인 것) 하나씩은 남기고, 점수 낮은 것부터 뺀다
-      const cand = [...rt.slice(1), ...srv.slice(1), ...cli.slice(1)].sort((a, b) => score[a.name] - score[b.name] || b.name.localeCompare(a.name));
+      const cand = [...rtGroups.flatMap(g => g.slice(1)), ...srv.slice(1), ...cli.slice(1)].sort((a, b) => score[a.name] - score[b.name] || b.name.localeCompare(a.name));
       const drop = new Set(cand.slice(0, Math.max(0, n)).map(h => h.name));
       const nets = h => new Set((h.ifs || []).map(f => f.net));
       const keptNets = new Set(hs.filter(h => !drop.has(h.name) && KIND(h) !== 'router').flatMap(h => [...nets(h)]));
       const list = [];
       for (const d of hs.filter(h => drop.has(h.name))) {
-        const pool = ({ client: cli, router: rt, server: srv })[KIND(d)].filter(h => !drop.has(h.name));
+        const pool = ({ client: cli, router: sameRole ? rt.filter(h => h.role === d.role) : rt, server: srv })[KIND(d)].filter(h => !drop.has(h.name));
         const dn = nets(d);
         const to = pool.slice().sort((a, b) => ([...nets(b)].some(x => dn.has(x)) - [...nets(a)].some(x => dn.has(x))) || score[b.name] - score[a.name])[0];
         if (to) list.push({ from: d, to, keptNets });
@@ -1134,12 +1138,18 @@ ${a.text}`; addrNotes.push({ i, a }); } });
         vmInfo.want = vmWant; vmInfo.before = vmCountOf(topo);
         for (let round = 0; round < 4 && vmCountOf(topo) > vmWant; round++) {
           const plan = planMerge(topo, vmWant);
-          if (!plan.list.length) break;
+          if (!plan.list.length) { if (sameRole) vmInfo.min = plan.min; break; }
           vmInfo.min = plan.min;
           for (const m of plan.list) applyMerge(m);
           fillHostsTx(); topo = topoOf();
         }
         vmInfo.after = vmCountOf(topo);
+        if (sameRole) { // 목표에 못 미친 이유를 남긴다(옵션을 안 쓰면 vmInfo 모양 그대로)
+          vmInfo.sameRole = true;
+          if (vmInfo.after > vmWant) vmInfo.stop = vmInfo.min > vmWant
+            ? `같은 역할끼리만 합침(--same-role): 라우터·방화벽·ISP는 역할별로, 서버·클라이언트는 종류별로 1대씩 남기면 최소 ${vmInfo.min}대`
+            : `같은 역할끼리만 합침(--same-role): 더 합칠 같은 역할 장비가 없어 ${vmInfo.after}대에서 멈춤`;
+        }
         // 안전장치: 한 요구사항이 가리키던 서로 다른 장비가 같은 장비로 합쳐졌으면(예: 두 라우터 간 VPN → 자기 자신) 경고
         const to = {}; merges.forEach(([t, a, b]) => to[t + '|' + a.toLowerCase()] = b);
         vmInfo.conflicts = [];
@@ -1266,9 +1276,10 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     if (R) O.push('', fixedIp ? '- IP 대역: 고정 목록 사용(사설 10.10 → 10.20 → …, 공인 211.100 → 211.110 → …, 구역 연결 200.200.200.0/24)' : '- IP 대역: seed 난수로 새 대역');
     if (vmWant) {
       O.push('', `## VM 수 지정: ${vmWant}대${sec === 3 ? ' (서버·PC만 — 라우터·스위치는 그대로)' : ''}`, '', `- 합치기 전 ${vmInfo.before}대 → 합친 뒤 ${vmInfo.after}대` + (vmInfo.min > vmWant ? ` (종류별로 1대씩은 남겨 최소 ${vmInfo.min}대)` : ''));
+      if (vmInfo.stop) O.push(`- 목표 ${vmWant}대에 못 미침: ${vmInfo.stop}`);
       if (res.vmFit) O.push(`- 뽑기 단계에서 ${vmWant}대 안의 장비만 가리키는 요구사항을 골랐음: 요구사항 ${res.picks.length}개(목표 ${res.vmFit.wanted}개), 쓰는 장비 ${res.vmFit.hosts.map(k => k.replace('|', ' ')).join(', ') || '(기반 라우터만)'}`);
       if ((vmInfo.conflicts || []).length) { O.push('', '⚠ 한 요구사항이 가리키던 서로 다른 장비가 한 장비로 합쳐짐 — 이 요구사항은 손보거나 빼야 함', '', '| 기출 | 요구사항 | 원래 장비 | 합친 장비 |', '|---|---|---|---|'); vmInfo.conflicts.forEach(c => O.push(`| ${c.task} | ${c.title} | ${c.names.join(', ')} | ${c.to} |`)); }
-      if (merges.length) { O.push('- 덜 쓰인 장비를 같은 종류(라우터·방화벽·ISP / 서버 / 클라이언트) 장비로 합침(이름·주소를 합친 장비 것으로 바꿈) → 같은 서비스가 겹치거나 역방향 레코드·포트가 부딪히는지 확인 필요', '', '| 기출 | 원래 장비 | 합친 장비 |', '|---|---|---|'); merges.forEach(([t, a, b]) => O.push(`| ${t} | ${a} | ${b} |`)); }
+      if (merges.length) { O.push((vmInfo.sameRole ? '- 덜 쓰인 장비를 같은 역할(라우터 / 방화벽 / ISP / 서버 / 클라이언트) 장비로 합침' : '- 덜 쓰인 장비를 같은 종류(라우터·방화벽·ISP / 서버 / 클라이언트) 장비로 합침') + '(이름·주소를 합친 장비 것으로 바꿈) → 같은 서비스가 겹치거나 역방향 레코드·포트가 부딪히는지 확인 필요', '', '| 기출 | 원래 장비 | 합친 장비 |', '|---|---|---|'); merges.forEach(([t, a, b]) => O.push(`| ${t} | ${a} | ${b} |`)); }
     }
     O.push('', '## 시간·배점 균형 (추정)', '', `- 채점 항목 ${balance.items}개, 예상 소요 ${balance.estMin}분(경기시간의 ${Math.round(balance.ratio * 100)}%), 항목당 ${balance.perItem}점 (${sec}과제 기출 평균 ${balance.avgPerItem}점)`, ...balance.warn.map(w => '- ⚠ ' + w));
     const mergedSet = new Set(merges.map(m => m[0] + '|' + m[1].toLowerCase()));
