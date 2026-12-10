@@ -4,7 +4,9 @@
 //   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--all-modules] [--save]
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
-//   node tools/random_task.js --section 1 --seed 7 --package [--vms N [--same-role]] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
+//   node tools/random_task.js --section 1 --seed 7 --package [--vms N] [--any-role] [--no-vm-fit] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>-v<VM>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
+//   VM 수 맞춤이 기본: --vms 없으면 기출 최대(package-core defaultVmTarget — 1·2과제 전체 장비, 3과제 서버·PC) + 같은 역할끼리만 합침.
+//   --vms N = 그 대수로, --any-role = 라우터·방화벽·ISP를 역할 구분 없이 합침(폴더 -any), --no-vm-fit = 맞춤 끔(예전 기본 동작, 폴더 R-<seed>). 4과제는 맞춤 없음
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -50,11 +52,15 @@ if (has('build')) {
 
 const section = +(arg('section') || 1);
 const years = (arg('years') || '2020,2021,2022,2023,2024,2025').split(',').map(Number);
-// --vms N: 장비(VM) 수 지정(덜 쓰인 서버·클라이언트를 합침), --same-role: 합칠 때 라우터·방화벽·ISP도 같은 역할끼리만(목표에 못 미치면 멈춤), --random-ip: 고정 대역 대신 seed 난수 대역
-const popts = { vmCount: +arg('vms') || 0, fixedIp: !has('random-ip') };
-if (has('same-role')) popts.sameRoleOnly = true;
+// VM 수 맞춤(기본 켬): --vms N = 장비(VM) 수 지정(없으면 기출 최대 = P.defaultVmTarget), 덜 쓰인 장비를 같은 역할끼리 합침(목표에 못 미치면 멈춤)
+//   --any-role = 라우터·방화벽·ISP는 역할 구분 없이 합침, --no-vm-fit = 맞춤 끔(예전 기본). --same-role은 예전 플래그(이제 기본이라 아무 일도 안 함)
+// --random-ip: 고정 대역 대신 seed 난수 대역
+const hostsDb = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8'));
+const vmFit = has('no-vm-fit') ? 0 : (+arg('vms') || P.defaultVmTarget(hostsDb, section));
+const popts = { vmCount: vmFit, fixedIp: !has('random-ip') };
+if (vmFit && !has('any-role')) popts.sameRoleOnly = true;
 const CC = require('./conflict-core');
-const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: +arg('vms') || 0, hosts: +arg('vms') ? JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) : null, hostsOf: +arg('vms') ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) }, section) : null };
+const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb }, section) : null };
 let res, safe = null;
 if (has('no-gate')) res = G.generate(modules, genOpts);
 else { // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음
@@ -64,7 +70,8 @@ else { // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패�
   if (safe.tries > 1) console.log(`충돌 검사: seed ${res.requestedSeed}은 충돌이 있어 seed ${res.seed}로 대체했습니다 (${safe.tries}번째 시도). 이 seed를 그대로 넣으면 같은 과제가 나옵니다.`);
 }
 const md = G.toRecipe(res);
-const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` + (popts.sameRoleOnly ? '-sr' : '') : ''));
+const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` + (popts.sameRoleOnly ? '' : '-any') : ''));
+if (vmFit) console.log(`VM 수 맞춤: ${vmFit}대${arg('vms') ? '' : '(기본 = 기출 최대' + (section === 3 ? ', 서버·PC만' : '') + ')'}, ${popts.sameRoleOnly ? '같은 역할끼리만 합침' : '역할 구분 없이 합침(--any-role)'} — 끄려면 --no-vm-fit`);
 function topoJson(pk) { // vmlab(tools/vmlab/plan.js)가 읽는 장비·구간 정보
   const t = pk.topo; if (!t) return null;
   return JSON.stringify({ hosts: t.hosts.map(h => ({ name: h.name, role: h.role, dhcp: !!h.dhcp, via: h.via || '', l2: !!h.l2, ifs: (h.ifs || []).map(f => ({ ip: f.ip, len: f.len, net: f.net })) })), segs: t.segs.map(x => ({ net: x.net, members: x.members, backbone: !!x.backbone })), backbone: t.backbone || null }, null, 1);
