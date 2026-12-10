@@ -240,7 +240,7 @@ function measure(sec, seed) {
   for (const c of (pk.vmInfo && pk.vmInfo.conflicts) || []) add('d', 'fail', 'VM 수 맞춤으로 한 요구사항의 장비가 합쳐짐', c.to);
 
   // 2. 구조·난이도
-  const metrics = { dev: topo.hosts.length, req: res.picks.length, pts: Math.round(pk.flat.reduce((a, f) => a + f.pts, 0) * 100) / 100, items: pk.flat.length };
+  const metrics = { vms: topo.hosts.filter(h => P.vmCountable(h, sec)).length, dev: topo.hosts.length, req: res.picks.length, pts: Math.round(pk.flat.reduce((a, f) => a + f.pts, 0) * 100) / 100, items: pk.flat.length };
 
   // 3. 빈칸
   const todos = [];
@@ -340,7 +340,12 @@ for (const s of SECTIONS) {
   }
   const all = o.filter(r => Object.keys(MN).every(k => inRange(r, k) === 'in')).length;
   L.push(`| ${s} | **4개 지표 모두 범위 안** | | | | ${all} | | | ${pct(all, o.length)} |`);
+  { // 참고: VM 수(중첩 VM 제외, 3과제는 서버·PC만) — VM 수 맞춤이 맞추는 수. 4개 지표에는 안 넣음
+    const v = o.map(r => r.metrics.vms), c = { in: 0, low: 0, high: 0 }; o.forEach(r => c[inRange(r, 'vms')]++);
+    L.push(`| ${s} | (참고) VM 수 — 중첩 VM 제외${s === 3 ? ', 서버·PC만' : ''} | ${Math.min(...v)} | ${median(v)} | ${Math.max(...v)} | ${c.in} | ${c.low} | ${c.high} | ${pct(c.in, o.length)} |`);
+  }
 }
+L.push('', '- (참고) VM 수: 장비 수에서 hosts.manual `nested`(다른 VM 안의 Hyper-V 중첩 VM — 구성표엔 나오지만 VMware VM이 아님)를 뺀 수(package-core vmCountable). 기출 범위도 같은 기준. 2023-2는 장비 16대 중 중첩 6대');
 L.push('', '- 채점 항목 수: 예전 "예상 시간"(240분 × 원본 배점 ÷ 총점)은 기출 자신에 대해 항상 약 240분이 나오는 순환 정의라 채점 항목 수로 바꿈');
 
 // 3
