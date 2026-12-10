@@ -278,9 +278,12 @@
   // VM 수를 정하면 뽑기 단계에서 그 대수 안의 장비만 가리키는 요구사항을 고른다(gen-core fitVm + package-core moduleRefs)
   function gen(seed) {
     const vm = vmWant();
-    // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음
-    const safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable,
-      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null }, D.pkg, 0, vmOpts());
+    // 모듈 수를 비우면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑고(package-core generateBalanced, 같은 seed),
+    // 그 수·seed로 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음 — random_task.js와 같은 순서
+    const gopts = { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable,
+      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null };
+    const bal = window.WSCPkg.generateBalanced(D.modules, gopts, D.pkg, vmOpts());
+    const safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, Object.assign({}, gopts, { count: bal.count, seed: bal.res.seed }), D.pkg, 0, vmOpts());
     st.res = safe.res;
     if (!safe.ok) toast('충돌 없는 과제를 못 찾았습니다(' + safe.tries + '번 시도): ' + safe.issues.map(x => x.k).join(', ') + ' — 연도·분류를 바꿔 보세요');
     else if (safe.tries > 1) toast('seed ' + safe.res.requestedSeed + '은 충돌이 있어 seed ' + safe.res.seed + '로 대체했습니다');

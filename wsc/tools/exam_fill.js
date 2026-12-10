@@ -13,6 +13,7 @@ const { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.resolve(ROOT, '..', '..', '전국기능경기대회', '2027 WSC', '기출PDF');
 const G = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/grading.json'), 'utf8'));
+for (const g of Object.values(G)) if (g.items) g.items = g.items.filter(i => !i.extra); // grading_fill.js의 추가 작성 항목(출제용)은 기출 채점지가 아님
 const R = require(path.join(ROOT, 'data/grading_2022_reverse.js'));
 const M = require(path.join(ROOT, 'data/grading_cmds_manual.js'));
 const noPdf = process.argv.includes('--no-pdf');

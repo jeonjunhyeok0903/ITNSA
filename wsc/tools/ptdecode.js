@@ -65,7 +65,17 @@ function configs(xml) {
     const model = (body.match(/<TYPE[^>]*model="([^"]*)"/) || body.match(/<TYPE[^>]*>([^<]*)<\/TYPE>/) || [])[1] || '';
     const rc = (body.match(/<RUNNINGCONFIG>([\s\S]*?)<\/RUNNINGCONFIG>/) || [])[1];
     const lines = rc ? [...rc.matchAll(/<LINE>([\s\S]*?)<\/LINE>/g)].map(m => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&')) : [];
-    out.push({ name, model, config: lines.join('\n') });
+    // VLAN 이름·VTP는 running-config가 아니라 vlan.dat(XML의 VLANS·VTP)에 있다 → 채점용으로 따로 붙인다
+    const un = s => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+    const ex = [];
+    //   flash 파일 안(FILE_CONTENT)의 vlan.dat 사본이 아니라 장비 엔진의 VLANS(= show vlan)를 쓴다 — 둘이 다를 수 있음
+    const live = body.replace(/<FILE_CONTENT\b[^>]*>[\s\S]*?<\/FILE_CONTENT>/g, '');
+    const vl = (live.match(/<VLANS>([\s\S]*?)<\/VLANS>/) || body.match(/<VLANS>([\s\S]*?)<\/VLANS>/) || [])[1];
+    if (vl) for (const m of vl.matchAll(/<VLAN\b([^>]*)\/?>/g)) { const at = k => (m[1].match(new RegExp(`\\b${k}="([^"]*)"`)) || [])[1]; const n = at('number'); if (n && !/^(1|100[2-5])$/.test(n)) ex.push(`vlan ${n} name ${un(at('name') || '')}`); }
+    const vt = (body.match(/<VTP>([\s\S]*?)<\/VTP>/) || [])[1];
+    if (vt) { const g = k => un((vt.match(new RegExp(`<${k}>([^<]*)</${k}>`)) || [])[1] || ''); ex.push(`vtp domain ${g('DOMAIN_NAME')}`, `vtp mode-code ${g('MODE')}`, `vtp password ${g('PASSWORD')}`, `vtp version ${g('VERSION')}`); }
+    for (const [tag, nm] of [['SYSLOG_SERVER', 'syslog-server'], ['NTP_SERVER', 'ntp-server']]) { const m = body.match(new RegExp(`<${tag}>[\\s\\S]*?<ENABLED>(\\d)</ENABLED>`)); if (m) ex.push(`${nm} enabled ${m[1]}`); }
+    out.push({ name, model, config: lines.join('\n'), extra: ex.length ? '! [vlan.dat]\n' + ex.join('\n') : '' });
   }
   return out;
 }

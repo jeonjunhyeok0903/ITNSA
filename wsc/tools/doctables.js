@@ -33,6 +33,11 @@ function Builder() {
     depth() { return stack.length; },
     close() {
       const t = stack.pop(); if (!t) return;
+      this._close(t);
+      // 표 조판 부호 뒤에 같은 문단으로 이어진 글(HWP)은 표 다음 줄로 — 예: 2020-3 부록 "ELEC-PC"가 ELEC-SRV 표 앞에 붙던 밀림
+      if (t.after) for (const l of t.after.split('\n')) t.parent.push(l);
+    },
+    _close(t) {
       const txt = c => c.lines.join('\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\n+$/g, '');
       const nested = t.cells.some(c => c.lines.some(l => /^\[\[표(:\d+)?\]\]$/.test(l)));
       const big = t.cells.some(c => c.lines.filter(l => l.trim()).length > 6 || txt(c).length > 220);
@@ -96,6 +101,7 @@ function hwpText(buf, runs, red) {
       if (c === 13) { i += 2; continue; }
       if (c === 10) { add('\n'); i += 2; continue; }
       if (c === 24 || c === 30 || c === 31) { add(c === 24 ? '-' : ' '); i += 2; continue; }
+      if (c === 11) { out += '\u0001'; i += 16; continue; } // 표·그리기 개체 자리(문단 안 위치를 살림)
       if (c === 9) { add('\t'); i += 16; continue; }
       if ([0, 25, 26, 27, 28, 29].includes(c)) { i += 2; continue; }
       i += 16; continue;
@@ -117,11 +123,16 @@ function parseHwp(file) {
   const B = Builder();
   const secs = cfb.FullPaths.filter(p => /BodyText\/Section\d+$/i.test(p)).sort((a, b) => +a.match(/(\d+)$/)[1] - +b.match(/(\d+)$/)[1]);
   let pend = null, paraAl = 'L', firstParaInCell = false;
+  // 문단 글 속 표 부호(\u0001) 뒤 조각들 — 그 문단에 딸린 표가 열릴 때 하나씩 표에 넘기고, 다음 문단이 오면 남은 것은 그냥 쓴다
+  let after = null;
+  const dropAfter = () => { if (!after) return; for (const s of after.parts) if (s.trim()) for (const l of s.split('\n')) B.line(l, after.tgt); after = null; };
   const flush = runs => {
     if (!pend) return;
     const r = hwpText(pend.d, runs, red); const tgt = pend.tgt; pend = null;
-    if (r.red.trim() && !r.out.trim()) { if (tgt.redFlag) tgt.redFlag(); return; }
-    for (const l of r.out.split('\n')) B.line(l, tgt);
+    const parts = r.out.split('\u0001');
+    if (r.red.trim() && !parts.join('').trim()) { if (tgt.redFlag) tgt.redFlag(); return; }
+    for (const l of parts[0].split('\n')) B.line(l, tgt);
+    if (parts.length > 1) after = { tgt, depth: B.depth(), parts: parts.slice(1) };
   };
   for (const sp of secs) {
     const buf = inflate(Buffer.from(CFB.find(cfb, sp).content), comp);
@@ -130,8 +141,14 @@ function parseHwp(file) {
       while (B.depth() && lv < B.top().level) { flush(null); B.close(); }
       if (tag === T.PARA_TEXT) { flush(null); const tgt = B.target(); const top = B.top(); const cur = top && top.cur; if (cur) tgt.redFlag = () => { cur.red = true; }; pend = { d, tgt }; }
       else if (tag === T.PARA_CS) { const runs = []; for (let o = 0; o + 8 <= d.length; o += 8) runs.push([d.readUInt32LE(o), d.readUInt32LE(o + 4)]); flush(runs); }
-      else if (tag === T.PARA_HEADER) { flush(null); paraAl = align[d.readUInt16LE(8)] || 'L'; const top = B.top(); if (top && top.cur && firstParaInCell) { top.cur.al = paraAl; firstParaInCell = false; } }
-      else if (tag === T.TABLE) { flush(null); B.open(lv); }
+      else if (tag === T.PARA_HEADER) { flush(null); if (after && B.depth() <= after.depth) dropAfter(); paraAl = align[d.readUInt16LE(8)] || 'L'; const top = B.top(); if (top && top.cur && firstParaInCell) { top.cur.al = paraAl; firstParaInCell = false; } }
+      else if (tag === T.TABLE) {
+        flush(null);
+        const seg = after && B.depth() === after.depth ? after.parts.shift() : undefined;
+        if (after && !after.parts.length) after = null;
+        B.open(lv);
+        if (seg && seg.trim()) B.top().after = seg;
+      }
       else if (tag === T.LIST && B.depth() && lv === B.top().level && d.length >= 16) {
         flush(null);
         B.cell({ col: d.readUInt16LE(8), row: d.readUInt16LE(10), cs: d.readUInt16LE(12) || 1, rs: d.readUInt16LE(14) || 1 });
@@ -140,6 +157,7 @@ function parseHwp(file) {
     });
     flush(null);
     while (B.depth()) B.close();
+    dropAfter();
   }
   return B.result();
 }
@@ -346,6 +364,7 @@ function srcPath(rel) {
 
 (async () => {
   const a = process.argv.slice(2);
+  if (a[0] === '--json' && a[1]) { const r = await parse(path.resolve(a[1])); process.stdout.write(JSON.stringify(r)); return; } // vmlab/plan.js가 과제지 PDF 구성표를 읽을 때
   if (a[0]) {
     const r = await parse(path.resolve(a[0]));
     console.log(r.lines.join('\n'));

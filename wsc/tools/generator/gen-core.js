@@ -44,6 +44,10 @@
   };
   const DEFAULT_COUNT = { 1: 12, 2: 12, 3: 11, 4: 9 };
   const DEFAULT_MAX_TASKS = { 1: 3, 2: 3, 3: 2, 4: 3 }; // 한 과제에 섞는 기출 수 최대(3과제는 기출 하나만으로도 장비가 많아 2개)
+  // VM(장비) 수 기본값 = 기출 대수 중앙값(data/hosts.json, 3과제는 서버·PC만): 1과제 8~13대, 2과제 7~16대, 3과제 5~9대
+  //   지정하지 않으면 이 값으로 맞춘다(섞은 기출 장비를 다 담으면 기출의 2배 가까이 됨). 0 = 맞추지 않음
+  const DEFAULT_VMS = { 1: 12, 2: 11, 3: 6 };
+  const vmsOf = (section, v) => (v === undefined || v === null || String(v).trim() === '') ? (DEFAULT_VMS[+section] || 0) : Math.max(0, parseInt(v, 10) || 0);
   const TOTAL = { 1: 30, 2: 30, 3: 33.5, 4: 5 };
   // 요구사항이 아닌 블록(머리말·표·안내) 제외
   const NOISE = /^(확\s*인|주의|과제\s*(설명|소개)|배포 자료|제 ?\d+회|설정 표|호스트 설정|IP Address|인터페이스 맵핑|Key Map|운영체제 설치|IT네트워크시스템|password|name:|security level|esp-|admin@|elect|korea|“|"|\/bin|기본\s*설정$|기본\s*구성$|공통 구성$|검증$)/i;
@@ -152,10 +156,12 @@
   // 고른 장비 집합이 실제로 차지하는 VM 수: 요구사항이 가리키는 장비 수
   //  + (1·2과제) 그 기출들에 라우터·방화벽·ISP가 있는데 하나도 안 골랐으면 1 — 구성도에 기반 라우터는 늘 남고, 패키지가 하나로 합친다
   function vmCost(K, tasks, hostsDB, sec) {
-    if (sec === 3) return K.size;
-    const kindOf = k => { const [t, n] = k.split('|'); const h = (hostsDB[t] || []).find(x => x.name === n); return h ? hostKind(h, sec) : 'server'; };
+    const hostOf = k => { const [t, n] = k.split('|'); return (hostsDB[t] || []).find(x => x.name === n); };
+    const n = [...K].filter(k => !(hostOf(k) || {}).nested).length; // 중첩 VM(다른 VM 안의 Hyper-V VM)은 VMware VM이 아님
+    if (sec === 3) return n;
+    const kindOf = k => { const h = hostOf(k); return h ? hostKind(h, sec) : 'server'; };
     const hasRouter = [...tasks].some(t => (hostsDB[t] || []).some(h => hostKind(h, sec) === 'router'));
-    return K.size + (hasRouter && ![...K].some(k => kindOf(k) === 'router') ? 1 : 0);
+    return n + (hasRouter && ![...K].some(k => kindOf(k) === 'router') ? 1 : 0);
   }
   // hostsOf: 모듈 → 장비 집합(package-core moduleRefs — 구성도와 같은 기준). 없으면 본문에서 직접 찾는다
   function fitVm(r, sec, pool, byCat, chosenCats, count, want, hostsDB, useCore, maxTasks, hostsOf) {
@@ -224,5 +230,5 @@
     return L.join('\n');
   }
 
-  return { CATS, CORE, DEFAULT_COUNT, DEFAULT_MAX_TASKS, TOTAL, categorize, prepare, generate, toRecipe, SECTION_NAME, rng };
+  return { CATS, CORE, DEFAULT_COUNT, DEFAULT_MAX_TASKS, DEFAULT_VMS, vmsOf, TOTAL, categorize, prepare, generate, toRecipe, SECTION_NAME, rng };
 });

@@ -1,6 +1,7 @@
 ﻿# 2027 WSC 풀이 랩 실행기 — 폴더에 과제지·모범답안·채점스크립트(·채점기준표)를 넣고 과제풀이.bat 실행
 #   powershell -File tools\vmlab\run.ps1 -Dir <폴더> [-Do "4;G;Q"] [-NoGui] [-Yes]
 #   메뉴: 숫자 N = 요구사항 1~N 자동 구성 / 1,3 또는 2-4 = 고른 것만 / 0 = 주소만(처음부터 풀기)
+#         V VM 복제·VMnet(LAN 세그먼트) 연결·부팅만(호스트명·IP도 직접)
 #         G 채점  R 풀이 시작으로 되돌리기  S 끄기  T 켜기·NIC 다시 연결  D 랩 삭제  Q 끝
 #   -Do : 메뉴 입력을 ; 로 이어서 미리 줌(시험·자동화용)   -Yes : 확인 질문에 모두 Y
 param(
@@ -12,6 +13,12 @@ param(
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $here = $PSScriptRoot
+# pdftotext(과제지 PDF 읽기)는 보통 Git for Windows 안에만 있어 cmd(과제풀이.bat)의 PATH에는 없다 → 있는 곳을 찾아 PATH 앞에 붙임
+if (-not (Get-Command pdftotext -ErrorAction SilentlyContinue)) {
+  $pd = @("$env:ProgramFiles\Git\ucrt64\bin", "$env:ProgramFiles\Git\mingw64\bin", "${env:ProgramFiles(x86)}\Git\mingw64\bin", "$env:LOCALAPPDATA\Programs\Git\ucrt64\bin", "$env:LOCALAPPDATA\Programs\Git\mingw64\bin", 'C:\poppler\Library\bin', 'C:\xpdf\bin64') |
+    Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'pdftotext.exe')) } | Select-Object -First 1
+  if ($pd) { $env:Path = "$pd;$env:Path" } else { Write-Host '⚠ pdftotext를 찾지 못했습니다 — 과제지가 PDF면 읽을 수 없습니다(과제지.md를 넣거나 Git for Windows 설치).' -ForegroundColor Yellow }
+}
 $Dir = (Resolve-Path -LiteralPath $Dir.TrimEnd('\', '.', ' ')).Path
 $cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $here 'config.json') | ConvertFrom-Json
 $lab = Join-Path $Dir '랩'; New-Item -ItemType Directory -Force $lab | Out-Null
@@ -21,6 +28,8 @@ $queue = New-Object Collections.Generic.Queue[string]; if ($Do) { $Do -split ';'
 
 function Ask($prompt) { if ($queue.Count) { $a = $queue.Dequeue(); Write-Host "$prompt$a"; return $a }; if ($Do) { return 'Q' }; return (Read-Host $prompt) }
 function Confirm($q) { if ($Yes) { Write-Host "$q [Y/n] Y"; return $true }; $a = Ask "$q [Y/n] "; return (-not $a -or $a -match '^[yY]') }
+# 랩을 지우는 질문은 엔터(빈 입력)를 '아니오'로 — 엔터 두 번에 랩이 지워지지 않게
+function ConfirmNo($q) { if ($Yes) { Write-Host "$q [y/N] y"; return $true }; $a = Ask "$q [y/N] "; return ($a -match '^[yY]') }
 function Ps1($name, [object[]]$a) { $a = @($a | Where-Object { $null -ne $_ -and "$_" -ne '' }); & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here $name) @a | Out-Host; return $LASTEXITCODE }
 function NodeOut([string[]]$a) { $o = & node.exe @a; return ($o -join "`n") }
 function Head($t) { Write-Host ''; Write-Host ("── {0} " -f $t).PadRight(60, '─') -ForegroundColor Cyan }
@@ -67,16 +76,24 @@ function ShowMenu {
   if ($netHosts.Count) { Write-Host ("장비 : {0}  ({1})" -f (($netHosts | ForEach-Object { $_.name }) -join ', '), $(if ($sec -eq 3) { 'CML' } else { 'Packet Tracer' })) }
   if (@($info.extra).Count) { Write-Host ("⚠ 과제지 요구사항과 짝이 안 맞는 모범답안 절: {0}" -f ((@($info.extra) | ForEach-Object { $_.title }) -join ', ')) -ForegroundColor Yellow }
   Write-Host ''
+  Write-Host '준비' -ForegroundColor Cyan
+  if ($vmHosts.Count) { Write-Host ("  [V] VM 복제 · VMnet(LAN 세그먼트 {0}개) 연결 · 부팅만" -f @($P.segments).Count) }
+  Write-Host ("  [0] 기본 — {0}호스트명·IP{1}" -f $(if ($vmHosts.Count) { 'V + ' } else { '' }), $(if (@($info.base.steps).Count) { " + 기본 구성 단계 $(@($info.base.steps).Count)개" } else { '' }))
+  Write-Host ''
   Write-Host '요구사항 (과제지 "2. 과제 요구사항")' -ForegroundColor Cyan
-  Write-Host ("  [0] 기본 — 호스트명·IP만{0}" -f $(if (@($info.base.steps).Count) { " + 기본 구성 단계 $(@($info.base.steps).Count)개" } else { '' }))
+  $grp = $null
   foreach ($it in $items) {
+    # 제목 끝 "(장비/분류)"를 묶음 제목으로: "가. DNS 서비스 (dc1)" → ── dc1 ── / [1] 가. DNS 서비스
+    $t = [string]$it.title; $g = ''
+    if ($t -match '^(.*\S)\s*\(([^()]+)\)\s*$') { $t = $Matches[1]; $g = $Matches[2] }
+    if ($g -and $g -ne $grp) { Write-Host ("  ── {0} ──" -f $g) -ForegroundColor DarkCyan }; $grp = $g
     $n = @($it.steps).Count; $man = @($it.steps | Where-Object type -eq 'manual').Count
     $mark = if ($st.applied -contains [int]$it.n) { '  ✓ 적용됨' } else { '' }
     $c = if ($mark) { 'Green' } elseif ($n -eq 0) { 'DarkGray' } else { 'Gray' }
-    Write-Host ("  [{0}] {1}  (단계 {2}{3}){4}" -f $it.n, $it.title, $n, $(if ($man) { ", 수동 $man" } else { '' }), $mark) -ForegroundColor $c
+    Write-Host ("  [{0}] {1}  (단계 {2}{3}){4}" -f $it.n, $t, $n, $(if ($man) { ", 수동 $man" } else { '' }), $mark) -ForegroundColor $c
   }
   Write-Host ''
-  Write-Host '입력: N = 1~N까지 자동 구성 · 1,3 / 2-4 = 고른 것만 · 0 = 주소만' -ForegroundColor White
+  Write-Host ('입력: N = 1~N까지 자동 구성 · 1,3 / 2-4 = 고른 것만 · 0 = 주소만{0}' -f $(if ($vmHosts.Count) { ' · V = VM 복제·VMnet만' } else { '' })) -ForegroundColor White
   if ($sec -eq 4) { Write-Host '      G 채점(저장한 .pkt) · Q 끝' -ForegroundColor White }
   else { Write-Host ('      G 채점 · R 풀이 시작으로 되돌리기 · S 끄기 · T 켜기/NIC 재연결 · D 랩 삭제{0} · Q 끝' -f $(if ($sec -eq 3) { ' · P 부팅 후 남은 설정 넣기(CML)' } else { '' })) -ForegroundColor White }
 }
@@ -109,7 +126,7 @@ function Build([int[]]$sel) {
   if ($exists -and $st.built) {
     $drop = @($st.applied | Where-Object { $sel -notcontains $_ })
     if ($drop.Count) {
-      if (-not (Confirm ("이미 적용된 요구사항 {0} 을(를) 빼려면 랩을 지우고 새로 만들어야 합니다. 진행할까요?" -f ($drop -join ',')))) { return }
+      if (-not (ConfirmNo ("이미 적용된 요구사항 {0} 을(를) 빼려면 랩을 지우고 새로 만들어야 합니다. 진행할까요?" -f ($drop -join ',')))) { return }
       Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null; $fresh = $true; $st = @{ applied = @(); built = $false }; SaveState $st
     } else {
       if (-not (Confirm "'풀이 시작' 스냅샷으로 되돌린 뒤 추가 적용합니다 (그 뒤에 직접 한 작업은 사라짐). 진행할까요?")) { return }
@@ -192,7 +209,19 @@ while ($true) {
       foreach ($h in $vmHosts) { $v = Join-Path $cfg.vmRoot "$id\$($h.name)\$($h.name).vmx"; if (Test-Path -LiteralPath $v) { & $cfg.vmrun -T ws start $v $(if ($NoGui) { 'nogui' } else { 'gui' }) | Out-Null } }
       Start-Sleep 15; Ps1 'lab.ps1' @('-Plan', $planF, '-Reconnect') | Out-Null; continue
     }
-    '^[dD]$' { if (Confirm '이 랩의 VM을 모두 삭제합니다 (템플릿은 그대로)') { Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null; SaveState @{ applied = @(); built = $false } }; continue }
+    '^[vV]$' {
+      if (-not $vmHosts.Count) { Write-Host '이 과제에는 만들 VM이 없습니다.' -ForegroundColor Red; Start-Sleep 1; continue }
+      $st = LoadState
+      if ((VmExists) -and $st.built -and -not (ConfirmNo '이미 구성된 랩이 있습니다. 지우고 VM 복제·VMnet만 다시 할까요?')) { continue }
+      if ((VmExists) -and $st.built) { Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null }
+      Head 'VM 복제 · VMnet(LAN 세그먼트) 연결 · 부팅'
+      Ps1 'lab.ps1' @('-Plan', $planF, '-Level', '0', $(if ($NoGui) { '-NoGui' })) | Out-Null
+      SaveState @{ applied = @(); built = $false }
+      Write-Host ''; Write-Host 'VM이 켜졌습니다. 호스트명·IP부터 직접 풀거나, 메뉴에서 0/N을 고르면 이어서 자동 구성합니다.' -ForegroundColor Green
+      Ask '엔터 → 메뉴' | Out-Null; continue
+    }
+    '^$' { continue }   # 엔터만 누르면 메뉴를 다시 보여 줌(아무것도 하지 않음)
+    '^[dD]$' { if (ConfirmNo '이 랩의 VM을 모두 삭제합니다 (템플릿은 그대로)') { Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null; SaveState @{ applied = @(); built = $false } }; continue }
     default {
       $sel = ParseSel $a
       if ($null -eq $sel) { Write-Host '알 수 없는 입력' -ForegroundColor Red; Start-Sleep 1; continue }

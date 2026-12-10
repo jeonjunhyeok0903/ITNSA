@@ -53,25 +53,30 @@ if (has('build')) {
 const section = +(arg('section') || 1);
 const years = (arg('years') || '2020,2021,2022,2023,2024,2025').split(',').map(Number);
 // VM 수 맞춤(기본 켬): --vms N = 장비(VM) 수 지정(없으면 기출 최대 = P.defaultVmTarget), 덜 쓰인 장비를 같은 역할끼리 합침(목표에 못 미치면 멈춤)
-//   --any-role = 라우터·방화벽·ISP는 역할 구분 없이 합침, --no-vm-fit = 맞춤 끔(예전 기본). --same-role은 예전 플래그(이제 기본이라 아무 일도 안 함)
+//   --any-role = 라우터·방화벽·ISP는 역할 구분 없이 합침, --no-vm-fit 또는 --vms 0 = 맞춤 끔(예전 기본). --same-role은 예전 플래그(이제 기본이라 아무 일도 안 함)
+//   --vms median = 기출 중앙값(G.DEFAULT_VMS — upstream이 기본값으로 쓰던 값, 여기서는 옵션으로만). 4과제는 해당 없음
 // --random-ip: 고정 대역 대신 seed 난수 대역
 const hostsDb = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8'));
-const vmFit = has('no-vm-fit') ? 0 : (+arg('vms') || P.defaultVmTarget(hostsDb, section));
+const vmArg = arg('vms');
+const vmFit = section === 4 || has('no-vm-fit') ? 0 : vmArg === 'median' ? G.vmsOf(section) : vmArg != null && vmArg !== '' ? G.vmsOf(section, vmArg) : P.defaultVmTarget(hostsDb, section);
 const popts = { vmCount: vmFit, fixedIp: !has('random-ip') };
 if (vmFit && !has('any-role')) popts.sameRoleOnly = true;
 const CC = require('./conflict-core');
 const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb }, section) : null };
+// 요구사항 수(--count)를 안 주면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(P.generateBalanced, 같은 seed) → 그 수·seed로 충돌 검사
+const bal = P.generateBalanced(modules, genOpts, pkgData(), popts);
+const gopts = Object.assign({}, genOpts, { count: bal.count, seed: bal.res.seed });
 let res, safe = null;
-if (has('no-gate')) res = G.generate(modules, genOpts);
+if (has('no-gate')) res = bal.res;
 else { // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음
-  safe = CC.generateSafe(G, P, modules, genOpts, pkgData(), 0, popts);
+  safe = CC.generateSafe(G, P, modules, gopts, pkgData(), 0, popts);
   res = safe.res;
   if (!safe.ok) { console.error(`충돌 없는 과제를 ${safe.tries}번 시도해도 못 찾았습니다. 마지막 문제:`); safe.issues.forEach(x => console.error(`  - ${x.k}: ${x.msg}`)); console.error('--no-gate 로 검사 없이 만들 수 있지만 충돌이 있는 과제입니다.'); process.exit(2); }
   if (safe.tries > 1) console.log(`충돌 검사: seed ${res.requestedSeed}은 충돌이 있어 seed ${res.seed}로 대체했습니다 (${safe.tries}번째 시도). 이 seed를 그대로 넣으면 같은 과제가 나옵니다.`);
 }
 const md = G.toRecipe(res);
 const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` + (popts.sameRoleOnly ? '' : '-any') : ''));
-if (vmFit) console.log(`VM 수 맞춤: ${vmFit}대${arg('vms') ? '' : '(기본 = 기출 최대' + (section === 3 ? ', 서버·PC만' : '') + ')'}, ${popts.sameRoleOnly ? '같은 역할끼리만 합침' : '역할 구분 없이 합침(--any-role)'} — 끄려면 --no-vm-fit`);
+if (vmFit) console.log(`VM 수 맞춤: ${vmFit}대${vmArg ? (vmArg === 'median' ? '(기출 중앙값)' : '') : '(기본 = 기출 최대' + (section === 3 ? ', 서버·PC만' : '') + ')'}, ${popts.sameRoleOnly ? '같은 역할끼리만 합침' : '역할 구분 없이 합침(--any-role)'} — 끄려면 --no-vm-fit`);
 function topoJson(pk) { // vmlab(tools/vmlab/plan.js)가 읽는 장비·구간 정보
   const t = pk.topo; if (!t) return null;
   return JSON.stringify({ hosts: t.hosts.map(h => ({ name: h.name, role: h.role, dhcp: !!h.dhcp, via: h.via || '', l2: !!h.l2, ifs: (h.ifs || []).map(f => ({ ip: f.ip, len: f.len, net: f.net })) })), segs: t.segs.map(x => ({ net: x.net, members: x.members, backbone: !!x.backbone })), backbone: t.backbone || null }, null, 1);
