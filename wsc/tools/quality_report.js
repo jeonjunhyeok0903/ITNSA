@@ -84,7 +84,8 @@ function leavesOf(taskMd, picks) {
 const vmDistCache = {};
 function vmTargetOf(sec) {
   if (!VM_TARGET) return 0;
-  if (VM_TARGET === 'max' || VM_TARGET === 'median') { const dd = (vmDistCache[sec] = vmDistCache[sec] || pastDist(sec)), d = sec === 3 ? dd.vms : dd.dev; /* 3과제는 서버·PC 수(vmCountOf 기준) */ return Math.round(VM_TARGET === 'max' ? d.max : d.med); }
+  if (VM_TARGET === 'max') return P.defaultVmTarget(data.hosts, sec); // 기본 목표 VM 수와 같은 함수(package-core)
+  if (VM_TARGET === 'median') { const dd = (vmDistCache[sec] = vmDistCache[sec] || pastDist(sec)), d = sec === 3 ? dd.vms : dd.dev; /* 3과제는 서버·PC 수(vmCountOf 기준) */ return Math.round(d.med); }
   if (/^\d+$/.test(VM_TARGET)) return +VM_TARGET;
   const m = VM_TARGET.split(',').map(x => x.split(':')).find(([s]) => +s === sec);
   return m ? +m[1] : 0;
@@ -251,15 +252,13 @@ function measure(sec, seed) {
 }
 
 // ── 기출 분포 (항목 2 근거) ──
-// package-core KIND의 3과제 'infra'(L2·스위치·라우터·방화벽·ISP) — vmCountOf는 3과제에서 이것을 빼고 센다(서버·PC만)
-const INFRA3 = h => !!h.l2 || h.role === 'switch' || /^(router|firewall|isp)$/.test(h.role);
 function pastDist(sec) {
   const tasks = catalog.tasks.filter(t => +t.section === sec).map(t => t.id);
   const prepared = G.prepare(modules);
   const rows = tasks.map(t => {
     const g = data.grading[t];
     const its = (g && g.items) || [];
-    return { t, dev: (data.hosts[t] || []).length, vms: (data.hosts[t] || []).filter(h => sec !== 3 || !INFRA3(h)).length, req: prepared.filter(m => m.task === t && m.cat !== '기타').length, pts: g && g.source !== 'reverse' ? g.total : null, items: ((rawGrading[t] || {}).items || []).length || null, itemsNoRed: its.length || null, src: g && g.source };
+    return { t, dev: (data.hosts[t] || []).length, vms: (data.hosts[t] || []).filter(h => P.vmCountable(h, sec)).length /* VM 수 맞춤 기준(package-core vmCountable) */, req: prepared.filter(m => m.task === t && m.cat !== '기타').length, pts: g && g.source !== 'reverse' ? g.total : null, items: ((rawGrading[t] || {}).items || []).length || null, itemsNoRed: its.length || null, src: g && g.source };
   });
   const out = {};
   for (const k of ['dev', 'vms', 'req', 'pts', 'items', 'itemsNoRed']) {
@@ -327,7 +326,7 @@ const MN = { dev: '장비 수', req: '요구사항 수', pts: '배점 합', item
 const BASIS = { dev: 'data/hosts.json 기출별 장비 수', req: "data/modules.json 기출별 모듈 수('기타' 제외 — 생성기가 뽑지 않는 분류)", pts: 'data/grading.json 기출별 total (2022는 채점지가 없어 역설계 값이라 제외)', items: 'data/grading.json 기출별 items 수(원본, 적색 항목 포함 — 2022는 과제지에서 역설계한 항목). 예상 시간 대신 쓰는 작업량 지표(시간 자체는 아님)' };
 L.push('', '## 2. 기출과 같은 구조·난이도', '', '### 기출 분포 (범위 = 같은 과제 기출의 최소~최대)', '', '| 과제 | 지표 | 최소 | 중앙값 | 최대 | 기출 값 (연도-과제:값) | 근거 |', '|---|---|---|---|---|---|---|');
 const dist = {};
-for (const s of SECTIONS) { dist[s] = pastDist(s); if (s === 3) { const d = dist[s].vms; L.push(`| 3 | 서버·PC 수 (VM 수 맞춤 기준) | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | data/hosts.json 기출별 장비 중 라우터·방화벽·ISP·스위치를 뺀 수(package-core vmCountOf와 같은 기준). --vm-target max·median이 3과제에서 쓰는 값 |`); } for (const k of Object.keys(MN)) { const d = dist[s][k]; L.push(`| ${s} | ${MN[k]} | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | ${BASIS[k]}${k === 'items' ? ` 적색 제외(grading-merge 후) 기준이면 ${dist[s].itemsNoRed.min}~${dist[s].itemsNoRed.max}` : ''} |`); } }
+for (const s of SECTIONS) { dist[s] = pastDist(s); if (s === 3) { const d = dist[s].vms; L.push(`| 3 | 서버·PC 수 (VM 수 맞춤 기준) | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | data/hosts.json 기출별 장비 중 라우터·방화벽·ISP·스위치를 뺀 수(package-core vmCountable·vmCountOf와 같은 기준). 최대 = 기본 목표 VM 수(package-core defaultVmTarget), --vm-target median은 중앙값 |`); } for (const k of Object.keys(MN)) { const d = dist[s][k]; L.push(`| ${s} | ${MN[k]} | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | ${BASIS[k]}${k === 'items' ? ` 적색 제외(grading-merge 후) 기준이면 ${dist[s].itemsNoRed.min}~${dist[s].itemsNoRed.max}` : ''} |`); } }
 L.push('', '### 패키지 비교', '', '| 과제 | 지표 | 패키지 최소 | 중앙값 | 최대 | 범위 안 | 아래 | 위 | 통과율 |', '|---|---|---|---|---|---|---|---|---|');
 const inRange = (r, k) => { const d = dist[r.sec][k]; return r.metrics[k] < d.min ? 'low' : r.metrics[k] > d.max ? 'high' : 'in'; };
 for (const s of SECTIONS) {

@@ -1364,5 +1364,16 @@ table.grade .cmd { font-weight: bold; }
       cache.set(m.id, out); return out;
     };
   }
-  return { buildPackage, moduleRefs, mapGrading, allocate, remapText, itemCat, CSS, fromMd, mdToHtml, docs };
+  // 기본 목표 VM 수 = 같은 과제 기출(data/hosts.json)의 VM 수 맞춤 기준 장비 수 중 최대. 하드코딩하지 않고 hosts.json에서 계산
+  //   1·2과제 = 전체 장비 수, 3과제 = 서버·PC 수(라우터·방화벽·ISP·스위치 제외 — buildPackage의 vmCountOf와 같은 기준), 4과제 = 0(맞춤 없음)
+  //   random_task.js·화면 생성기·quality_report.js가 이 함수 하나를 쓴다
+  function vmCountable(h, sec) { return +sec !== 3 || !(h.l2 || h.role === 'switch' || /^(router|firewall|isp)$/.test(h.role)); }
+  function defaultVmTarget(hosts, sec) {
+    sec = +sec;
+    if (!(sec >= 1 && sec <= 3)) return 0;
+    const v = Object.keys(hosts || {}).filter(t => t.endsWith('-' + sec)).map(t => (hosts[t] || []).filter(h => vmCountable(h, sec)).length);
+    return v.length ? Math.max(...v) : 0;
+  }
+
+  return { buildPackage, moduleRefs, defaultVmTarget, vmCountable, mapGrading, allocate, remapText, itemCat, CSS, fromMd, mdToHtml, docs };
 });
