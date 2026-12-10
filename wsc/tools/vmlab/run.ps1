@@ -13,6 +13,12 @@ param(
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $here = $PSScriptRoot
+# pdftotext(과제지 PDF 읽기)는 보통 Git for Windows 안에만 있어 cmd(과제풀이.bat)의 PATH에는 없다 → 있는 곳을 찾아 PATH 앞에 붙임
+if (-not (Get-Command pdftotext -ErrorAction SilentlyContinue)) {
+  $pd = @("$env:ProgramFiles\Git\ucrt64\bin", "$env:ProgramFiles\Git\mingw64\bin", "${env:ProgramFiles(x86)}\Git\mingw64\bin", "$env:LOCALAPPDATA\Programs\Git\ucrt64\bin", "$env:LOCALAPPDATA\Programs\Git\mingw64\bin", 'C:\poppler\Library\bin', 'C:\xpdf\bin64') |
+    Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'pdftotext.exe')) } | Select-Object -First 1
+  if ($pd) { $env:Path = "$pd;$env:Path" } else { Write-Host '⚠ pdftotext를 찾지 못했습니다 — 과제지가 PDF면 읽을 수 없습니다(과제지.md를 넣거나 Git for Windows 설치).' -ForegroundColor Yellow }
+}
 $Dir = (Resolve-Path -LiteralPath $Dir.TrimEnd('\', '.', ' ')).Path
 $cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $here 'config.json') | ConvertFrom-Json
 $lab = Join-Path $Dir '랩'; New-Item -ItemType Directory -Force $lab | Out-Null
