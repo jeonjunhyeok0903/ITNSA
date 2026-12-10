@@ -1,6 +1,7 @@
 ﻿# 2027 WSC 풀이 랩 실행기 — 폴더에 과제지·모범답안·채점스크립트(·채점기준표)를 넣고 과제풀이.bat 실행
 #   powershell -File tools\vmlab\run.ps1 -Dir <폴더> [-Do "4;G;Q"] [-NoGui] [-Yes]
 #   메뉴: 숫자 N = 요구사항 1~N 자동 구성 / 1,3 또는 2-4 = 고른 것만 / 0 = 주소만(처음부터 풀기)
+#         V VM 복제·VMnet(LAN 세그먼트) 연결·부팅만(호스트명·IP도 직접)
 #         G 채점  R 풀이 시작으로 되돌리기  S 끄기  T 켜기·NIC 다시 연결  D 랩 삭제  Q 끝
 #   -Do : 메뉴 입력을 ; 로 이어서 미리 줌(시험·자동화용)   -Yes : 확인 질문에 모두 Y
 param(
@@ -69,16 +70,24 @@ function ShowMenu {
   if ($netHosts.Count) { Write-Host ("장비 : {0}  ({1})" -f (($netHosts | ForEach-Object { $_.name }) -join ', '), $(if ($sec -eq 3) { 'CML' } else { 'Packet Tracer' })) }
   if (@($info.extra).Count) { Write-Host ("⚠ 과제지 요구사항과 짝이 안 맞는 모범답안 절: {0}" -f ((@($info.extra) | ForEach-Object { $_.title }) -join ', ')) -ForegroundColor Yellow }
   Write-Host ''
+  Write-Host '준비' -ForegroundColor Cyan
+  if ($vmHosts.Count) { Write-Host ("  [V] VM 복제 · VMnet(LAN 세그먼트 {0}개) 연결 · 부팅만" -f @($P.segments).Count) }
+  Write-Host ("  [0] 기본 — {0}호스트명·IP{1}" -f $(if ($vmHosts.Count) { 'V + ' } else { '' }), $(if (@($info.base.steps).Count) { " + 기본 구성 단계 $(@($info.base.steps).Count)개" } else { '' }))
+  Write-Host ''
   Write-Host '요구사항 (과제지 "2. 과제 요구사항")' -ForegroundColor Cyan
-  Write-Host ("  [0] 기본 — 호스트명·IP만{0}" -f $(if (@($info.base.steps).Count) { " + 기본 구성 단계 $(@($info.base.steps).Count)개" } else { '' }))
+  $grp = $null
   foreach ($it in $items) {
+    # 제목 끝 "(장비/분류)"를 묶음 제목으로: "가. DNS 서비스 (dc1)" → ── dc1 ── / [1] 가. DNS 서비스
+    $t = [string]$it.title; $g = ''
+    if ($t -match '^(.*\S)\s*\(([^()]+)\)\s*$') { $t = $Matches[1]; $g = $Matches[2] }
+    if ($g -and $g -ne $grp) { Write-Host ("  ── {0} ──" -f $g) -ForegroundColor DarkCyan }; $grp = $g
     $n = @($it.steps).Count; $man = @($it.steps | Where-Object type -eq 'manual').Count
     $mark = if ($st.applied -contains [int]$it.n) { '  ✓ 적용됨' } else { '' }
     $c = if ($mark) { 'Green' } elseif ($n -eq 0) { 'DarkGray' } else { 'Gray' }
-    Write-Host ("  [{0}] {1}  (단계 {2}{3}){4}" -f $it.n, $it.title, $n, $(if ($man) { ", 수동 $man" } else { '' }), $mark) -ForegroundColor $c
+    Write-Host ("  [{0}] {1}  (단계 {2}{3}){4}" -f $it.n, $t, $n, $(if ($man) { ", 수동 $man" } else { '' }), $mark) -ForegroundColor $c
   }
   Write-Host ''
-  Write-Host '입력: N = 1~N까지 자동 구성 · 1,3 / 2-4 = 고른 것만 · 0 = 주소만' -ForegroundColor White
+  Write-Host ('입력: N = 1~N까지 자동 구성 · 1,3 / 2-4 = 고른 것만 · 0 = 주소만{0}' -f $(if ($vmHosts.Count) { ' · V = VM 복제·VMnet만' } else { '' })) -ForegroundColor White
   if ($sec -eq 4) { Write-Host '      G 채점(저장한 .pkt) · Q 끝' -ForegroundColor White }
   else { Write-Host ('      G 채점 · R 풀이 시작으로 되돌리기 · S 끄기 · T 켜기/NIC 재연결 · D 랩 삭제{0} · Q 끝' -f $(if ($sec -eq 3) { ' · P 부팅 후 남은 설정 넣기(CML)' } else { '' })) -ForegroundColor White }
 }
@@ -193,6 +202,17 @@ while ($true) {
     '^[tT]$' {
       foreach ($h in $vmHosts) { $v = Join-Path $cfg.vmRoot "$id\$($h.name)\$($h.name).vmx"; if (Test-Path -LiteralPath $v) { & $cfg.vmrun -T ws start $v $(if ($NoGui) { 'nogui' } else { 'gui' }) | Out-Null } }
       Start-Sleep 15; Ps1 'lab.ps1' @('-Plan', $planF, '-Reconnect') | Out-Null; continue
+    }
+    '^[vV]$' {
+      if (-not $vmHosts.Count) { Write-Host '이 과제에는 만들 VM이 없습니다.' -ForegroundColor Red; Start-Sleep 1; continue }
+      $st = LoadState
+      if ((VmExists) -and $st.built -and -not (ConfirmNo '이미 구성된 랩이 있습니다. 지우고 VM 복제·VMnet만 다시 할까요?')) { continue }
+      if ((VmExists) -and $st.built) { Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null }
+      Head 'VM 복제 · VMnet(LAN 세그먼트) 연결 · 부팅'
+      Ps1 'lab.ps1' @('-Plan', $planF, '-Level', '0', $(if ($NoGui) { '-NoGui' })) | Out-Null
+      SaveState @{ applied = @(); built = $false }
+      Write-Host ''; Write-Host 'VM이 켜졌습니다. 호스트명·IP부터 직접 풀거나, 메뉴에서 0/N을 고르면 이어서 자동 구성합니다.' -ForegroundColor Green
+      Ask '엔터 → 메뉴' | Out-Null; continue
     }
     '^$' { continue }   # 엔터만 누르면 메뉴를 다시 보여 줌(아무것도 하지 않음)
     '^[dD]$' { if (ConfirmNo '이 랩의 VM을 모두 삭제합니다 (템플릿은 그대로)') { Ps1 'lab.ps1' @('-Plan', $planF, '-Destroy') | Out-Null; SaveState @{ applied = @(); built = $false } }; continue }
