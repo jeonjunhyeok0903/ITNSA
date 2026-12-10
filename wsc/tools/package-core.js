@@ -1100,7 +1100,9 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     const U = sec === 4 ? null : makeUnify(data.identity, Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || (a === baseTask ? -1 : b === baseTask ? 1 : a.localeCompare(b))));
     const rm = (task, s) => sec === 4 || s == null ? s : remapText(R, task, U.fn(task, renameText(task, String(s))));
     const hostsTx = {};
-    const fillHostsTx = () => { for (const [t, list] of Object.entries(data.hosts)) hostsTx[t] = list.map(h => Object.assign({}, h, { name: /\./.test(h.name) && U ? U.fn(t, renameText(t, h.name)) : renameText(t, h.name), fqdn: /* 이름이 FQDN이면(2020-1 fw 2대) 본문과 같게 도메인 통일 */ h.fqdn && U ? U.fn(t, renameText(t, h.fqdn)) : h.fqdn,
+    // 구성도의 장비 이름(FQDN 이름은 도메인 통일까지 — 2020-1 fw.skill39.net 등). 합침 계획에서 원본 장비를 찾을 때도 이 이름으로 맞춘다
+    const hostName = (t, n) => /\./.test(n) && U ? U.fn(t, renameText(t, n)) : renameText(t, n);
+    const fillHostsTx = () => { for (const [t, list] of Object.entries(data.hosts)) hostsTx[t] = list.map(h => Object.assign({}, h, { name: hostName(t, h.name), fqdn: /* 이름이 FQDN이면(2020-1 fw 2대) 본문과 같게 도메인 통일 */ h.fqdn && U ? U.fn(t, renameText(t, h.fqdn)) : h.fqdn,
       ...(h.uplink ? { uplink: h.uplink.map(n => renameText(t, n)) } : {}), ...(h.via ? { via: renameText(t, h.via) } : {}),
       ...((RENAME[t] || []).some(x => x[3] && x[0].toLowerCase() === h.name.toLowerCase()) ? { merged: true } : {}) })); };
     fillHostsTx();
@@ -1142,7 +1144,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     function planMerge(tp, want) {
       const hs = tp.hosts, score = {};
       // 뽑기 단계(VM 수 맞춤)가 요구사항용으로 잡아 둔 장비(예: S2S VPN의 라우터 2대)는 합치지 않는다
-      const keep = new Set(((res.vmFit || {}).hosts || []).map(k => { const [t, n] = k.split('|'); return renameText(t, n).toLowerCase(); }));
+      const keep = new Set(((res.vmFit || {}).hosts || []).map(k => { const [t, n] = k.split('|'); return hostName(t, n).toLowerCase(); }));
       for (const h of hs) {
         score[h.name] = keep.has(h.name.toLowerCase()) ? 1000 : 0;
         picks.forEach(p => {
@@ -1173,7 +1175,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     }
     function applyMerge({ from, to, keptNets }) {
       for (const t of from.src || []) {
-        const orig = (data.hosts[t] || []).find(h => renameText(t, h.name).toLowerCase() === from.name.toLowerCase());
+        const orig = (data.hosts[t] || []).find(h => hostName(t, h.name).toLowerCase() === from.name.toLowerCase());
         if (!orig) continue;
         RENAME[t] = (RENAME[t] || []).filter(x => x[0].toLowerCase() !== orig.name.toLowerCase());
         RENAME[t].push([orig.name, to.name, false, true]); // 4번째 = 대소문자 그대로 합친 장비 이름
