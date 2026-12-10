@@ -1161,17 +1161,68 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       let n = vmCountOf(tp) - Math.max(want, min);
       // 맨 앞(가장 많이 쓰인 것) 하나씩은 남기고, 점수 낮은 것부터 뺀다
       const cand = [...rtGroups.flatMap(g => g.slice(1)), ...srv.slice(1), ...cli.slice(1)].sort((a, b) => score[a.name] - score[b.name] || b.name.localeCompare(a.name));
-      const drop = new Set(cand.slice(0, Math.max(0, n)).map(h => h.name));
       const nets = h => new Set((h.ifs || []).map(f => f.net));
-      const keptNets = new Set(hs.filter(h => !drop.has(h.name) && KIND(h) !== 'router').flatMap(h => [...nets(h)]));
-      const list = [];
-      for (const d of hs.filter(h => drop.has(h.name))) {
+      // 합쳐지는 라우터의 주소를 합친 대상이 이어받는 구간 = 남는 서버·클라이언트, 또는 남는 방화벽·ISP가 있는 구간(경계 장비가 이웃 라우터를 잃지 않게)
+      const keeps = h => KIND(h) !== 'router' || /^(firewall|isp)$/.test(h.role);
+      const drop = new Set();
+      const target = d => {
         const pool = ({ client: cli, router: sameRole ? rt.filter(h => h.role === d.role) : rt, server: srv })[KIND(d)].filter(h => !drop.has(h.name));
         const dn = nets(d);
-        const to = pool.slice().sort((a, b) => ([...nets(b)].some(x => dn.has(x)) - [...nets(a)].some(x => dn.has(x))) || score[b.name] - score[a.name])[0];
+        return pool.slice().sort((a, b) => ([...nets(b)].some(x => dn.has(x)) - [...nets(a)].some(x => dn.has(x))) || score[b.name] - score[a.name])[0];
+      };
+      // 경계 장비 연쇄 탈락 막기: 합친 장비는 주소가 합친 대상 것으로 바뀌어 원래 구간에서 빠진다. 그 구간의 유일한 이웃을 잃은 방화벽·ISP는
+      // buildTopology 규칙(참조 장비와 같은 구간 / 구성원 2개 이상인 구간)에 걸려 구성도에서 사라지고 VM 수도 목표 아래로 내려간다(1과제 seed 106: 11 → 9).
+      // 합치기 전에 그 규칙을 미리 따져 보고, 경계 장비를 떨어뜨리는 후보는 건너뛰고 다음 후보를 합친다
+      const ipNets = h => (h.ifs || []).filter(f => f.ip !== 'DHCP' && !f.extra).map(f => f.net); // DHCP 클라이언트·기출 구역 잇는 INTERNET(extra)은 구간 구성원으로 안 침(buildTopology 규칙은 그 둘을 보기 전에 정해짐)
+      // 참조 안 된 라우터·방화벽·ISP(경계 장비) — 라우터가 빠지면 그 뒤의 방화벽·ISP도 같이 빠지므로 셋 다 지킨다
+      const edge = hs.filter(h => !h.ref && /^(router|firewall|isp)$/.test(h.role));
+      // 합친 뒤 상태로 buildTopology의 두 규칙을 그대로 따져 빠지는 경계 장비 이름
+      //   ① 참조 장비이거나 ISP이거나 참조 장비와 같은 구간이 있음  ② (①을 통과한 장비끼리) 구성원 2개 이상인 구간이 있음
+      const stranded = () => {
+        const live = hs.filter(h => !drop.has(h.name));
+        const kept = new Set(live.filter(keeps).flatMap(h => [...nets(h)]));
+        const ifn = new Map(live.map(h => [h, new Set(ipNets(h))])), refd = new Set(live.filter(h => h.ref));
+        for (const h of hs) if (drop.has(h.name)) {
+          const to = target(h); if (!to) continue;
+          if (h.ref) refd.add(to); // 합친 장비 이름으로 바뀐 요구사항이 합친 대상을 가리킴
+          // 합쳐지는 라우터의 주소는 남는 장비가 있는 구간이면 합친 대상의 게이트웨이로 남는다(applyMerge의 keptNets)
+          if (KIND(h) === 'router') ipNets(h).filter(x => kept.has(x)).forEach(x => ifn.get(to).add(x));
+        }
+        const refNets = new Set(live.filter(h => refd.has(h)).flatMap(h => [...ifn.get(h)]));
+        const f1 = live.filter(h => refd.has(h) || h.role === 'isp' || h.l2 || [...ifn.get(h)].some(x => refNets.has(x)));
+        const c = {}; f1.forEach(h => ifn.get(h).forEach(x => { c[x] = (c[x] || 0) + 1; }));
+        const fin = new Set(f1.filter(h => refd.has(h) || h.l2 || [...ifn.get(h)].some(x => c[x] > 1)));
+        return edge.filter(e => !drop.has(e.name) && !fin.has(e)).map(e => e.name);
+      };
+      // 한 요구사항이 함께 가리키는 두 장비를 하나로 합치는 후보도 건너뛴다(합친 뒤 vmInfo.conflicts로 경고하던 경우 — 건너뛴 자리를 다른 후보가 채울 때 생김)
+      const bodies = picks.map(p => rm(p.task, `${p.host || ''}\n${p.title}\n${p.text || ''}\n${tableText(p)}`));
+      const clash = (a, b) => bodies.some(t => nameRe(a.name).test(t) && nameRe(b.name).test(t));
+      const was = new Set(stranded()), skipped = [];
+      for (const d of cand) {
+        if (drop.size >= n) break;
+        drop.add(d.name);
+        const lost = stranded().filter(x => !was.has(x));
+        if (lost.length) { drop.delete(d.name); skipped.push({ d, why: lost.join('·') }); continue; }
+        const to = target(d);
+        if (to && clash(d, to)) { drop.delete(d.name); skipped.push({ d, why: `${to.name}와 한 요구사항`, clash: true }); }
+      }
+      // 그래도 목표보다 많으면: 요구사항 충돌은 끝까지 피하고, 경계 장비가 빠지는 후보는 원래 순서대로 합친다(VM 수를 기출 범위 안으로 — 예전 동작)
+      for (const x of skipped) {
+        if (drop.size >= n) break;
+        if (x.clash) continue;
+        drop.add(x.d.name);
+        const to = target(x.d);
+        if (to && clash(x.d, to)) drop.delete(x.d.name); else x.used = true;
+      }
+      // 목표에 못 미쳤을 때만 남긴 이유를 알림(괄호 = 합쳤으면 빠졌을 경계 장비, 또는 같은 요구사항에 함께 나오는 장비)
+      const spared = drop.size < n ? skipped.filter(x => !x.used).map(x => `${x.d.name}(${x.why})`) : [];
+      const keptNets = new Set(hs.filter(h => !drop.has(h.name) && keeps(h)).flatMap(h => [...nets(h)]));
+      const list = [];
+      for (const d of hs.filter(h => drop.has(h.name))) {
+        const to = target(d);
         if (to) list.push({ from: d, to, keptNets });
       }
-      return { list, min };
+      return { list, min, spared };
     }
     function applyMerge({ from, to, keptNets }) {
       for (const t of from.src || []) {
@@ -1207,8 +1258,9 @@ ${a.text}`; addrNotes.push({ i, a }); } });
         vmInfo.want = vmWant; vmInfo.before = vmCountOf(topo);
         for (let round = 0; round < 4 && vmCountOf(topo) > vmWant; round++) {
           const plan = planMerge(topo, vmWant);
-          if (!plan.list.length) { if (sameRole) vmInfo.min = plan.min; break; }
+          if (!plan.list.length) { if (sameRole) vmInfo.min = plan.min; if (plan.spared.length) vmInfo.spared = [...new Set([...(vmInfo.spared || []), ...plan.spared])]; break; }
           vmInfo.min = plan.min;
+          if (plan.spared.length) vmInfo.spared = [...new Set([...(vmInfo.spared || []), ...plan.spared])]; // 경계 장비(괄호)가 빠지지 않게 남긴 장비
           for (const m of plan.list) applyMerge(m);
           fillHostsTx(); topo = topoOf();
         }
@@ -1217,7 +1269,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
           vmInfo.sameRole = true;
           if (vmInfo.after > vmWant) vmInfo.stop = vmInfo.min > vmWant
             ? `같은 역할끼리만 합침(--same-role): 라우터·방화벽·ISP는 역할별로, 서버·클라이언트는 종류별로 1대씩 남기면 최소 ${vmInfo.min}대`
-            : `같은 역할끼리만 합침(--same-role): 더 합칠 같은 역할 장비가 없어 ${vmInfo.after}대에서 멈춤`;
+            : `같은 역할끼리만 합침(--same-role): 더 합칠 같은 역할 장비가 없어 ${vmInfo.after}대에서 멈춤` + (vmInfo.spared ? ` — 합치지 않고 남긴 장비(괄호 = 합쳤으면 구성도에서 빠졌을 경계 장비, 또는 같은 요구사항에 함께 나오는 장비): ${vmInfo.spared.join(', ')}` : '');
         }
         // 안전장치: 한 요구사항이 가리키던 서로 다른 장비가 같은 장비로 합쳐졌으면(예: 두 라우터 간 VPN → 자기 자신) 경고
         const to = {}; merges.forEach(([t, a, b]) => to[t + '|' + a.toLowerCase()] = b);
