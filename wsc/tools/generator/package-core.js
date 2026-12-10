@@ -48,6 +48,7 @@
     'NAT': /ip nat translations|show nat|xlate/,
     '이중화·HA': /show standby|show vrrp|show glbp|redundancy/,
     '모니터링·로깅': /snmpwalk|snmpget|logger|syslog|flow/,
+    '방화벽·보안': /access-list|show ip access|show run | (i|s|include|section) access|nft list|iptables -[LS]|Get-NetFirewallRule/,
   };
   const STOPW = new Set('서비스 구성 확인 테스트 설정 검증 동작 항목 채점 기본 and the 및 구축 관리 인증 네트워크 내부 외부'.split(' '));
   const toks = s => ((s || '').toLowerCase().match(/[a-z][a-z0-9.+-]{1,}|[가-힣]{2,}/g) || []).filter(w => !STOPW.has(w));
@@ -58,8 +59,9 @@
     picks.forEach((p, i) => (byTask[p.task] = byTask[p.task] || []).push(i));
     for (const [task, idxs] of Object.entries(byTask)) {
       const g = grading[task]; if (!g) continue;
+      const gItems = (g.items || []).filter(it => !it.extra); // 추가 작성 항목(grading_fill.js)은 수동 연결로만
       // 연결 조건: 분류가 같거나, 채점 항목 제목 단어가 모듈 제목에 있음. 본문 언급(영문 기술명)은 동점 깨기용
-      for (const it of g.items) {
+      for (const it of gItems) {
         const ic = itemCat(it), it_t = toks(`${it.group} ${it.title}`), it_title = toks(it.title);
         let best = -1, bs = 0;
         for (const i of idxs) {
@@ -82,7 +84,7 @@
         if (res[i].length) continue;
         const re = CMD_HINT[picks[i].cat]; if (!re) continue;
         let best = null, bs = 0;
-        for (const it of g.items) {
+        for (const it of gItems) {
           if (taken.has(it)) continue;
           const tt = toks(it.title); if (tt.length > 1 || tt.some(w => /^[a-z]/.test(w))) continue; // 포괄 제목만("ASA NAT overload" 같은 구체 항목은 제외)
           const n = (`${(it.cmds || []).join('\n')}\n${it.detail || ''}`.match(new RegExp(re.source, 'gi')) || []).length;
@@ -102,6 +104,50 @@
           res[i].push(Object.assign({}, it, { detail: own.map(b => b.join('\n')).join('\n'), cmds: (it.cmds || []).filter(c => re.test(c)), pts: (it.pts || 1) / list.length, part: `${k + 1}/${list.length}`, title: `${it.title} — ${picks[i].cat}`,
             host: (own.map(b => b[0].trim()).find(n => devSet.has(n.toLowerCase())) || '') }));
         });
+      }
+      // 그래도 채점 항목이 없는 모듈: 원본 채점지가 여러 요구사항을 한 항목으로 묶은 경우(예: "보안 서비스" = SSH + ACL,
+      //   "내부 네트워크 앱 서비스" = RemoteApps) → 모듈 본문의 기술 키워드·장비 이름이 채점 명령/내용에 가장 많이 나오는 항목을 붙인다.
+      //   그 항목이 이 패키지에서 아직 안 쓰였으면 통째로, 다른 모듈이 가졌으면 키워드가 맞는 명령 줄만 떼어 "원본 N번 일부"로 붙인다
+      const usedNow = new Set(idxs.flatMap(i => res[i]).map(it => it.no));
+      // 수동 연결표(data/grading_links.json → grading.json links): 원본 채점지가 여러 요구사항을 한 항목으로 묶은 경우·추가 작성 항목.
+      //   그 항목이 이 패키지에서 아직 안 쓰였으면 통째로, 다른 요구사항이 가졌으면 이 요구사항 분류의 명령 줄(없으면 전체)을 떼어 "원본 N번 일부"로
+      for (const i of idxs) {
+        const nos = res[i].length ? null : (g.links || {})[String(picks[i].title).trim()];
+        if (!nos) continue;
+        const p = picks[i], hint = CMD_HINT[p.cat];
+        for (const n of nos) {
+          const it = (g.items || []).find(x => x.no === n); if (!it) continue;
+          if (!usedNow.has(n)) { res[i].push(it); usedNow.add(n); continue; }
+          const part = hint ? (it.cmds || []).filter(c => !/^##/.test(c) && hint.test(c)) : [];
+          res[i].push(Object.assign({}, it, { cmds: part.length ? part : (it.cmds || []), pts: (it.pts || 1) / 2, title: `${p.title} (원본 ${n}번 '${it.title}' 일부)`, part: 'shared' }));
+        }
+      }
+      for (const i of idxs) {
+        if (res[i].length) continue;
+        const p = picks[i];
+        if (p.cat === '기타') continue; // 주의 사항·표 같은 비요구사항 블록
+        const kwOf = s => [...new Set(toks(s).filter(w => /^[a-z]/.test(w) ? w.length >= 3 : w.length >= 2))];
+        const kw = kwOf(`${p.title} ${p.text || ''} ${tableText(p)}`), kwT = kwOf(`${p.title} ${p.host || ''}`);
+        const hostsIn = ((hostsDB || {})[task] || []).map(h => h.name).filter(n => nameRe(n).test(`${p.title}\n${p.host || ''}`));
+        let best = null, bs = 0;
+        for (const it of gItems) {
+          const hay = `${it.group} ${it.title}\n${it.detail || ''}\n${(it.cmds || []).join('\n')}`.toLowerCase();
+          const tOver = toks(p.title).filter(w => toks(it.title).includes(w)).length; // 그룹 이름("Part 2. Public Internet")은 빼고 제목만
+          const kwN = kw.filter(w => hay.includes(w)).length, catOk = itemCat(it) === p.cat;
+          const hostOk = hostsIn.some(n => (it.host || '').toLowerCase().includes(n.toLowerCase()) || nameRe(n).test(it.detail || ''));
+          // 분류가 같거나, 제목 단어가 겹치거나, 모듈 장비가 그 항목 장비일 때만(예: "Public Internet용 DNS"가 "'Public' 공유" 항목에 붙지 않게 — 제목 겹침도 분류가 다르면 키워드 4개 이상)
+          if (!catOk && !hostOk && !(tOver && kwN >= 3) && !(itemCat(it) === '기타' && kwN >= 2)) continue; // 포괄 제목 항목("내부 네트워크 앱 서비스")은 키워드 2개 이상이면
+          let s = kwN + tOver * 2 + (catOk ? 2 : 0) + (hostOk ? 3 : 0);
+          if (usedNow.has(it.no)) s -= 1; // 안 쓰인 항목을 먼저
+          if (s > bs) { bs = s; best = it; }
+        }
+        if (!best || bs < 3) continue;
+        if (!usedNow.has(best.no)) { res[i].push(best); usedNow.add(best.no); continue; }
+        // 이미 다른 모듈이 가진 항목: 모듈 제목·장비 키워드가 들어간 명령 줄이 있을 때만 그 줄을 떼어 "일부"로
+        const hint = CMD_HINT[p.cat], lineHit = c => (hint && hint.test(c)) || kwT.some(w => c.toLowerCase().includes(w)) || hostsIn.some(n => nameRe(n).test(c));
+        const cmds = (best.cmds || []).filter(c => !/^##/.test(c) && lineHit(c));
+        if (!cmds.length) continue;
+        res[i].push(Object.assign({}, best, { cmds, pts: (best.pts || 1) / 2, title: `${p.title} (원본 ${best.no}번 '${best.title}' 일부)`, part: 'shared' }));
       }
     }
     return res.map(list => list.sort((a, b) => a.no - b.no));
@@ -852,6 +898,34 @@
     }
     const devNames = topo ? new Set(topo.hosts.map(h => h.name.toLowerCase())) : null;
     const missingHosts = (task, text) => !devNames ? [] : [...new Set((hostsTx[task] || []).map(h => h.name).filter(n => !devNames.has(n.toLowerCase()) && nameRe(n).test(text)))];
+    // 절 안의 소제목 블록(### …) 중 이 패키지에 없는 장비만 다루거나, 이 패키지에 없는 원본 채점 번호만 붙은 블록은 뺀다(코드 블록 안 # 줄은 소제목 아님)
+    const devOk = n => devNames && devNames.has(n.toLowerCase());
+    const prune = (task, text, keepNo) => {
+      const chunks = [[]]; let fence = false;
+      for (const l of text.split('\n')) { if (/^\s*```/.test(l)) fence = !fence; if (!fence && /^#{3,6} /.test(l)) chunks.push([]); chunks[chunks.length - 1].push(l); }
+      const all = (hostsTx[task] || []).map(h => h.name);
+      let cut = 0;
+      const out = chunks.filter((c, k) => {
+        if (!k || !c.length || !/^#{3,6} /.test(c[0])) return true;
+        const h = c[0], named = all.filter(n => nameRe(n).test(h));
+        if (devNames && named.length && named.every(n => !devOk(n))) { cut++; return false; }
+        const tags = [...h.matchAll(/\[(\d+)\]/g)].map(m => +m[1]);
+        if (keepNo && tags.length && tags.every(n => !keepNo(n))) { cut++; return false; }
+        return true;
+      });
+      // 코드 블록 밖의 목록·표 줄도, 이름이 나오는 장비가 전부 이 패키지에 없으면 뺀다(예: "- HYPERV1·2: 두 번째 NIC …")
+      if (devNames) for (const c of out) {
+        let fz = false; const keep = [];
+        for (const l of c) {
+          if (/^\s*```/.test(l)) fz = !fz;
+          const named = !fz && /^\s*([-*|]|\d+[.)])\s/.test(l) ? all.filter(n => nameRe(n).test(l) || (/\d$/.test(n) && nameRe(n.replace(/\d+$/, '')).test(l) && new RegExp(`${n.replace(/\d+$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d?[·,/]\\s*${n.match(/\d+$/)[0]}`, 'i').test(l))) : [];
+          if (named.length && named.every(n => !devOk(n))) { cut++; continue; }
+          keep.push(l);
+        }
+        c.splice(0, c.length, ...keep);
+      }
+      return { text: out.map(c => c.join('\n')).join('\n'), cut };
+    };
     const TODO = '(연결 구간 — 작성 필요)';
     let todo = 0;
     const L = [];
@@ -875,7 +949,7 @@
     } else if (sec === 4) L.push('- 주소는 기준 기출 원본 토폴로지 그대로입니다(과제지 부록 구성도 참고).', '');
     let bn = topo ? 1 : 0;
     basics.forEach(([t, list]) => list.forEach(([s]) => {
-      const txt = rm(t, s.body);
+      const txt = prune(t, rm(t, s.body)).text;
       L.push(`### 0-${++bn}. ${rm(t, s.title)} (출처 ${t} §${s.no})`, '', shiftHeads(txt, 2, head(t)), '');
       const mh = missingHosts(t, txt); if (mh.length) L.push(`> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 줄은 빼세요.`, '');
     }));
@@ -885,15 +959,22 @@
       const nn = nosOf(i);
       L.push(`## ${i + 1}. ${p.title}  [${nn.join('] [')}]`, '', `- 출처: ${p.task}${p.host ? ' / ' + rm(p.task, p.host) : ''} · 분류: ${p.cat}`, '');
       const pl = plan[i];
+      if (!pl.hits.length && mapped[i] && mapped[i].length && mapped[i].every(it => it.extra)) {
+        // 원본 채점지·기출솔루션에 없는 요구사항(추가 작성 채점 항목): 채점 항목의 기대값을 설정 목표로 적는다
+        L.push('> 원본 기출솔루션에 이 요구사항 절이 없습니다. 아래 추가 작성 채점 항목의 기대값을 만족하도록 설정하세요(과제지 요구사항 문구 기준).', '');
+        for (const it of mapped[i]) L.push(`- **${rm(p.task, it.title)}** — ${rm(p.task, String(it.detail || '').split('\n').filter(Boolean).join(' / '))}`);
+        L.push(''); return;
+      }
       if (!pl.hits.length) { todo++; L.push(`**${TODO}** 기출솔루션 ${p.task}에서 이 요구사항에 맞는 절을 찾지 못했습니다. 과제지 요구사항과 채점기준표 ${nn.join(', ')}번을 보고 직접 작성하세요.`, ''); return; }
       if (pl.how === 'guess') L.push('> ⚠ 원본 채점 번호로 연결되지 않아 제목·분류로 고른 절입니다 — 맞는 내용인지 확인하세요.', '');
       for (const k of pl.hits) {
         const key = p.task + '|' + k, s = SOL[p.task].secs[k];
         if (owner.has(key)) { const j = owner.get(key); L.push(`- → ${j + 1}번(${picks[j].title})에서 함께 설정합니다 (${p.task} §${s.no}).`, ''); continue; }
         owner.set(key, i);
-        const txt = rm(p.task, s.body);
+        const pr = prune(p.task, rm(p.task, s.body), n => !!newNo[`${p.task}|${n}`]), txt = pr.text;
         L.push(`### ${head(p.task)(s.title + ' ' + s.tags.map(n => `[${n}]`).join(' '))}  (출처 ${p.task} §${s.no})`, '', shiftHeads(txt, 1, head(p.task)), '');
-        const extra = s.tags.filter(n => !newNo[`${p.task}|${n}`]);
+        const extra = s.tags.filter(n => !newNo[`${p.task}|${n}`] && new RegExp(`\\[${n}\\]`).test(txt));
+        if (pr.cut) L.push(`> 이 패키지에 없는 장비·채점 항목만 다루는 소제목 ${pr.cut}개는 뺐습니다.`, '');
         if (extra.length) L.push(`> ⚠ 이 절에는 이 패키지에 없는 원본 채점 항목(${p.task} ${extra.map(n => `[${n}]`).join(' ')})의 설정도 들어 있습니다 → 해당 부분은 빼도 됩니다.`, '');
         const mh = missingHosts(p.task, txt); if (mh.length) L.push(`> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 부분은 빼거나 패키지의 다른 장비로 옮기세요.`, '');
       }
@@ -981,7 +1062,7 @@
       const gOf = t => data.grading && data.grading[t];
       const est = flat.reduce((a, f) => { const g = gOf(f.task); return a + (g && g.total ? 240 * (f.src.pts || 1) / g.total : 10); }, 0);
       const same = Object.values(data.grading || {}).filter(g => +g.section === sec && g.items && g.items.length && g.total);
-      const avgPer = same.length ? same.reduce((a, g) => a + g.total / g.items.length, 0) / same.length : 0;
+      const avgPer = same.length ? same.reduce((a, g) => a + g.total / (g.items.filter(i => !i.extra).length || 1), 0) / same.length : 0;
       const per = flat.length ? G.TOTAL[sec] / flat.length : 0;
       const b = { estMin: Math.round(est), ratio: Math.round(est / 240 * 100) / 100, items: flat.length, perItem: Math.round(per * 100) / 100, avgPerItem: Math.round(avgPer * 100) / 100, warn: [] };
       if (sec === 4) return b; // 4과제는 경기시간이 과제마다 달라(1~4시간) 판정하지 않음
@@ -1147,7 +1228,7 @@
       let code = rm(f.task, it.detail || '');
       const dev = rm(f.task, it.host || '');
       if (dev && code.split('\n')[0].trim() === it.host) code = code.split('\n').slice(1).join('\n');
-      if (it.placeholder) body.push({ t: '(원본 채점지에 이 요구사항의 항목이 없음 — 채점 명령·기대 출력 작성 필요)' });
+      if (it.placeholder) body.push({ t: sec === 4 ? '(원본 채점지에 따로 없는 항목 — .pka 자동채점: Activity Wizard의 Assessment Items/진행률로 확인)' : '(원본 채점지에 이 요구사항의 항목이 없음 — 채점 명령·기대 출력 작성 필요)' });
       else if (/^\(역설계\)/.test(code)) { body.push({ t: code.replace(/^\(역설계\)\s*/, '') }); code = ''; }
       if (!code.trim() && (it.cmds || []).length) code = rm(f.task, it.cmds.join('\n'));
       if (!code.trim() && !it.placeholder && !body.length) body.push({ t: `(원본 채점지의 명령·출력이 그림 — 기출솔루션/${f.task} [${it.no}] 검증 명령 참고)` });
@@ -1171,7 +1252,12 @@
       if (it.host) L.push(`# 장비: ${rm(f.task, it.host)}`);
       const cmds = (it.cmds || []).length ? it.cmds : [];
       if (cmds.length) cmds.forEach(c => L.push(rm(f.task, c)));
-      else L.push(`# (명령 없음 — ${it.placeholder ? '직접 작성 필요' : f.task + ' 원본 채점지/솔루션 참고'})`);
+      else if (it.placeholder && sec === 4) L.push('# .pka 자동채점 항목 — Activity Wizard → Assessment Items(진행률)에서 확인');
+      else if (it.placeholder) L.push('# (명령 없음 — 직접 작성 필요)');
+      else { // 원본 채점지가 화면 확인(웹 접속·통화·메일 수신 등) 항목 — 확인할 내용을 적는다
+        const d = rm(f.task, String(it.detail || '').split('\n').map(x => x.trim()).filter(Boolean).slice(0, 3).join(' / '));
+        L.push(`# 수동 확인(원본 채점지 화면 확인 항목): ${rm(f.task, it.title)}${d ? ' — ' + d : ''}`);
+      }
       L.push('');
     }
 
@@ -1274,5 +1360,22 @@ table.grade .cmd { font-weight: bold; }
       cache.set(m.id, out); return out;
     };
   }
-  return { buildPackage, moduleRefs, mapGrading, allocate, remapText, itemCat, CSS, fromMd, mdToHtml, docs };
+  // 시간 균형 맞춰 뽑기: 요구사항 수를 정하지 않았으면(1~3과제) 기본 수에서 시작해 예상 소요가 경기시간의 80~95%에 들 때까지
+  //   수를 바꿔 다시 뽑는다(같은 seed). 못 맞추면 가장 가까운 것. 반환 { res, count(요청한 수), ratio }
+  function generateBalanced(mods, gopts, data, popts) {
+    const sec = +gopts.section, base = +gopts.count || G.DEFAULT_COUNT[sec];
+    if (gopts.seed == null || gopts.seed === '') gopts = Object.assign({}, gopts, { seed: Math.floor(Math.random() * 1e6) }); // 다시 뽑아도 같은 seed
+    const run = c => { const res = G.generate(mods, Object.assign({}, gopts, { count: c })); const pk = buildPackage(res, data, popts); return { res, pk, c, r: pk.balance.ratio }; };
+    if (sec === 4 || +gopts.count) { const o = run(base); return { res: o.res, count: base, ratio: o.r }; }
+    const off = o => o.r < 0.8 ? 0.8 - o.r : o.r > 0.95 ? o.r - 0.95 : 0;
+    // 수를 바꾸면 뽑히는 조합 자체가 달라져 비율이 단조롭지 않다 → 기본 수에서 가까운 순(±1, ±2 …, 위쪽 먼저)으로 시도해 처음 80~95%에 드는 것
+    let best = run(base);
+    for (let k = 1; off(best) && k <= 8; k++) for (const c of [base + k, base - k]) {
+      if (c < 4 || c > 24) continue;
+      const o = run(c); if (off(o) < off(best)) best = o;
+      if (!off(best)) break;
+    }
+    return { res: best.res, count: best.c, ratio: best.r };
+  }
+  return { buildPackage, generateBalanced, moduleRefs, mapGrading, allocate, remapText, itemCat, CSS, fromMd, mdToHtml, docs };
 });

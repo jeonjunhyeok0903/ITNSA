@@ -49,7 +49,9 @@ const section = +(arg('section') || 1);
 const years = (arg('years') || '2020,2021,2022,2023,2024,2025').split(',').map(Number);
 // --vms N: VM(장비) 수. 안 주면 기출 중앙값(G.DEFAULT_VMS), --vms 0 = 맞추지 않음. 4과제는 해당 없음
 const vms = section === 4 ? 0 : G.vmsOf(section, arg('vms'));
-const res = G.generate(modules, { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), vmCount: vms, hosts: vms ? JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) : null, hostsOf: vms ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) }, section) : null });
+const gopts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), vmCount: vms, hosts: vms ? JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) : null, hostsOf: vms ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) }, section) : null };
+// 요구사항 수(--count)를 안 주면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(P.generateBalanced, 같은 seed)
+const res = P.generateBalanced(modules, gopts, pkgData(), { vmCount: vms, fixedIp: !has('random-ip') }).res;
 const md = G.toRecipe(res);
 // --vms N: 장비(VM) 수 지정(덜 쓰인 서버·클라이언트를 합침), --random-ip: 고정 대역 대신 seed 난수 대역
 const popts = { vmCount: vms, fixedIp: !has('random-ip') };
