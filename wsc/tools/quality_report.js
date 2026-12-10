@@ -216,7 +216,8 @@ function measure(sec, seed) {
   for (const [t, a, b] of pk.merges || []) {
     const ra = roleOf(t, a), rb = topoRole(b);
     (mergedInto[lc(b)] = mergedInto[lc(b)] || {})[t] = (mergedInto[lc(b)][t] || 0) + 1;
-    if (ra !== rb) add('d', 'fail', '역할이 다른 장비가 VM 수 맞춤으로 합쳐짐', `${ra}→${rb}`);
+    if (rb === '?') add('d', 'unk', '합친 장비가 최종 구성도에 없어 역할 확인 불가(VM 수 맞춤 기록)', `${ra}→${b}`);
+    else if (ra !== rb) add('d', 'fail', '역할이 다른 장비가 VM 수 맞춤으로 합쳐짐', `${ra}→${rb}`);
     else add('d', 'int', 'VM 수 맞춤이 같은 역할 장비를 합침', ra);
   }
   for (const h of topo.hosts) {
