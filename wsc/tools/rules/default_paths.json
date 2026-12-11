@@ -1,0 +1,224 @@
+{
+ "_설명": "tools/quality_report.js (a) 시스템 경로 판정용 허용 목록 (tools/path-rules.js가 읽음). 불확실하면 넣지 않는다 — 목록에 없으면 '과제지에 있어야 함(미확인)'. 기준 버전 Debian 13.2. generic = 상위 경로 확인을 멈추는 일반 폴더(폴더만 과제지에 나와도 그 안 파일 이름은 정해지지 않음). defaults = 데비안 13.2 기본 설치 또는 과제가 요구하는 패키지의 기본 경로(정확히 같은 경로만, 그 아래 파일은 허용 안 함). toolNames = 과제지가 폴더를 정하면 그 안 이름이 도구 기본값으로 정해지는 것(폴더가 과제지에 있을 때만).",
+ "generic": [
+  {
+   "path": "/",
+   "why": "루트"
+  },
+  {
+   "path": "/etc",
+   "why": "FHS 설정 폴더"
+  },
+  {
+   "path": "/etc/ssl",
+   "why": "openssl 기본 폴더 — 그 아래 폴더 이름은 과제가 정함"
+  },
+  {
+   "path": "/etc/default",
+   "why": "데비안 서비스 기본값 폴더"
+  },
+  {
+   "path": "/etc/systemd/system",
+   "why": "systemd 단위 파일 폴더 — 파일 이름은 과제가 정함"
+  },
+  {
+   "path": "/var",
+   "why": "FHS 가변 데이터 폴더"
+  },
+  {
+   "path": "/var/log",
+   "why": "로그 폴더 — 로그 파일 이름은 서비스·설정이 정함"
+  },
+  {
+   "path": "/var/lib",
+   "why": "패키지 상태 폴더"
+  },
+  {
+   "path": "/var/cache",
+   "why": "캐시 폴더"
+  },
+  {
+   "path": "/var/spool",
+   "why": "스풀 폴더"
+  },
+  {
+   "path": "/var/www",
+   "why": "웹 폴더 — 그 아래 사이트 폴더·파일 이름은 과제가 정함"
+  },
+  {
+   "path": "/tmp",
+   "why": "임시 폴더"
+  },
+  {
+   "path": "/usr",
+   "why": "FHS 프로그램 폴더"
+  },
+  {
+   "path": "/usr/bin",
+   "why": "실행 파일 폴더 — 스크립트 이름은 과제가 정함"
+  },
+  {
+   "path": "/usr/sbin",
+   "why": "실행 파일 폴더"
+  },
+  {
+   "path": "/usr/local",
+   "why": "로컬 설치 폴더"
+  },
+  {
+   "path": "/usr/local/bin",
+   "why": "로컬 실행 파일 폴더 — 스크립트 이름은 과제가 정함"
+  },
+  {
+   "path": "/usr/local/sbin",
+   "why": "로컬 실행 파일 폴더"
+  },
+  {
+   "path": "/usr/share",
+   "why": "공유 데이터 폴더"
+  },
+  {
+   "path": "/usr/lib",
+   "why": "라이브러리 폴더"
+  },
+  {
+   "path": "/bin",
+   "why": "실행 파일 폴더(/usr/bin 링크)"
+  },
+  {
+   "path": "/sbin",
+   "why": "실행 파일 폴더(/usr/sbin 링크)"
+  },
+  {
+   "path": "/lib",
+   "why": "라이브러리 폴더"
+  },
+  {
+   "path": "/opt",
+   "why": "추가 소프트웨어 폴더"
+  },
+  {
+   "path": "/srv",
+   "why": "서비스 데이터 폴더"
+  },
+  {
+   "path": "/home",
+   "why": "사용자 홈 폴더"
+  },
+  {
+   "path": "/root",
+   "why": "root 홈 폴더"
+  },
+  {
+   "path": "/proc",
+   "why": "커널 procfs"
+  },
+  {
+   "path": "/sys",
+   "why": "커널 sysfs"
+  },
+  {
+   "path": "/dev",
+   "why": "장치 폴더"
+  },
+  {
+   "path": "/run",
+   "why": "실행 상태 폴더"
+  },
+  {
+   "path": "/boot",
+   "why": "부팅 폴더"
+  }
+ ],
+ "defaults": [
+  {
+   "path": "/etc/passwd",
+   "why": "base-passwd — 모든 데비안 시스템의 계정 파일"
+  },
+  {
+   "path": "/etc/resolv.conf",
+   "why": "리졸버 설정 파일 — 모든 데비안 시스템 기본"
+  },
+  {
+   "path": "/etc/ssl/certs",
+   "why": "ca-certificates·openssl 기본 신뢰 인증서 폴더(update-ca-certificates가 씀)"
+  },
+  {
+   "path": "/etc/postfix",
+   "why": "postfix 패키지 설정 폴더"
+  },
+  {
+   "path": "/etc/dovecot",
+   "why": "dovecot-core 패키지 설정 폴더"
+  },
+  {
+   "path": "/var/mail",
+   "why": "base-files가 만드는 메일 스풀 폴더(FHS)"
+  },
+  {
+   "path": "/var/www",
+   "why": "apache2·nginx 패키지가 만드는 웹 폴더"
+  },
+  {
+   "path": "/var/cache/bind",
+   "why": "bind9 패키지 named.conf.options의 기본 directory"
+  },
+  {
+   "path": "/var/log/apache2/access.log",
+   "why": "apache2 패키지 기본 CustomLog(${APACHE_LOG_DIR}/access.log)"
+  },
+  {
+   "path": "/bin/bash",
+   "why": "bash(필수 패키지) — 로그인 셸 경로"
+  },
+  {
+   "path": "/bin/touch",
+   "why": "coreutils(필수 패키지) 실행 파일"
+  },
+  {
+   "path": "/tmp",
+   "why": "FHS 임시 폴더"
+  },
+  {
+   "path": "/dev/net/tun",
+   "why": "커널 tun 장치 노드 — systemd kmod-static-nodes가 만듦(경로는 커널이 정함)"
+  },
+  {
+   "path": "/proc/mdstat",
+   "why": "커널 md(RAID) procfs 항목 — 경로는 커널이 정함"
+  }
+ ],
+ "_빠진_기본_경로": {
+  "/var/lib/dhcp/dhcpd.leases": "isc-dhcp-server는 데비안 13에 없음(Kea) — 기본 경로 아님",
+  "/var/log/mail.log": "데비안 12부터 rsyslog가 기본 설치가 아님(journald) — 파일이 기본으로 없음",
+  "/var/log/syslog": "데비안 12부터 rsyslog가 기본 설치가 아님(journald) — 파일이 기본으로 없음",
+  "/var/lib/dhcp/dhclient": "데비안 13의 기본 DHCP 클라이언트가 isc-dhcp-client인지 이 PC에서 확인 못 함 — 넣지 않음",
+  "/proc/net/nf_conntrack": "데비안 13 커널이 NF_CONNTRACK_PROCFS를 켜는지 이 PC에서 확인 못 함 — 넣지 않음(conntrack -L로 대신 확인 가능)"
+ },
+ "toolNames": [
+  {
+   "name": "cacert.pem",
+   "why": "openssl.cnf [CA_default] certificate = $dir/cacert.pem — CA 폴더(dir)가 과제지에 있으면 정해짐"
+  },
+  {
+   "name": "newcerts",
+   "why": "openssl.cnf [CA_default] new_certs_dir = $dir/newcerts"
+  },
+  {
+   "name": "index.txt",
+   "why": "openssl.cnf [CA_default] database = $dir/index.txt"
+  },
+  {
+   "name": "serial",
+   "why": "openssl.cnf [CA_default] serial = $dir/serial"
+  },
+  {
+   "name": "crlnumber",
+   "why": "openssl.cnf [CA_default] crlnumber = $dir/crlnumber"
+  },
+  {
+   "name": "private/cakey.pem",
+   "why": "openssl.cnf [CA_default] private_key = $dir/private/cakey.pem"
+  }
+ ]
+}
