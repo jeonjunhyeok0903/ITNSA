@@ -1320,7 +1320,8 @@ ${a.text}`; addrNotes.push({ i, a }); } });
         grp[k].forEach((i, j) => { T.push({ h3: `${KOR[j] || j + 1}. ${picks[i].title}`, lv: 1 }, ...modBlocks(picks[i], 1)); });
       });
     } else {
-      picks.forEach((p, i) => { T.push({ h3: `${KOR[i] || i + 1}. ${p.title}` }, ...modBlocks(p, 0)); });
+      // 장비별로 묶지 못해도 담당 장비(host)가 있는 모듈은 제목 옆에 장비 이름(장비별 묶음 제목과 같은 값) — 요구사항이 어느 장비 것인지 보이게 (2026-12-11)
+      picks.forEach((p, i) => { const h = p.host ? rm(p.task, p.host) : ''; T.push({ h3: `${KOR[i] || i + 1}. ${p.title}${h ? ` (${h})` : ''}` }, ...modBlocks(p, 0)); });
     }
     T.push({ pb: 1 }, { h2: '3. 부록' }, { h3: '가. 네트워크 구성도' });
     if (topoImg) T.push({ raw: `<div class="topo"><img src="${topoImg}"></div>` });

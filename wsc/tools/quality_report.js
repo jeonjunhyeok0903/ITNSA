@@ -82,7 +82,8 @@ function leavesOf(taskMd, picks) {
   }
   // 제목으로 뽑힌 모듈(기출)을 찾는다 — 같은 제목이 여러 개면 나온 순서대로
   const used = new Set();
-  for (const lf of out) { const i = picks.findIndex((p, k) => !used.has(k) && String(p.title) === lf.title); if (i >= 0) { used.add(i); lf.pick = picks[i]; } }
+  // 장비별 묶음이 아닐 때 제목 옆 " (담당 장비)"가 붙을 수 있음(package-core 2026-12-11) — 제목 비교에서는 떼고 봄(본문 검사는 붙은 채로)
+  for (const lf of out) { const i = picks.findIndex((p, k) => !used.has(k) && (String(p.title) === lf.title || (p.host && lf.title.startsWith(String(p.title) + ' (') && lf.title.endsWith(')')))); if (i >= 0) { used.add(i); lf.pick = picks[i]; } }
   return out;
 }
 
