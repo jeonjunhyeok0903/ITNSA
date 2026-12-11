@@ -61,6 +61,9 @@ const cmdLines = s => s.split('\n').filter(l => l.trim() && !/^\s*#/.test(l));
 const NOT_DEVICE = new Set(('dns dhcp ntp ldap ldaps web www mail ftp ftps sftp ssh smtp imap imaps pop pop3 http https samba smb cifs nfs vpn openvpn wireguard ipsec radius syslog rsyslog proxy squid haproxy file files backup db sql mysql mariadb postgresql nginx apache apache2 iis ad ds adds ca pki kdc kerberos snmp tftp iscsi wds wsus rds print dfs fsrm hyper-v hyperv docker kvm linux windows debian ubuntu centos primary secondary master slave time root sub issuing enterprise standalone cockpit grafana zabbix prometheus nagios openssl bind bind9 postfix dovecot roundcube kea isc chrony ldap-server dns-server web-server mail-server openldap freeradius ocsp crl git gitlab gitea jenkins nftables iptables firewalld ufw ikev1 ikev2 l2tp pptp sstp fs cs rms adfs adcs adds iis nps ras rras asterisk cme ci hub spoke ansible elk elastic kibana dhcpv6 ipv4 ipv6 vrrp hsrp glbp ospf eigrp bgp rip nat pat acl vlan stp aaa tacacs netflow ipsla qos lacp cdp lldp the a an all any each new local remote internal external public private cloud office core edge manager distribution access transparent phone'.split(' '))); // manager = "CALL MANAGER 디바이스", distribution·access = 계층 이름, transparent = "Transparent 방화벽"
 const DEV_NOUN = '(?:디바이스|장비|서버|호스트|클라이언트|라우터|스위치|방화벽|노드|PC(?![A-Za-z0-9]))';
 const ALL_REF = /모든\s*(?:디바이스|장비|서버|호스트|클라이언트|노드|리눅스|윈도우|시스템)|각\s*(?:디바이스|장비|서버|호스트|클라이언트)|\ball\s+(?:devices|hosts|servers|clients|machines|systems)\b/i;
+// 측정 보정(2026-12-11): COMMON 가운데 이 이름은, 구성표에 그 이름 장비가 있으면 "ISP에"·"INET의"·표 칸(<td>DC</td>)도 장비 언급으로 봄
+//   (대문자 그대로만 — DC=VDI(LDAP DN)·isp.net(도메인)·dc 같은 소문자는 아님). (b)에서만 씀
+const COMMON_DEV = /^(ISP|INET|DC)$/;
 const COMMON = /^(mail|file|public|private|client\d*|server|www|ns\d*|proxy|web\d*|db|dns|dc|ca|vpn|isp|inet|router|switch|host|monitor)$/i; // package-core와 같은 흔한 단어 이름
 const WIN_CMD = /\b(ipconfig|gpupdate|gpresult|netsh|dism|certutil|w32tm|dcdiag|repadmin|klist|setspn|schtasks|wmic|bcdedit|dfsutil|icacls|robocopy|net\s+(?:user|share|use|group|localgroup)|sc\s+query|findstr|nslookup)\b/i;
 // 패키지 설치·서비스가 만드는 계정(과제지에 없어도 됨)
@@ -160,10 +163,15 @@ function measure(sec, seed) {
     const task = lf.pick ? lf.pick.task : null;
     const own = task ? (data.hosts[task] || []).map(h => h.name) : [];
     const refs = new Set();
+    // refsB = (b)에서만 쓰는 추가 장비 언급(측정 보정 2026-12-11). (d) 겹침 검사는 refs만 써서 이 보정으로 (d) 판정이 바뀌지 않게 함
+    const refsB = new Set();
     if (lf.group && lf.group !== '공통') refs.add(lf.group);
     const body = unesc(lf.title + '\n' + lf.body);
     for (const n of new Set([...own, ...allTopo])) {
-      if (COMMON.test(n.split('.')[0]) && !/\./.test(n)) { if (new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\.[a-z0-9-]+\\.[a-z]`, 'i').test(body) || new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\s*${DEV_NOUN}`).test(body)) refs.add(n); }
+      if (COMMON.test(n.split('.')[0]) && !/\./.test(n)) {
+        if (new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\.[a-z0-9-]+\\.[a-z]`, 'i').test(body) || new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\s*${DEV_NOUN}`).test(body)) refs.add(n);
+        else if (COMMON_DEV.test(n) && isPresent(n) && new RegExp(`(^|[^A-Za-z0-9_.=/:-])${reEsc(n)}(?=\\s*(?:에|의|는|은|이|가|를|와|과|로|<|│|$))`, 'm').test(body)) refsB.add(n);
+      }
       else if (word(n).test(body)) refs.add(n);
     }
     for (const m of body.matchAll(new RegExp(`(?<![A-Za-z0-9._-])([A-Za-z][A-Za-z0-9._-]*[A-Za-z0-9])\\s*${DEV_NOUN}`, 'g'))) {
@@ -174,7 +182,7 @@ function measure(sec, seed) {
     }
     lf.refs = [...refs]; lf.all = ALL_REF.test(body);
     for (const r of lf.refs) if (!isPresent(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
-    if (!lf.refs.length && !lf.all) add('b', 'unk', '요구사항에 장비 이름이 없음(대상 장비 판단 불가)', lf.title);
+    if (!lf.refs.length && !refsB.size && !lf.all) add('b', 'unk', '요구사항에 장비 이름이 없음(대상 장비 판단 불가)', lf.title);
   }
   if (leaves.length !== res.picks.length) add('b', 'unk', '과제지 요구사항 수와 뽑은 모듈 수가 다름(나누기 실패)', `${leaves.length}/${res.picks.length}`);
 
