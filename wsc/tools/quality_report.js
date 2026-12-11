@@ -175,6 +175,7 @@ function measure(sec, seed) {
         else if (COMMON_DEV.test(n) && isPresent(n) && new RegExp(`(^|[^A-Za-z0-9_.=/:-])${reEsc(n)}(?=\\s*(?:에|의|는|은|이|가|를|와|과|로|<|│|$))`, 'm').test(body)) refsB.add(n);
       }
       else if (word(n).test(body)) refs.add(n);
+      else if (isPresent(n) && new RegExp(`\\(\\s*${reEsc(n)}(?:\\.[A-Za-z0-9.-]+)?\\s*\\)`, 'i').test(lf.title)) refsB.add(n); // 측정 보정: 제목 끝 담당 장비 표시 "(file-srv.vdi.local)"는 대소문자 무시
     }
     for (const m of body.matchAll(new RegExp(`(?<![A-Za-z0-9._-])([A-Za-z][A-Za-z0-9._-]*[A-Za-z0-9])\\s*${DEV_NOUN}`, 'g'))) {
       const t = m[1], first = t.split('.')[0].toLowerCase();
