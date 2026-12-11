@@ -1054,8 +1054,9 @@
     const mapped = mapGrading(picks, data.grading, data.hosts, data.links, shared, data.exact);
     // 과제지에 없는데 원본 채점이 쓰는 주소(data/module_grading.json addr): 모듈 본문 끝에 원본 주소로 붙인다 → 아래 IP 대역 변환이 과제지·채점에 똑같이 적용
     //  채점 연결(mapGrading)이 끝난 뒤에 붙여서 연결 결과에는 영향이 없다
-    const addrNotes = [];
-    picks.forEach((p, i) => { for (const a of (data.addr || {})[p.id] || []) { p.text = `${p.text || ''}
+    //  unless = 그 값을 정의하는 모듈 id(tools/module_defs.js 자동 항목) — 정의 모듈이 같이 뽑혔으면 본문에 이미 있으므로 붙이지 않음
+    const addrNotes = [], pickedIds = new Set(picks.map(p => p.id));
+    picks.forEach((p, i) => { for (const a of (data.addr || {})[p.id] || []) { if ((a.unless || []).some(id => pickedIds.has(id))) continue; p.text = `${p.text || ''}
 ${a.text}`; addrNotes.push({ i, a }); } });
     const counts = {}; picks.forEach(p => counts[p.task] = (counts[p.task] || 0) + 1);
     const baseTask = Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0][0];
@@ -1396,7 +1397,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       for (const [k, v] of Object.entries(R.v6)) { const [t, g] = k.split('|'); O.push(`| ${t} | ${g}:: | ${v}:: |`); }
     }
     if (addrNotes.length) {
-      O.push('', '## 주소 지정 문장 (과제지에 대역이 안 나오는 주소를 채점이 써서 붙임 — data/module_grading.json addr)', '', '| # | 모듈 | 붙인 문장 | 근거 |', '|---|---|---|---|');
+      O.push('', '## 주소·값 지정 문장 (과제지에 안 나오는 주소·이름·경로·계정을 채점이 써서 붙임 — data/module_grading.json addr, 자동 항목은 tools/module_defs.js)', '', '| # | 모듈 | 붙인 문장 | 근거 |', '|---|---|---|---|');
       addrNotes.forEach(({ i, a }) => O.push(`| ${i + 1} | ${picks[i].task} ${picks[i].title} | ${rm(picks[i].task, a.text)} | ${String(a.src).replace(/\|/g, '\\|')} |`));
     }
     if (R) O.push('', fixedIp ? '- IP 대역: 고정 목록 사용(사설 10.10 → 10.20 → …, 공인 211.100 → 211.110 → …, 구역 연결 200.200.200.0/24)' : '- IP 대역: seed 난수로 새 대역');
