@@ -50,6 +50,13 @@ function tokens(cmds, sec) {
   }
   const seen = new Set(); return out.filter(t => !seen.has(t.k + t.v) && seen.add(t.k + t.v));
 }
+// 손으로 쓴 문장이 그 값을 다루는지: 경로는 앞뒤가 경로 글자가 아닌 정확한 경로만("/dev/file/data" 문장은 "/data" 값을 다루지 않음), 그 밖은 글자 포함
+const covers = (txt, t) => {
+  const low = String(txt).toLowerCase(), v = t.v.toLowerCase();
+  if (t.k !== 'path') return low.includes(v);
+  const e = v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(^|[^\\w./\\\\-])${e}(?![\\w/\\\\-]|\\.\\w)`).test(low);
+};
 // 본문(표는 행마다 한 줄, 칸은 " | ")
 // 표는 행마다 " | "로 이은 줄. 첫 칸이 빈 행은 윗행의 첫 칸을 이어받음(DNS 표의 도메인 칸처럼 묶음 표시)
 const plain = m => String([m.title, m.text].join('\n')).replace(/\[\[표:(\w+)\]\]/g, (x, k) => { let up = ''; return ((m.tables || {})[k] || { rows: [] }).rows.map(r => { const cs = r.map(c => String((c && c.t) || '').replace(/\n/g, ' ').trim()); if (cs.length > 2 && !cs[0] && up) cs[0] = up; else up = cs[0]; return cs.join(' | '); }).join('\n'); });
@@ -165,7 +172,7 @@ for (const u of mods) {
   const handMade = ((MG.addr || {})[u.id] || []).filter(e => !e.auto); // 손으로 쓴 항목(auto 아님)이 이미 그 값을 다루면 자동 문장을 만들지 않음
   for (const t of tokens(its.flatMap(it => it.cmds || []), u.section)) {
     if (found(utxt, t)) continue;
-    if (handMade.some(e => e.text.toLowerCase().includes(t.v.toLowerCase()))) continue;
+    if (handMade.some(e => covers(e.text, t))) continue;
     const defs = byTask[u.task].filter(o => o.id !== u.id).map(o => ({ o, hit: found(plain(o), t) })).filter(x => x.hit);
     if (!defs.length) continue; // 정의 모듈 없음(별도 목록)
     const info = defs.map(x => Object.assign({ id: x.o.id, title: x.o.title, hit: x.hit }, defInfo(x.o, x.hit, t.k === 'acct')));
