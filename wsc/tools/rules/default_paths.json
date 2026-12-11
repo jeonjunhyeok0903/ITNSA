@@ -186,6 +186,10 @@
   {
    "path": "/proc/mdstat",
    "why": "커널 md(RAID) procfs 항목 — 경로는 커널이 정함"
+  },
+  {
+   "path": "C:\\Windows\\System32\\calc.exe",
+   "why": "Windows 기본 파일(계산기 실행 파일) — Windows 11·Server 2025 기본 설치에 있음. 2025-2 채점 14번이 WIN-CLIENT1에서 Copy-Item 원본으로만 씀(학생이 만들 파일 아님). 측정 보정 2026-12-11"
   }
  ],
  "_빠진_기본_경로": {
