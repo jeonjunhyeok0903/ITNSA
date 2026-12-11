@@ -106,7 +106,8 @@ function natEvidence(task, dev, ip) {
 // 정의 원문의 암호(표 행의 암호 칸 또는 "비밀번호 X")
 const ID = rd('identity.json'), PWS = [ID.password, ...(ID.passwords || [])];
 function pwOf(sent) {
-  const c = sent.includes('|') ? sent.split('|').map(x => x.trim()).find(x => PWS.includes(x)) : ((sent.match(/(?:비밀번호|암호|password)\s*(?:는|은|:)?\s*["“']?([^\s"”',]+)/i) || [])[1]);
+  let c = sent.includes('|') ? sent.split('|').map(x => x.trim()).find(x => PWS.includes(x)) : ((sent.match(/(?:비밀번호|암호|password)\s*(?:는|은|:)?\s*["“']?([^\s"”',]+)/i) || [])[1]);
+  if (c) c = c.replace(/[가-힣]+$/, ''); // 붙은 조사("Passw0rd$를")는 뗌
   return c ? (PWS.includes(c) ? ID.password : c) : null; // 기출 암호는 통일 암호로(출제 관례)
 }
 // 정의 모듈에서 값이 나온 문장과 그 문장 속 장비
