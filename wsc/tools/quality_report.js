@@ -38,7 +38,7 @@ const SAME_ROLE = !process.argv.includes('--any-role'); // 기본 = 같은 역�
 const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
 const modules = rd('modules.json');
 const MG = rd('module_grading.json');
-const PR = require('./path-rules')(rd('default_paths.json')); // (a) 시스템 경로 판정(측정 보정 2026-12-11): 기본 경로·채점이 만드는 파일·도구 기본 이름 — data/default_paths.json
+const PR = require('./path-rules')(rd('default_paths.json'), rd('grading_env_deps.json')); // + 채점 환경 의존 목록 data/grading_env_deps.json(측정 보정 2026-12-11) // (a) 시스템 경로 판정(측정 보정 2026-12-11): 기본 경로·채점이 만드는 파일·도구 기본 이름 — data/default_paths.json
 const sysPathLog = new Map(); // 경로 → { 과제 → { 판정 → 건수 }, why } — 보고서 "시스템 경로 판정" 목록
 // random_task.js pkgData()와 같은 데이터(4과제 구성도 그림만 뺌 — 1~3과제는 쓰지 않음)
 const data = { grading: mergeGrading(rd('grading.json')), links: MG.links, ungradable: MG.ungradable, exact: MG.exact, addr: MG.addr, graders: MG.graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages: {} };
@@ -143,7 +143,8 @@ function measure(sec, seed) {
       // 기본 경로·채점이 새로 만드는 파일·(상위 폴더 + 파일 이름/도구 기본 이름)이면 통과, 그 밖은 미확인(과제지에 있어야 함) — tools/path-rules.js
       const c = PR.classify(p, { TTl, lines });
       const e = sysPathLog.get(p) || { per: {}, why: {} }; const k = `${sec}|${c.cat}`; e.per[k] = (e.per[k] || 0) + 1; e.why[c.cat] = e.why[c.cat] || c.why; sysPathLog.set(p, e);
-      if (!c.ok) add('a', 'unk', c.cat === 'folder' ? '채점이 쓰는 시스템 경로가 과제지에 없음(상위 폴더만 있고 파일 이름 없음)' : '채점이 쓰는 시스템 경로가 과제지에 없음(과제지에 적어야 하는지 판단 불가)', p);
+      if (c.cat === 'env') add('a', 'env', '채점이 쓰는 시스템 경로가 채점 환경에 의존(원본 과제지에도 없고 데비안 13 기본에 없거나 확인 못 함 — data/grading_env_deps.json)', p);
+      else if (!c.ok) add('a', 'unk', c.cat === 'folder' ? '채점이 쓰는 시스템 경로가 과제지에 없음(상위 폴더만 있고 파일 이름 없음)' : '채점이 쓰는 시스템 경로가 과제지에 없음(과제지에 적어야 하는지 판단 불가)', p);
     }
     else add('a', 'fail', '채점이 쓰는 경로가 과제지에 없음', p);
   }
@@ -309,26 +310,30 @@ L.push(`- 조건: random_task.js --package 기본값(연도 2020~2025, 핵심 �
 
 // 1
 // int = 의도된 합침(같은 역할): VM 수 맞춤이 기록한 같은 역할 장비 합침. 실패로 치지 않고 따로 센다(통과율에는 안 넣고 '통과+의도된 합침'을 따로 보임)
-const VN = { fail: '실패', unk: '미확인', ind: '미확인(간접)', int: '의도된 합침(같은 역할)' };
-const VORD = ['fail', 'unk', 'ind', 'int'];
-const verdict = (r, k) => VORD.find(v => r.R[k].some(x => x.v === v)) || 'pass';
+// env = 채점 환경 의존(측정 보정 2026-12-11): 원본 과제지에도 없고 데비안 13 기본에 없거나 확인 못 한 경로를 채점이 씀 — 과제지 문제(미확인)와 따로 셈.
+//   a~d는 두 가지: ① 지금 방식(env도 통과 아님) ② env를 뺀 방식(noEnv — env 항목을 없는 것으로 보고 판정)
+const VN = { fail: '실패', unk: '미확인', env: '채점 환경 의존', ind: '미확인(간접)', int: '의도된 합침(같은 역할)' };
+const VORD = ['fail', 'unk', 'env', 'ind', 'int'];
+const verdict = (r, k, noEnv) => VORD.find(v => r.R[k].some(x => x.v === v && !(noEnv && x.v === 'env'))) || 'pass';
 const NAMES = { a: '(a) 채점 IP·장비·파일이 과제지에 있음', b: '(b) 요구사항의 장비가 구성표에 있음', c: '(c) 채점에 필요한 값(도메인·계정·대역)이 과제지에 있음', d: '(d) 같은 장비에 모순된 요구 없음' };
-L.push('## 1. 읽고 풀 수 있음', '', `| 검사 | 통과 | 실패 | 미확인 | 미확인(간접) | 의도된 합침(같은 역할) | 통과율 | 통과+의도된 합침 | ${SECTIONS.map(s => s + '과제').join(' | ')} |`, `|---|---|---|---|---|---|---|---|${SECTIONS.map(() => '---').join('|')}|`);
-for (const k of ['a', 'b', 'c', 'd']) {
-  const c = { pass: 0, fail: 0, unk: 0, ind: 0, int: 0 }; ok.forEach(r => c[verdict(r, k)]++);
-  L.push(`| ${NAMES[k]} | ${c.pass} | ${c.fail} | ${c.unk} | ${c.ind} | ${c.int} | ${pct(c.pass, ok.length)} | ${pct(c.pass + c.int, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(r => verdict(r, k) === 'pass').length, o.length); }).join(' | ')} |`);
-}
+L.push('## 1. 읽고 풀 수 있음', '', `| 검사 | 통과 | 실패 | 미확인 | 채점 환경 의존 | 미확인(간접) | 의도된 합침(같은 역할) | 통과율 | 통과+의도된 합침 | ${SECTIONS.map(s => s + '과제').join(' | ')} |`, `|---|---|---|---|---|---|---|---|---|${SECTIONS.map(() => '---').join('|')}|`);
+const vRow = (name, vf) => {
+  const c = { pass: 0, fail: 0, unk: 0, env: 0, ind: 0, int: 0 }; ok.forEach(r => c[vf(r)]++);
+  L.push(`| ${name} | ${c.pass} | ${c.fail} | ${c.unk} | ${c.env} | ${c.ind} | ${c.int} | ${pct(c.pass, ok.length)} | ${pct(c.pass + c.int, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(r => vf(r) === 'pass').length, o.length); }).join(' | ')} |`);
+};
+for (const k of ['a', 'b', 'c', 'd']) vRow(NAMES[k], r => verdict(r, k));
+vRow('(a) — ② 채점 환경 의존 제외', r => verdict(r, 'a', true));
 {
-  const worst = r => VORD.find(v => ['a', 'b', 'c', 'd'].some(k => verdict(r, k) === v)) || 'pass';
-  const all = r => worst(r) === 'pass';
-  const c = { pass: 0, fail: 0, unk: 0, ind: 0, int: 0 }; ok.forEach(r => c[worst(r)]++);
-  L.push(`| **1 전체 (a~d 모두 통과)** | ${c.pass} | ${c.fail} | ${c.unk} | ${c.ind} | ${c.int} | ${pct(c.pass, ok.length)} | ${pct(c.pass + c.int, ok.length)} | ${SECTIONS.map(s => { const o = ok.filter(r => r.sec === s); return pct(o.filter(all).length, o.length); }).join(' | ')} |`);
+  const worst = noEnv => r => VORD.find(v => ['a', 'b', 'c', 'd'].some(k => verdict(r, k, noEnv) === v)) || 'pass';
+  vRow('**1 전체 (a~d 모두 통과) ① 채점 환경 의존도 미확인으로 셈**', worst(false));
+  vRow('**1 전체 (a~d 모두 통과) ② 채점 환경 의존 제외**', worst(true));
 }
+L.push('', '- 채점 환경 의존: 채점이 쓰는 시스템 경로가 원본 과제지에도 없고 데비안 13 기본에 없거나 확인 못 함(data/grading_env_deps.json — rsyslog 로그·isc-dhcp 리스·nf_conntrack·openvpn 로그 파일). 과제지 문장이 아니라 채점 명령을 데비안 13에 맞게 바꿀 일이라 미확인과 따로 셈. ②는 이 항목을 없는 것으로 보고 다시 판정(실제 VM 확인 아님)');
 L.push('', '### 1. 사유별 패키지 수 (한 패키지가 여러 사유에 들 수 있음)', '', '| 검사 | 판정 | 사유 | 패키지 | 자주 나온 값 |', '|---|---|---|---|---|');
 for (const k of ['a', 'b', 'c', 'd']) {
   const by = {};
   for (const r of ok) { const seen = new Set(); for (const x of r.R[k]) { const key = x.v + '|' + x.why; const b = by[key] = by[key] || { n: 0, ex: {} }; if (!seen.has(key)) { b.n++; seen.add(key); } if (x.ex) b.ex[x.ex] = (b.ex[x.ex] || 0) + 1; } }
-  const ord = { fail: 0, unk: 1, ind: 2, int: 3 };
+  const ord = { fail: 0, unk: 1, env: 2, ind: 3, int: 4 };
   const keys = Object.keys(by).sort((x, y) => ord[x.split('|')[0]] - ord[y.split('|')[0]] || by[y].n - by[x].n);
   if (!keys.length) L.push(`| ${k} | - | (없음) | 0 | |`);
   for (const key of keys) { const [v, why] = key.split('|'); const ex = Object.entries(by[key].ex).sort((x, y) => y[1] - x[1]).slice(0, 4).map(([e, n]) => `${e.replace(/\|/g, '\\|')} ×${n}`).join(', '); L.push(`| ${k} | ${VN[v]} | ${why} | ${by[key].n} | ${ex} |`); }
@@ -373,7 +378,7 @@ for (const s of [...SECTIONS, 0]) {
   Object.entries(by).sort((a, b) => b[1] - a[1]).forEach(([t, n]) => L.push(`| ${t.replace(/\|/g, '\\|')} | ${n} | ${cnt[t]} |`));
 }
 { // (a) 시스템 경로 판정 목록 — 어떤 경로를 기본 경로·채점이 만드는 파일 등으로 통과시켰는지 (측정 보정, tools/path-rules.js)
-  const CAT = { default: '통과 — 기본 경로', created: '통과 — 채점이 새로 만듦', toolname: '통과 — 상위 폴더 + 도구 기본 이름', name: '통과 — 상위 폴더와 이름이 과제지에 있음', folder: '미확인 — 상위 폴더만 있음', none: '미확인 — 과제지에 있어야 함' };
+  const CAT = { default: '통과 — 기본 경로', created: '통과 — 채점이 새로 만듦', toolname: '통과 — 상위 폴더 + 도구 기본 이름', name: '통과 — 상위 폴더와 이름이 과제지에 있음', folder: '미확인 — 상위 폴더만 있음', none: '미확인 — 과제지에 있어야 함', env: '채점 환경 의존 — data/grading_env_deps.json' };
   L.push('', '## 4. (a) 시스템 경로 판정 (tools/path-rules.js · data/default_paths.json — 과제지에 경로가 그대로 없을 때)', '', '| 경로 | 판정 (과제: 건수) | 근거 |', '|---|---|---|');
   const rows = [...sysPathLog.entries()].map(([p, e]) => ({ p, e, n: Object.values(e.per).reduce((a, b) => a + b, 0) })).sort((a, b) => b.n - a.n);
   for (const { p, e } of rows) {

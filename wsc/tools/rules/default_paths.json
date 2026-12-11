@@ -152,10 +152,6 @@
    "why": "dovecot-core 패키지 설정 폴더"
   },
   {
-   "path": "/var/mail",
-   "why": "base-files가 만드는 메일 스풀 폴더(FHS)"
-  },
-  {
    "path": "/var/www",
    "why": "apache2·nginx 패키지가 만드는 웹 폴더"
   },
@@ -193,7 +189,8 @@
   "/var/log/mail.log": "데비안 12부터 rsyslog가 기본 설치가 아님(journald) — 파일이 기본으로 없음",
   "/var/log/syslog": "데비안 12부터 rsyslog가 기본 설치가 아님(journald) — 파일이 기본으로 없음",
   "/var/lib/dhcp/dhclient": "데비안 13의 기본 DHCP 클라이언트가 isc-dhcp-client인지 이 PC에서 확인 못 함 — 넣지 않음",
-  "/proc/net/nf_conntrack": "데비안 13 커널이 NF_CONNTRACK_PROCFS를 켜는지 이 PC에서 확인 못 함 — 넣지 않음(conntrack -L로 대신 확인 가능)"
+  "/proc/net/nf_conntrack": "데비안 13 커널이 NF_CONNTRACK_PROCFS를 켜는지 이 PC에서 확인 못 함 — 넣지 않음(conntrack -L로 대신 확인 가능)",
+  "/var/mail": "폴더는 base-files가 만들지만, 채점이 그 안 메일 내용(diff -r /var/mail /backup/mailbox)을 보므로 mbox(/var/mail)인지 Maildir인지 과제지가 정해야 함 — 사용자 결정(2026-12-11)으로 미확인"
  },
  "toolNames": [
   {

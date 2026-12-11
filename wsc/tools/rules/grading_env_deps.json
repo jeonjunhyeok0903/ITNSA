@@ -1,0 +1,35 @@
+{
+ "_설명": "tools/quality_report.js (a) '채점 환경 의존' 분류 목록 (tools/path-rules.js가 읽음, 측정 보정 2026-12-11). 넣는 조건: 원본 과제지(적색 제외본·적색 포함본 모두)에 경로가 없고, 데비안 13.2 기본 설치에서 그 파일이 없거나 이 PC에서 확인 못 함 — 즉 원본 채점지가 옛 환경(rsyslog·isc-dhcp 등)을 가정한 경로. 과제지 문장으로 고칠 일이 아니라 채점 명령을 데비안 13에 맞게 바꿔야 할 후보. 이 분류는 '과제지 문제(미확인)'와 따로 센다. 실제 VM에서는 확인하지 않음.",
+ "paths": [
+  {
+   "path": "/var/log/mail.log",
+   "used": "2024-1 채점(> /var/log/mail.log; tail -F /var/log/mail.log)",
+   "why": "원본 과제지에 경로 없음 + 데비안 12부터 rsyslog가 기본 설치가 아님(journald) — rsyslog를 깔지 않으면 파일이 생기지 않음(journalctl -u postfix로 대신 확인 가능)"
+  },
+  {
+   "path": "/var/log/syslog",
+   "used": "2020-1 채점(egrep 'CRON.*backup.sh' /var/log/syslog)",
+   "why": "원본 과제지에 경로 없음 + 데비안 12부터 rsyslog 기본 미설치 — 파일이 없음(journalctl -u cron으로 대신 확인 가능)"
+  },
+  {
+   "path": "/var/lib/dhcp/dhcpd.leases",
+   "used": "2020-1 채점(cat /var/lib/dhcp/dhcpd.leases | grep …)",
+   "why": "원본 과제지에 경로 없음 + isc-dhcp-server는 데비안 13에 없음(Kea: /var/lib/kea/kea-leases4.csv)"
+  },
+  {
+   "path": "/var/lib/dhcp/dhclient",
+   "used": "2020-1 채점(cat /var/lib/dhcp/dhclient*.leases | grep fixed-address)",
+   "why": "원본 과제지에 경로 없음 + 데비안 13의 DHCP 클라이언트(isc-dhcp-client 여부·리스 파일 위치)를 이 PC에서 확인 못 함"
+  },
+  {
+   "path": "/proc/net/nf_conntrack",
+   "used": "2020-1 채점(test /proc/net/nf_conntrack&&echo 1 || echo 0)",
+   "why": "원본 과제지에 경로 없음 + 데비안 13 커널이 NF_CONNTRACK_PROCFS를 켜는지 이 PC에서 확인 못 함(conntrack -L로 대신 확인 가능)"
+  },
+  {
+   "path": "/var/log/openvpn/openvpn.log",
+   "used": "2024-1 채점(echo \"\" > /var/log/openvpn/openvpn.log; cat … | egrep)",
+   "why": "원본 과제지는 '관련 로그가 기록되어야 합니다'뿐이고 경로 없음 + 데비안 openvpn 패키지 기본은 journald 기록 — 설정에 log 지시어를 넣어야 이 파일이 생김"
+  }
+ ]
+}
