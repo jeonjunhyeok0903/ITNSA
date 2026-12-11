@@ -30,6 +30,11 @@
    "path": "/var/log/openvpn/openvpn.log",
    "used": "2024-1 채점(echo \"\" > /var/log/openvpn/openvpn.log; cat … | egrep)",
    "why": "원본 과제지는 '관련 로그가 기록되어야 합니다'뿐이고 경로 없음 + 데비안 openvpn 패키지 기본은 journald 기록 — 설정에 log 지시어를 넣어야 이 파일이 생김"
+  },
+  {
+   "path": "/var/log/auth.log",
+   "used": "2021-1 채점 28번 로그인 테스트(echo \"\" > /var/log/auth.log; cat /var/log/auth.log — 원본 채점 상세 \"A-D에서 아래와 같이 확인합니다\")",
+   "why": "원본 과제지(적색 제외본·적색 포함본 모두)에 경로 없음 + 데비안 12부터 rsyslog가 기본 설치가 아님(journald) — rsyslog를 깔지 않으면 파일이 생기지 않음(journalctl -u ssh·journalctl _COMM=login 등으로 대신 확인 가능)"
   }
  ]
 }

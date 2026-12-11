@@ -192,6 +192,7 @@
   "/var/lib/dhcp/dhcpd.leases": "isc-dhcp-server는 데비안 13에 없음(Kea) — 기본 경로 아님",
   "/var/log/mail.log": "데비안 12부터 rsyslog가 기본 설치가 아님(journald) — 파일이 기본으로 없음",
   "/var/log/syslog": "데비안 12부터 rsyslog가 기본 설치가 아님(journald) — 파일이 기본으로 없음",
+  "/var/log/auth.log": "데비안 12부터 rsyslog가 기본 설치가 아님(journald) — 파일이 기본으로 없음",
   "/var/lib/dhcp/dhclient": "데비안 13의 기본 DHCP 클라이언트가 isc-dhcp-client인지 이 PC에서 확인 못 함 — 넣지 않음",
   "/proc/net/nf_conntrack": "데비안 13 커널이 NF_CONNTRACK_PROCFS를 켜는지 이 PC에서 확인 못 함 — 넣지 않음(conntrack -L로 대신 확인 가능)"
  },
