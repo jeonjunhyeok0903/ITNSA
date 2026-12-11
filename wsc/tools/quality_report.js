@@ -60,6 +60,8 @@ const cmdLines = s => s.split('\n').filter(l => l.trim() && !/^\s*#/.test(l));
 // 장비 이름처럼 보이지만 서비스·프로토콜·일반 단어인 것 ("DNS 서버", "Web 서버" 등) — (b)의 "X 서버/디바이스" 패턴에서 뺀다
 const NOT_DEVICE = new Set(('dns dhcp ntp ldap ldaps web www mail ftp ftps sftp ssh smtp imap imaps pop pop3 http https samba smb cifs nfs vpn openvpn wireguard ipsec radius syslog rsyslog proxy squid haproxy file files backup db sql mysql mariadb postgresql nginx apache apache2 iis ad ds adds ca pki kdc kerberos snmp tftp iscsi wds wsus rds print dfs fsrm hyper-v hyperv docker kvm linux windows debian ubuntu centos primary secondary master slave time root sub issuing enterprise standalone cockpit grafana zabbix prometheus nagios openssl bind bind9 postfix dovecot roundcube kea isc chrony ldap-server dns-server web-server mail-server openldap freeradius ocsp crl git gitlab gitea jenkins nftables iptables firewalld ufw ikev1 ikev2 l2tp pptp sstp fs cs rms adfs adcs adds iis nps ras rras asterisk cme ci hub spoke ansible elk elastic kibana dhcpv6 ipv4 ipv6 vrrp hsrp glbp ospf eigrp bgp rip nat pat acl vlan stp aaa tacacs netflow ipsla qos lacp cdp lldp the a an all any each new local remote internal external public private cloud office core edge manager distribution access transparent phone'.split(' '))); // manager = "CALL MANAGER 디바이스", distribution·access = 계층 이름, transparent = "Transparent 방화벽"
 const DEV_NOUN = '(?:디바이스|장비|서버|호스트|클라이언트|라우터|스위치|방화벽|노드|PC(?![A-Za-z0-9]))';
+// 측정 보정(2026-12-11): "모든 라우터·스위치·방화벽", "각 라우터·스위치"도 대상 장비를 정하는 말로 봄 — (b)에서만 씀. (d) "모든 장비" 겹침 검사는 ALL_REF만 써서 그대로
+const ALL_NET_REF = /모든\s*(?:라우터|스위치|방화벽)|각\s*(?:라우터|스위치)|\ball\s+(?:routers|switches|firewalls)\b/i;
 const ALL_REF = /모든\s*(?:디바이스|장비|서버|호스트|클라이언트|노드|리눅스|윈도우|시스템)|각\s*(?:디바이스|장비|서버|호스트|클라이언트)|\ball\s+(?:devices|hosts|servers|clients|machines|systems)\b/i;
 // 측정 보정(2026-12-11): COMMON 가운데 이 이름은, 구성표에 그 이름 장비가 있으면 "ISP에"·"INET의"·표 칸(<td>DC</td>)도 장비 언급으로 봄
 //   (대문자 그대로만 — DC=VDI(LDAP DN)·isp.net(도메인)·dc 같은 소문자는 아님). (b)에서만 씀
@@ -182,7 +184,7 @@ function measure(sec, seed) {
     }
     lf.refs = [...refs]; lf.all = ALL_REF.test(body);
     for (const r of lf.refs) if (!isPresent(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
-    if (!lf.refs.length && !refsB.size && !lf.all) add('b', 'unk', '요구사항에 장비 이름이 없음(대상 장비 판단 불가)', lf.title);
+    if (!lf.refs.length && !refsB.size && !lf.all && !ALL_NET_REF.test(body)) add('b', 'unk', '요구사항에 장비 이름이 없음(대상 장비 판단 불가)', lf.title);
   }
   if (leaves.length !== res.picks.length) add('b', 'unk', '과제지 요구사항 수와 뽑은 모듈 수가 다름(나누기 실패)', `${leaves.length}/${res.picks.length}`);
 
