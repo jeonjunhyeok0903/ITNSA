@@ -47,7 +47,7 @@
   .hidden { display:none; }
   .warn { color:var(--warn); font-size:12px; }
   .pkg h3 { margin:0 0 6px; font-size:15px; }
-  .pkg iframe { width:100%; height:760px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
+  .pkg iframe { width:100%; height:420px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
   .pkg .grp { font-size:12px; color:#666; align-self:center; margin-left:6px; }
   /* 처음 쓰는 사람용 안내·흐름 */
   :root { --hdr:62px; }
@@ -73,6 +73,19 @@
   .opt .n { font-size:12px; margin-top:6px; font-variant-numeric:tabular-nums; }
   .badge { display:inline-block; font-size:11px; font-weight:normal; padding:2px 8px; border-radius:999px; vertical-align:middle; white-space:nowrap; }
   .badge.unv { background:#fff4e5; color:#93370d; border:1px solid #fbd4a5; }
+  /* 결과: 내려받기 묶음 · 미리보기 탭 · 경고 */
+  .actions.bar { gap:8px 20px; }
+  .actions .g { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .pkg .actions .g .grp { margin-left:0; min-width:56px; }
+  .vtabs, .vbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; }
+  .vtabs .btn[aria-pressed="true"] { background:var(--acc); color:#fff; }
+  .vbar .vt { font-weight:bold; margin-right:auto; }
+  .alerts { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
+  .alerts:empty { display:none; }
+  .alert { padding:7px 10px; border-radius:8px; font-size:13px; line-height:1.5; }
+  .alert.warn { background:#fff4e5; border:1px solid #fbd4a5; color:#7a2e0e; }
+  .alert.info { background:#f2f4f7; border:1px solid var(--line); color:#344054; }
+  .alert.ok { background:#ecfdf3; border:1px solid #abefc6; color:#05603a; }
   .pick { margin-top:12px; padding:8px 12px; border-radius:8px; background:#f8f9fb; border:1px solid var(--line); font-size:13px; }
 </style>
 </head>
@@ -108,28 +121,34 @@
     <div class="panel pkg hidden" id="pkg">
       <h3>출제 패키지 — 과제지 · 채점기준표 · 채점스크립트 · 모범답안(초안)</h3>
       <div class="meta" id="pkgMeta"></div>
+      <div class="alerts" id="pkgAlerts"></div>
       <div class="actions bar">
-        <button class="btn" id="pTask">과제지 PDF</button>
-        <button class="btn" id="pGrade">채점기준표 PDF</button>
-        <button class="btn" id="pScript">채점스크립트 .txt</button>
-        <button class="btn" id="pSol">모범답안(초안) .md</button>
-        <span class="grp">원본(md)</span>
-        <button class="btn ghost small" id="mTask">과제지.md</button>
-        <button class="btn ghost small" id="mGrade">채점기준표.md</button>
-        <button class="btn ghost small" id="mSrc">출처.md</button>
-        <button class="btn ghost small" id="mTopo">구성도 그림</button>
-        <span class="grp">미리보기</span>
-        <button class="btn ghost small" id="vTask">과제지</button>
-        <button class="btn ghost small" id="vGrade">채점기준표</button>
-        <button class="btn ghost small" id="vScript">스크립트</button>
-        <button class="btn ghost small" id="vSol">모범답안</button>
+        <div class="g"><span class="grp">내려받기</span>
+          <button class="btn" id="pTask">과제지 PDF</button>
+          <button class="btn" id="pGrade">채점기준표 PDF</button>
+          <button class="btn" id="pScript">채점스크립트 .txt</button>
+          <button class="btn" id="pSol">모범답안(초안) .md</button>
+        </div>
+        <div class="g"><span class="grp">원본(md)</span>
+          <button class="btn ghost small" id="mTask">과제지.md</button>
+          <button class="btn ghost small" id="mGrade">채점기준표.md</button>
+          <button class="btn ghost small" id="mSrc">출처.md</button>
+          <button class="btn ghost small" id="mTopo">구성도 그림</button>
+        </div>
       </div>
-      <p class="meta">PDF 버튼 → 인쇄 창에서 대상 "PDF로 저장"을 고르세요(여백 기본값, 머리글/바닥글 끄기). 1~3과제 구성도는 섞은 기출의 장비·구간을 새 IP 대역으로 다시 그린 것이고, 4과제는 기준 기출의 원본 구성도입니다. 모범답안은 기출솔루션의 해당 절을 새 이름·도메인·암호·IP로 바꿔 모은 초안이라 "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증해야 합니다. 명령줄: <code>node tools/random_task.js --section N --seed S --package</code></p>
+      <div class="vtabs" role="group" aria-label="미리보기"><span class="grp">미리보기</span>
+        <button class="btn ghost small" id="vTask" aria-pressed="false">과제지</button>
+        <button class="btn ghost small" id="vGrade" aria-pressed="false">채점기준표</button>
+        <button class="btn ghost small" id="vScript" aria-pressed="false">채점스크립트</button>
+        <button class="btn ghost small" id="vSol" aria-pressed="false">모범답안</button>
+      </div>
       <iframe id="pView" class="hidden"></iframe>
+      <details class="help"><summary>PDF 저장 방법 · 구성도 · 명령줄</summary><div>PDF 버튼 → 인쇄 창에서 대상 "PDF로 저장"을 고르세요(여백 기본값, 머리글/바닥글 끄기). 1~3과제 구성도는 섞은 기출의 장비·구간을 새 IP 대역으로 다시 그린 것이고, 4과제는 기준 기출의 원본 구성도입니다. 모범답안은 기출솔루션의 해당 절을 새 이름·도메인·암호·IP로 바꿔 모은 초안이라 "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증해야 합니다. 명령줄: <code>node tools/random_task.js --section N --seed S --package</code></div></details>
     </div>
     <div class="panel hidden" id="result">
       <h3 class="ttl">뽑힌 기출 요구사항 (레시피)</h3>
       <div class="meta" id="resMeta"></div>
+      <div class="alerts" id="resAlerts"></div>
       <table><thead><tr><th>#</th><th>분류</th><th>출처</th><th>모듈 (클릭하면 원문)</th><th></th></tr></thead><tbody id="resBody"></tbody></table>
       <div class="actions">
         <button class="btn" id="copyReq">Claude 요청문 복사</button>
@@ -156,22 +175,26 @@
       <h3 id="prTitle">학습용 실습 과제</h3>
       <div class="meta" id="prMeta"></div>
       <div class="actions bar">
-        <button class="btn" id="qTask">과제지 PDF</button>
-        <button class="btn" id="qGrade">채점기준표 PDF</button>
-        <button class="btn" id="qScript">채점스크립트 .txt</button>
-        <button class="btn" id="qSol">모범답안 .md</button>
-        <span class="grp">원본</span>
-        <button class="btn ghost small" id="qmTask">과제지.md</button>
-        <button class="btn ghost small" id="qmGrade">채점기준표.md</button>
-        <button class="btn ghost small" id="qmSrc">출처.md</button>
-        <button class="btn ghost small" id="qmTopo">구성도 그림</button>
-        <button class="btn ghost small" id="qmJson">토폴로지.json</button>
-        <button class="btn ghost small hidden" id="qmYaml">토폴로지.yaml (CML)</button>
-        <span class="grp">미리보기</span>
-        <button class="btn ghost small" id="qvTask">과제지</button>
-        <button class="btn ghost small" id="qvGrade">채점기준표</button>
-        <button class="btn ghost small" id="qvScript">스크립트</button>
-        <button class="btn ghost small" id="qvSol">모범답안</button>
+        <div class="g"><span class="grp">내려받기</span>
+          <button class="btn" id="qTask">과제지 PDF</button>
+          <button class="btn" id="qGrade">채점기준표 PDF</button>
+          <button class="btn" id="qScript">채점스크립트 .txt</button>
+          <button class="btn" id="qSol">모범답안 .md</button>
+        </div>
+        <div class="g"><span class="grp">원본</span>
+          <button class="btn ghost small" id="qmTask">과제지.md</button>
+          <button class="btn ghost small" id="qmGrade">채점기준표.md</button>
+          <button class="btn ghost small" id="qmSrc">출처.md</button>
+          <button class="btn ghost small" id="qmTopo">구성도 그림</button>
+          <button class="btn ghost small" id="qmJson">토폴로지.json</button>
+          <button class="btn ghost small hidden" id="qmYaml">토폴로지.yaml (CML)</button>
+        </div>
+      </div>
+      <div class="vtabs" role="group" aria-label="미리보기"><span class="grp">미리보기</span>
+        <button class="btn ghost small" id="qvTask" aria-pressed="false">과제지</button>
+        <button class="btn ghost small" id="qvGrade" aria-pressed="false">채점기준표</button>
+        <button class="btn ghost small" id="qvScript" aria-pressed="false">채점스크립트</button>
+        <button class="btn ghost small" id="qvSol" aria-pressed="false">모범답안</button>
       </div>
       <iframe id="qView" class="hidden"></iframe>
     </div>
@@ -194,15 +217,18 @@
       <h3><span id="bkTitle">서비스 블록 과제</span> <span class="badge unv">자동 점검만 통과 · 실검증 전</span></h3>
       <div class="meta" id="bkMeta"></div>
       <div class="actions bar">
-        <button class="btn" id="bkTask">과제지.md</button>
-        <button class="btn" id="bkGrade">채점기준표.md</button>
-        <button class="btn" id="bkScript">채점스크립트.txt</button>
-        <button class="btn" id="bkSol">모범답안.md</button>
-        <span class="grp">미리보기</span>
-        <button class="btn ghost small" id="bkvTask">과제지</button>
-        <button class="btn ghost small" id="bkvGrade">채점기준표</button>
-        <button class="btn ghost small" id="bkvScript">스크립트</button>
-        <button class="btn ghost small" id="bkvSol">모범답안</button>
+        <div class="g"><span class="grp">내려받기</span>
+          <button class="btn" id="bkTask">과제지.md</button>
+          <button class="btn" id="bkGrade">채점기준표.md</button>
+          <button class="btn" id="bkScript">채점스크립트.txt</button>
+          <button class="btn" id="bkSol">모범답안.md</button>
+        </div>
+      </div>
+      <div class="vtabs" role="group" aria-label="미리보기"><span class="grp">미리보기</span>
+        <button class="btn ghost small" id="bkvTask" aria-pressed="false">과제지</button>
+        <button class="btn ghost small" id="bkvGrade" aria-pressed="false">채점기준표</button>
+        <button class="btn ghost small" id="bkvScript" aria-pressed="false">채점스크립트</button>
+        <button class="btn ghost small" id="bkvSol" aria-pressed="false">모범답안</button>
       </div>
       <iframe id="bkView" class="hidden"></iframe>
     </div>
@@ -235,6 +261,41 @@
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 ${D.built}`;
   const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600); };
+  // 미리보기(공용): 문서 탭(aria-pressed) + 내용 복사·전체 펼치기·닫기, 높이는 내용에 맞춤(긴 것은 화면 70%에서 접힘)
+  function viewer(frameId, tabs, get) {
+    const f = $(frameId); f.title = '미리보기';
+    const bar = document.createElement('div'); bar.className = 'vbar hidden';
+    bar.innerHTML = '<span class="vt"></span><button type="button" class="btn ghost small" data-a="copy">내용 복사</button><button type="button" class="btn ghost small" data-a="exp">전체 펼치기</button><button type="button" class="btn ghost small" data-a="close">미리보기 닫기</button>';
+    f.parentNode.insertBefore(bar, f);
+    let kind = null, exp = false;
+    const fit = () => {
+      let h = 0; try { h = f.contentDocument.documentElement.scrollHeight + 4; } catch (e) { return; }
+      const cap = Math.max(360, Math.round(window.innerHeight * 0.7));
+      f.style.height = (exp ? h : Math.min(h, cap)) + 'px';
+      bar.querySelector('[data-a=exp]').classList.toggle('hidden', h <= cap);
+    };
+    f.addEventListener('load', fit);
+    const mark = () => { for (const [k, id] of Object.entries(tabs)) $(id).setAttribute('aria-pressed', k === kind ? 'true' : 'false'); };
+    const show = k => { kind = k; const d = get(k); bar.querySelector('.vt').textContent = d.name + ' 미리보기'; f.classList.remove('hidden'); bar.classList.remove('hidden'); f.srcdoc = d.html; mark(); };
+    const close = () => { kind = null; f.classList.add('hidden'); bar.classList.add('hidden'); mark(); };
+    bar.onclick = e => {
+      const a = e.target.dataset && e.target.dataset.a; if (!a || !kind) return;
+      if (a === 'copy') copy(get(kind).text);
+      else if (a === 'exp') { exp = !exp; e.target.textContent = exp ? '접기' : '전체 펼치기'; fit(); }
+      else close();
+    };
+    return { toggle: k => kind === k ? close() : show(k), refresh: () => { if (kind) show(kind); } };
+  }
+  // 메타 줄 안의 경고(.warn)를 색 상자로 따로 모은다(글은 그대로). notes = 늘 보일 안내(회색)
+  function liftWarn(meta, box, notes) {
+    const ws = [...meta.querySelectorAll('.warn')].map(w => {
+      let t = w.textContent.replace(/^\s*·\s*/, '').trim(); w.remove();
+      if (/^\(.*\)$/.test(t)) t = 'VM 수를 더 줄이지 못함: ' + t.slice(1, -1);
+      return t;
+    });
+    meta.innerHTML = meta.innerHTML.replace(/(\s*·\s*)+(<br>|$)/g, '$2');
+    box.innerHTML = ws.map(t => '<div class="alert warn" role="status">⚠ ' + esc(t) + '</div>').join('') + (notes || []).map(t => '<div class="alert ' + (t[0] || 'info') + '">' + t[1] + '</div>').join('');
+  }
   const copy = s => navigator.clipboard.writeText(s).then(() => toast('복사했습니다'), () => { prompt('복사해서 쓰세요', s); });
 
   // 머리(header) 높이 → 패키지 버튼 줄이 머리 밑에 붙어 있도록(--hdr)
@@ -287,6 +348,7 @@
       + (r.vmFit ? ` · <b>VM ${r.vmFit.want}대 맞춤</b>: 요구사항이 쓰는 장비 ${r.vmFit.hosts.length ? r.vmFit.hosts.map(k => esc(k.split('|')[1])).join(', ') : '(기반 라우터만)'} (기출 ${r.vmFit.tasks.map(esc).join(', ')})`
         + (r.picks.length < r.vmFit.wanted ? ` <span class="warn">· ${r.vmFit.want}대 안에서 쓸 수 있는 요구사항이 ${r.picks.length}개뿐(목표 ${r.vmFit.wanted}개) — VM 수를 늘리면 더 담김</span>` : '') : '')
       + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '');
+    liftWarn($('resMeta'), $('resAlerts'));
     $('resBody').innerHTML = '';
     r.picks.forEach((p, i) => {
       const tr = document.createElement('tr');
@@ -319,7 +381,10 @@
         + ((pk.vmInfo.conflicts || []).length ? ` <span class="warn">· 한 요구사항 안의 서로 다른 장비가 합쳐짐 ${pk.vmInfo.conflicts.length}건(${pk.vmInfo.conflicts.map(c => esc(c.names.join('+') + '→' + c.to)).join(', ')}) — 출처.md 확인</span>` : '') : '')
       + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '')
       + (pk.balance ? `<br>예상 소요 약 ${pk.balance.estMin}분(경기시간의 ${Math.round(pk.balance.ratio * 100)}%) · 항목당 ${pk.balance.perItem}점(기출 평균 ${pk.balance.avgPerItem}점)` + pk.balance.warn.map(w => ` <span class="warn">· ${esc(w)}</span>`).join('') : '');
-    if (!$('pView').classList.contains('hidden')) $('pView').srcdoc = viewHtml($('pView').dataset.kind);
+    const anyWarn = $('pkgMeta').querySelector('.warn');
+    liftWarn($('pkgMeta'), $('pkgAlerts'), [anyWarn ? null : ['ok', '표시할 경고 없음 (채점 항목 연결·장비 합침·예상 시간)'],
+      ['info', '모범답안은 초안입니다 — "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증한 뒤 쓰세요.']].filter(Boolean));
+    pv.refresh();
   }
   const fname = (n, ext) => `${n}_${st.res.section}과제_${String(st.res.seed).replace('*', 'm')}.${ext}`;
   const download = (name, content, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
@@ -330,13 +395,10 @@
   }
   const scriptHtml = () => `<pre style="font:12px Consolas,monospace;white-space:pre-wrap;margin:16px">${esc(pk.scriptTxt)}</pre>`;
   const solHtml = () => `<pre style="font:12px Consolas,'GulimChe',monospace;white-space:pre-wrap;margin:16px">${esc(pk.solutionMd || '(data/solutions.json 없음 — node tools/solutions.js 후 다시 빌드)')}</pre>`;
-  const viewHtml = k => k === 'grade' ? pk.gradeHtml : k === 'script' ? scriptHtml() : k === 'sol' ? solHtml() : pk.taskHtml;
-  function view(kind) {
-    const f = $('pView');
-    if (!f.classList.contains('hidden') && f.dataset.kind === kind) { f.classList.add('hidden'); return; }
-    f.dataset.kind = kind; f.classList.remove('hidden');
-    f.srcdoc = viewHtml(kind);
-  }
+  const pv = viewer('pView', { task: 'vTask', grade: 'vGrade', script: 'vScript', sol: 'vSol' }, k => ({
+    task: { name: '과제지', html: pk.taskHtml, text: pk.taskMd }, grade: { name: '채점기준표', html: pk.gradeHtml, text: pk.gradeMd },
+    script: { name: '채점스크립트', html: scriptHtml(), text: pk.scriptTxt }, sol: { name: '모범답안(초안)', html: solHtml(), text: pk.solutionMd || '' } })[k]);
+  const view = k => pv.toggle(k);
   $('pTask').onclick = () => pk && printDoc(pk.taskHtml);
   $('pGrade').onclick = () => pk && printDoc(pk.gradeHtml);
   $('pScript').onclick = () => pk && download(fname('채점스크립트', 'txt'), pk.scriptTxt, 'text/plain;charset=utf-8');
@@ -394,16 +456,14 @@
     $('prTitle').textContent = q.title.replace(/_/g, ' ');
     $('prMeta').innerHTML = `폴더 이름 <b>${esc(q.slug)}</b> · 주제 ${q.topics.map(t => esc(PR.T[t].title)).join(', ')} · 장비 ${q.hosts.length}대 (${esc(q.hosts.join(', '))}) · ${q.total}점 · 예상 ${q.minutes}분 / 경기시간 ${esc(q.time)}`;
     $('qmYaml').classList.toggle('hidden', !q.yaml);
-    if (!$('qView').classList.contains('hidden')) $('qView').srcdoc = qViewHtml($('qView').dataset.kind);
+    qv.refresh();
   }
   const qf = (n, ext) => `${n}_${ps.pk.slug}.${ext}`;
   const pre = t => `<pre style="font:12px Consolas,'GulimChe',monospace;white-space:pre-wrap;margin:16px">${esc(t)}</pre>`;
-  const qViewHtml = k => k === 'grade' ? ps.pk.gradeHtml : k === 'script' ? pre(ps.pk.scriptTxt) : k === 'sol' ? pre(ps.pk.answerMd) : ps.pk.taskHtml;
-  function qView(kind) {
-    const f = $('qView');
-    if (!f.classList.contains('hidden') && f.dataset.kind === kind) { f.classList.add('hidden'); return; }
-    f.dataset.kind = kind; f.classList.remove('hidden'); f.srcdoc = qViewHtml(kind);
-  }
+  const qv = viewer('qView', { task: 'qvTask', grade: 'qvGrade', script: 'qvScript', sol: 'qvSol' }, k => { const q = ps.pk; return ({
+    task: { name: '과제지', html: q.taskHtml, text: q.taskMd }, grade: { name: '채점기준표', html: q.gradeHtml, text: q.gradeMd },
+    script: { name: '채점스크립트', html: pre(q.scriptTxt), text: q.scriptTxt }, sol: { name: '모범답안', html: pre(q.answerMd), text: q.answerMd } })[k]; });
+  const qView = k => qv.toggle(k);
   const Q = (id, fn) => $(id).onclick = () => ps.pk && fn(ps.pk);
   Q('qTask', q => printDoc(q.taskHtml)); Q('qGrade', q => printDoc(q.gradeHtml));
   Q('qScript', q => download(qf('채점스크립트', 'txt'), q.scriptTxt, 'text/plain;charset=utf-8'));
@@ -464,13 +524,11 @@
     $('bkPkg').classList.remove('hidden');
     $('bkTitle').textContent = `${r.block.name} 연습 과제 (난이도 ${bs.lv}, seed ${seed})`;
     $('bkMeta').innerHTML = `폴더 이름 <b>${esc(BCORE.slug(bs.svc, bs.lv, seed))}</b> · 장비 ${r.block.devices.length}대 (${esc(r.block.devices.map(d => d.name + ' ' + d.ip).join(', '))}) · 요구사항 ${r.block.sections.reduce((a, s) => a + s.req.length, 0)}개 · 채점 ${r.block.sections.reduce((a, s) => a + s.checks.length, 0)}항목 · ${r.total}점 · 예상 ${r.minutes}분 · 같은 과제 명령줄: <code>node tools/random_task.js --block ${bs.svc} --level ${bs.lv} --seed ${seed}</code>`;
-    if (!$('bkView').classList.contains('hidden')) $('bkView').srcdoc = pre(r.files[$('bkView').dataset.file]);
+    bv.refresh();
   }
-  function bkView(file) {
-    const f = $('bkView');
-    if (!f.classList.contains('hidden') && f.dataset.file === file) { f.classList.add('hidden'); return; }
-    f.dataset.file = file; f.classList.remove('hidden'); f.srcdoc = pre(bs.r.files[file]);
-  }
+  const bv = viewer('bkView', { '과제지.md': 'bkvTask', '채점기준표.md': 'bkvGrade', '채점스크립트.txt': 'bkvScript', '모범답안.md': 'bkvSol' },
+    k => ({ name: k.replace(/\.(md|txt)$/, ''), html: pre(bs.r.files[k]), text: bs.r.files[k] }));
+  const bkView = k => bv.toggle(k);
   const bkf = n => { const [b, e] = n.split('.'); return `${b}_${BCORE.slug(bs.svc, bs.lv, bs.seed)}.${e}`; };
   const BKB = (id, fn) => $(id).onclick = () => bs.r && fn(bs.r);
   for (const [id, n, t] of [['bkTask', '과제지.md', 'text/markdown'], ['bkGrade', '채점기준표.md', 'text/markdown'], ['bkScript', '채점스크립트.txt', 'text/plain'], ['bkSol', '모범답안.md', 'text/markdown']]) BKB(id, r => download(bkf(n), r.files[n], t + ';charset=utf-8'));
