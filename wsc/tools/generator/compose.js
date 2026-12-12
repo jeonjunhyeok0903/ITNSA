@@ -25,7 +25,10 @@ function params(r, ov) {
   // 주소: 블록마다 범위가 겹쳐서(web·ca 10~49) DNS 호스트 주소 칸을 씀 — WEB = hosts[0](50~59), CA = hosts[1](70~79)
   const web = ov.web || dp.hosts[0].ip, ca = ov.ca || dp.hosts[1].ip;
   // DNS 이름: 웹 사이트·ca를 A 레코드로, 남은 DNS 이름 중 사이트와 다른 것 2개 = 기타 호스트·별칭
-  const rest = [...dp.hosts.map(h => h.name), dp.alias].filter(n => n !== site);
+  // 사이트 이름과 앞부분이 겹치는 이름(intra ↔ intranet)은 헷갈려서 뺌 — 표본 점검(seed 42)에서 찾음. 남는 이름이 2개 미만이면 겹침만 빼고 씀
+  const cand = [...dp.hosts.map(h => h.name), dp.alias].filter(n => n !== site);
+  const clear = cand.filter(n => !site.startsWith(n) && !n.startsWith(site));
+  const rest = clear.length >= 2 ? clear : cand;
   const dns = { ...dp, hosts: [{ name: site, ip: web }, { name: 'ca', ip: ca }, { name: rest[0], ip: dp.hosts[2].ip }], alias: rest[1] };
   const fqdn = `${site}.${D}`;
   const Org = ORG_OF[D] || 'Skill39';
@@ -46,8 +49,14 @@ function render(levelName, seed, override, rng) {
   const built = ORDER.map(o => ({ ...o, b: BK[o.k].build(P[o.k], level) }));
   // DNS → 웹 의존: CLI가 NS1을 DNS 서버로 써야 웹 채점(이름으로 접속)이 된다 — DNS 첫 절에 요구사항·답안 덧붙임(dns.js는 그대로)
   const d0 = built[0].b.sections[0], a0 = d0.answer;
-  built[0].b.sections[0] = { ...d0, req: [...d0.req, `CLI의 DNS 서버(/etc/resolv.conf)는 NS1(${S.ns1}) 하나로 설정합니다. 다. 웹의 일부 채점은 CLI가 이 설정으로 "${S.fqdn}"을 풀어 접속합니다.`],
-    answer: () => [...a0(), '#### CLI', '`/etc/resolv.conf`\n```\nnameserver ' + S.ns1 + '\n```'] };
+  // NS1은 재귀 질의를 안 하므로(recursion no) CLI 패키지(다. 웹에서 쓰는 curl·openssl·ca-certificates)는 DNS 서버를 바꾸기 전에 설치 — 표본 점검에서 찾은 순서 모순
+  // 구성표에 장비가 없는 DNS 이름(기타 호스트·mail)은 레코드만 등록한다고 밝힘
+  const other = S.dns.hosts[2].name;
+  built[0].b.sections[0] = { ...d0, req: [...d0.req,
+    `"${other}.${S.domain}"·"mail.${S.domain}"은 구성표에 장비가 없는 이름이며 DNS 레코드만 등록합니다.`,
+    `CLI의 DNS 서버(/etc/resolv.conf)는 NS1(${S.ns1}) 하나로 설정합니다. 다. 웹의 일부 채점은 CLI가 이 설정으로 "${S.fqdn}"을 풀어 접속합니다. NS1은 외부 이름을 풀지 않으므로 CLI에 필요한 패키지(bind9-dnsutils, curl, openssl, ca-certificates)는 DNS 서버를 바꾸기 전에 설치합니다.`],
+    answer: () => [...a0(), '#### CLI', '```bash\n# NS1은 재귀 질의를 하지 않으므로 다. 웹에서 쓸 도구를 먼저 설치\nDEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl ca-certificates\n```',
+      '`/etc/resolv.conf`\n```\nnameserver ' + S.ns1 + '\n```'] };
 
   // 장비 합치기: 같은 이름은 한 번(서비스 칸은 처음 것, CLI = Client)
   const devMap = new Map();
@@ -86,7 +95,7 @@ function render(levelName, seed, override, rng) {
     if (s.svc !== cur) {
       cur = s.svc;
       const o = ORDER.find(x => x.k === s.svc), b = built.find(x => x.k === s.svc).b;
-      task.push(`### ${o.ga}. ${o.name} (${b.devices.map(d => d.name).join('·')})`, '');
+      task.push(`### ${o.ga}. ${o.name} — ${b.devices.map(d => d.name).join('·')}`, '');
     }
     task.push(`#### ${s.label.split('-')[1]}) ${s.title}`, '', ...s.req.map(r => `- ${r}`), '');
     s.checks.forEach((c, j) => {
