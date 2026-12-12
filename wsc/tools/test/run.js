@@ -126,6 +126,11 @@ for (const sec of [1, 2, 3]) for (const t of X.list(sec)) {
 try { const o = require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'baseline.js'), '--seeds', '30'], { encoding: 'utf8' }); pass++; console.log(o.trim()); }
 catch (e) { fails.push(`[기준선] ${(e.stdout || e.message).trim()}`); }
 
+// 5) 서비스×난이도 블록 자체 점검(tools/blocks_check.js): 모든 블록 × 하·중·상 × seed 1~100에서 (a)~(h) 실패 0건, --selftest로 검사마다 틀린 출력을 잡는지
+for (const args of [['--json'], ['--selftest']]) {
+  try { require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools/blocks_check.js'), ...args], { encoding: 'utf8' }); pass++; }
+  catch (e) { const o = e.stdout || e.message; let list = o; try { list = JSON.parse(o).fails.slice(0, 20).map(x => `${x.service} ${x.level} seed ${x.seed} (${x.check}) ${x.detail}`).join('; '); } catch (_) {} fails.push(`[블록 점검 ${args[0]}] ${list.trim()}`); }
+}
 console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');
