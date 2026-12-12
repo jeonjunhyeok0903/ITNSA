@@ -1,0 +1,68 @@
+# 서비스×난이도 블록 실행 검증 (Docker, debian:13)
+
+`tools/blocks_test.js`로 블록의 모범답안을 실제 서비스에 적용하고, 채점스크립트를 그대로 실행해서 확인한다.
+
+- 정답이면 전부 O인지
+- 낮은 난이도 답안이면 높은 난이도 항목이 X인지
+- 서버가 없으면 전부 X인지
+- 설정을 하나 틀리면 그 항목만 X인지
+
+**상태 (2026-12-12): 웹·PKI는 미검증 — 이 PC에 Docker가 없어서 친구가 debian:13에서 실행해야 한다.**
+- PKI는 Windows Git Bash의 OpenSSL로 `--pki-base` 시험만 했고 15/15 통과했다(Debian 13 아님).
+- 웹(Apache2)은 아직 한 번도 실행하지 않았다.
+- DNS는 예전 방식 그대로다(Linux root + bind9).
+
+## 실행 (저장소 맨 위 폴더에서, 컨테이너는 끝나면 지워짐)
+
+PowerShell은 `"$PWD":/wsc` 대신 `"${PWD}:/wsc"`를 쓴다. 나머지는 같다.
+
+### 웹 (Apache2)
+
+```bash
+docker run --rm -v "$PWD":/wsc -w /wsc debian:13 bash -c '
+apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs apache2 curl openssl procps >/dev/null &&
+node tools/blocks_test.js 3 --service web'
+```
+
+### 인증기관 (OpenSSL PKI)
+
+```bash
+docker run --rm -v "$PWD":/wsc -w /wsc debian:13 bash -c '
+apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs openssl >/dev/null &&
+node tools/blocks_test.js 3 --service pki'
+```
+
+### DNS (bind9) — 루프백에 주소를 붙이므로 `--cap-add NET_ADMIN` 필요
+
+```bash
+docker run --rm --cap-add NET_ADMIN -v "$PWD":/wsc -w /wsc debian:13 bash -c '
+apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs bind9 bind9-dnsutils iproute2 >/dev/null &&
+node tools/blocks_test.js 3 --service dns'
+```
+
+### 셋 한 번에
+
+```bash
+docker run --rm --cap-add NET_ADMIN -v "$PWD":/wsc -w /wsc debian:13 bash -c '
+apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs apache2 curl openssl procps bind9 bind9-dnsutils iproute2 >/dev/null &&
+node tools/blocks_test.js 3 --service dns,web,pki'
+```
+
+## 결과 읽기
+
+- 줄마다 `PASS` / `FAIL`과 O·X 표시(번호 순서)가 나온다. 마지막 줄이 `전부 통과`이고 종료 코드가 0이면 끝이다.
+- `FAIL`이면 그 아래에 틀린 번호의 기대 정규식과 실제 출력, `[답안 명령 오류]`가 나온다. **출력 전체**를 그대로 보내 주면 된다.
+- seed 수를 늘리려면 `3` 대신 다른 수를 쓴다. 웹은 상 1회에 십몇 초가 걸린다.
+
+## 시험이 대신하는 것 (실제 VM과 다른 점)
+
+- 한 컨테이너 안에서 장비를 루프백 주소로 대신한다.
+  - 웹: WEB = 127.0.0.2, CLI = 127.0.0.4. 채점 명령의 `curl`에 `--interface <장비 주소>`를 붙여 출발 주소를 맞춘다.
+  - DNS: NS1 = 127.0.0.2, NS2 = 127.0.0.3.
+- 모범답안의 `apt-get` 줄은 건너뛴다(위 명령에서 미리 설치).
+- 컨테이너에는 systemd가 없다. 그래서 `systemctl reload/restart apache2`를 `apache2ctl -k stop` → `apache2ctl -k start`로 바꿔 실행한다.
+- 웹·PKI 시험은 `/etc/apache2`·`/etc/ssl/web`·Document root·`/etc/ssl/<기관>-RootCA·SubCA`를 지우고 다시 쓴다.
+  - 그래서 컨테이너(`/.dockerenv`) 밖에서는 실행을 거부한다.
+  - 강제로 돌리려면 `WSC_BLOCKS_TEST_FORCE=1`을 준다. 실제 서버에서는 쓰지 말 것.
+- PKI만 컨테이너 밖에서 돌리려면 `node tools/blocks_test.js 3 --service pki --pki-base <빈 폴더>`를 쓴다(그 폴더 안에만 씀).
+- 여러 VM 사이 통신, 방화벽, systemd 동작, Debian 13.2 VM 자체는 확인하지 않는다. 이 시험을 통과해도 실검증(VM 랩)과는 다르다.

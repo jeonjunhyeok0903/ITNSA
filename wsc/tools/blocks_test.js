@@ -1,9 +1,15 @@
 #!/usr/bin/env node
-// DNS 블록 자체 검증 (Linux에서 root, bind9·bind9-dnsutils 필요): 모범답안의 설정 파일로 named 두 대를
-// 127.0.0.2(NS1)·127.0.0.3(NS2)에 띄우고 채점스크립트를 그대로 실행해 '# 기대:'와 대조한다.
-//   node tools/blocks_test.js [seed 개수=3]
+// 서비스×난이도 블록 실행 검증: 모범답안대로 실제 서비스를 구성하고 채점스크립트를 그대로 실행해 '# 기대:'와 대조한다.
+//   node tools/blocks_test.js [seed 개수=3] [--service dns,web,pki]   (--service 없으면 dns — 예전과 같음)
+//   node tools/blocks_test.js 3 --service pki --pki-base <빈 폴더>     (PKI만: 컨테이너 밖에서도 그 폴더 안에만 씀)
 // 확인하는 것: ① 정답이면 전부 O ② 낮은 난이도 답안은 높은 난이도 항목에서 X ③ 서버가 없으면 전부 X ④ 설정 하나를 틀리면 그 항목이 X
-// 확인하지 않는 것: apt 설치·systemctl, Debian 13.2(BIND 9.20)와 VM 환경
+// DNS (Linux에서 root, bind9·bind9-dnsutils·iproute2 필요): 모범답안의 설정 파일로 named 두 대를
+// 127.0.0.2(NS1)·127.0.0.3(NS2)에 띄운다. 확인하지 않는 것: apt 설치·systemctl, Debian 13.2(BIND 9.20)와 VM 환경
+// 웹·PKI: 미검증: 이 PC에 Docker 없음, 친구가 debian:13에서 실행 (명령은 tools/blocks_docker_README.md)
+//   웹 = apache2·curl·openssl, WEB 127.0.0.2·CLI 127.0.0.4(curl --interface로 출발 주소 지정), systemctl 대신 apache2ctl.
+//   /etc/apache2·/etc/ssl/web·Document root를 지우고 다시 쓰므로 컨테이너(/.dockerenv) 안에서만 돈다(WSC_BLOCKS_TEST_FORCE=1이면 강제)
+//   PKI = openssl, 기본 경로 /etc/ssl/<기관>-RootCA·SubCA(컨테이너 안에서만) 또는 --pki-base 폴더
+//   확인하지 않는 것: apt 설치·systemctl·여러 VM 사이 통신(한 컨테이너 안 루프백 주소로 대신함)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawn, spawnSync } = require('child_process');
@@ -84,13 +90,11 @@ async function run(answerMd, script, mutate) {
   }
 }
 
-(async () => {
-  const seeds = +(process.argv[2] || 3);
+const mark = r => r.map(x => x.ok ? 'O' : 'X').join('');
+
+async function testDns(seeds, check) {
   // named는 인터페이스에 있는 주소에서만 듣는다 → 시험용 주소를 루프백에 추가(이미 있으면 무시, 재부팅하면 사라짐)
   for (const ip of [IPS.ns1, IPS.ns2, IPS.cli]) spawnSync('ip', ['addr', 'add', `${ip}/8`, 'dev', 'lo']);
-  let fail = 0;
-  const check = (name, cond, detail) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`); if (!cond) { fail++; if (detail) console.log(detail); } };
-  const mark = r => r.map(x => x.ok ? 'O' : 'X').join('');
   const why = r => r.map((x, i) => x.ok ? '' : `--- ${i + 1}번 기대 ${x.expect}\n${x.out}`).join('') + r.logs.join('\n').split('\n').filter(l => /error|fail|denied/i.test(l)).slice(0, 8).join('\n');
 
   for (let seed = 1; seed <= seeds; seed++) for (const level of ['하', '중', '상']) {
@@ -107,6 +111,147 @@ async function run(answerMd, script, mutate) {
   check(`'중' 답안으로 '상' 채점 → ${mark(r)} (1~8 O, 9~13 X)`, mark(r) === 'OOOOOOOOXXXXX', why(r));
   r = await run(mid['모범답안.md'], mid['채점스크립트.txt'], (h, f, body) => body.replace(/allow-transfer \{ 127\.0\.0\.3; \};/g, 'allow-transfer { any; };'));
   check(`영역 전송을 모두에게 허용한 오답 → ${mark(r)} (8번만 X)`, mark(r) === 'OOOOOOOX', why(r));
+}
+
+// ── 웹·PKI 공통 ── 미검증: 이 PC에 Docker 없음, 친구가 debian:13에서 실행
+const sh = (cmd, timeout = 30000) => spawnSync('bash', ['-c', cmd], { encoding: 'utf8', timeout, env: { ...process.env, MSYS_NO_PATHCONV: '1' } });
+const inContainer = () => fs.existsSync('/.dockerenv') || process.env.WSC_BLOCKS_TEST_FORCE === '1';
+
+// 모범답안.md를 절·장비 순서 그대로: ```bash 블록은 실행, `경로` + ``` 블록은 그 경로에 파일로 쓴다.
+// apt-get 줄은 뺀다(이미지에 미리 설치). fix = 컨테이너용 바꿈(systemctl 등), mutate(경로 또는 'sh', 내용) = 일부러 틀린 답안
+function applyAnswer(md, { fix, mutate } = {}) {
+  const errs = [];
+  const re = /^```bash\n([\s\S]*?)^```$|^`((?:[A-Za-z]:)?\/[^`]+)`\n```\n([\s\S]*?)^```$/gm; // C:/… = --pki-base를 Windows 폴더로 줬을 때
+  for (const m of md.matchAll(re)) {
+    if (m[1] != null) {
+      let b = m[1].split('\n').filter(l => !/^DEBIAN_FRONTEND=|^apt-get /.test(l)).join('\n');
+      if (fix) b = fix(b);
+      if (mutate) b = mutate('sh', b);
+      if (!b.trim()) continue;
+      const r = sh(b, 120000);
+      if (r.status !== 0) errs.push(`[답안 명령 오류] ${b.split('\n')[0]} … ${(r.stderr || '').trim().split('\n').filter(l => !/^[.+*]+$/.test(l)).slice(-3).join(' / ')}`);
+    } else {
+      let body = m[3];
+      if (mutate) body = mutate(m[2], body);
+      fs.mkdirSync(path.dirname(m[2]), { recursive: true });
+      fs.writeFileSync(m[2], body);
+    }
+  }
+  return errs;
+}
+
+// 채점스크립트를 번호마다 실행(표준 출력만 — 랩 채점처럼). hostFix(장비, 명령) = 장비마다 명령 바꿈
+function gradeLocal(script, hostFix) {
+  return script.split(/^# \d+번$/m).slice(1).map(block => {
+    const lines = block.trim().split('\n');
+    const host = (lines.find(l => l.startsWith('# 장비:')) || '# 장비: ?').split(':')[1].trim();
+    const expect = lines.filter(l => l.startsWith('# 기대:')).map(l => l.slice('# 기대:'.length).trim());
+    const out = lines.filter(l => !l.startsWith('#') && l.trim()).map(c => sh(hostFix ? hostFix(host, c) : c).stdout || '').join('\n');
+    return { ok: expect.every(e => new RegExp(e, 'im').test(out)), out, expect };
+  });
+}
+const whyLocal = r => r.map((x, i) => x.ok ? '' : `--- ${i + 1}번 기대 ${x.expect}\n${x.out.slice(0, 400)}\n`).join('') + (r.errs || []).slice(0, 6).join('\n');
+
+// ── 웹(Apache2) ── WEB·CLI를 한 컨테이너의 루프백 주소 두 개로 대신한다
+const WIPS = { net: '127.0.0', web: '127.0.0.2', cli: '127.0.0.4' };
+const APACHE_ORIG = '/root/wsc-apache2.orig';
+// 컨테이너에는 systemd가 없다 → systemctl reload/restart apache2를 apache2ctl 정지·시작으로
+const apacheFix = b => b.replace(/^systemctl (reload|restart) apache2$/gm, () =>
+  'apache2ctl -k stop >/dev/null 2>&1; for i in $(seq 20); do pgrep -x apache2 >/dev/null || break; sleep 0.5; done; apache2ctl -k start');
+// 채점 장비에서 보낸 것처럼 curl 출발 주소를 그 장비 주소로(4번의 status 허용 주소 시험에 필요)
+const webHost = (host, c) => c.replace(/\bcurl /g, `curl --interface ${host === 'WEB' ? WIPS.web : WIPS.cli} `);
+
+function webReset(md) {
+  sh('apache2ctl -k stop >/dev/null 2>&1; pkill -x apache2; sleep 1');
+  if (!fs.existsSync(APACHE_ORIG)) sh(`cp -a /etc/apache2 ${APACHE_ORIG}`); // 첫 호출 = 설치 직후 상태
+  const roots = [...new Set([...md.matchAll(/DocumentRoot (\/\S+)/g)].map(m => m[1]))];
+  sh(`rm -rf /etc/apache2 && cp -a ${APACHE_ORIG} /etc/apache2; rm -rf /etc/ssl/web ${roots.join(' ')}; rm -f /var/log/apache2/*.log`);
+}
+
+async function testWeb(seeds, check) {
+  if (!inContainer()) { check('웹: 컨테이너 안에서만 실행(/etc/apache2를 지우고 다시 씀) — tools/blocks_docker_README.md', false); return; }
+  const run = (seed, ansLv, gradeLv, mutate) => {
+    const g = render('web', gradeLv, seed, WIPS).files, a = ansLv && render('web', ansLv, seed, WIPS).files;
+    webReset(g['모범답안.md']);
+    const errs = a ? applyAnswer(a['모범답안.md'], { fix: apacheFix, mutate }) : [];
+    sh('sleep 1');
+    const r = gradeLocal(g['채점스크립트.txt'], webHost);
+    r.errs = errs;
+    return r;
+  };
+  for (let seed = 1; seed <= seeds; seed++) for (const level of ['하', '중', '상']) {
+    const r = run(seed, level, level);
+    check(`웹 seed ${seed} 난이도 ${level}: 정답 → ${mark(r)}`, r.every(x => x.ok), whyLocal(r));
+  }
+  let r = run(1, null, '상');
+  check(`웹 서버 없음 → ${mark(r)} (전부 X여야 함)`, r.every(x => !x.ok), whyLocal(r));
+  r = run(1, '하', '중');
+  check(`웹 '하' 답안으로 '중' 채점 → ${mark(r)} (1~4 O, 5~8 X)`, mark(r) === 'OOOOXXXX', whyLocal(r));
+  r = run(1, '중', '상');
+  check(`웹 '중' 답안으로 '상' 채점 → ${mark(r)} (1~8 O, 9~12 X)`, mark(r) === 'OOOOOOOOXXXX', whyLocal(r));
+  r = run(1, '하', '하', (k, b) => k.endsWith('wsc-security.conf') ? b.replace(/^ServerSignature Off\n/m, '') : b);
+  check(`웹 ServerSignature Off 빠진 오답 → ${mark(r)} (4번만 X)`, mark(r) === 'OOOX', whyLocal(r));
+  r = run(1, '중', '중', (k, b) => k === 'sh' ? b.replace(/^(htpasswd -bc \S+) \S+/m, (_, h) => `${h} wsc-wrong`) : b);
+  check(`웹 인증 사용자 이름이 틀린 오답 → ${mark(r)} (8번만 X)`, mark(r) === 'OOOOOOOX', whyLocal(r));
+  r = run(1, '상', '상', (k, b) => k.startsWith('/etc/apache2/sites-available/') ? b.replace(/Require ip \S+/, 'Require all granted') : b);
+  check(`웹 상태 페이지를 모두에게 연 오답 → ${mark(r)} (11번만 X)`, mark(r) === 'OOOOOOOOOOXO', whyLocal(r));
+  webReset(render('web', '상', 1, WIPS).files['모범답안.md']);
+}
+
+// ── 인증기관(OpenSSL PKI) ── 장비 하나(CA)에서 openssl만 쓴다
+async function testPki(seeds, check, pkiBase) {
+  if (!pkiBase && !inContainer()) { check('PKI: /etc/ssl에 쓰므로 컨테이너 안에서만(밖에서는 --pki-base <빈 폴더>)', false); return; }
+  const ov = pkiBase ? { base: pkiBase } : undefined;
+  const base = pkiBase || '/etc/ssl';
+  // --pki-base(컨테이너 밖)이면 채점 명령의 /tmp/도 그 폴더 안으로 — Windows Git Bash에서는 openssl.exe와 cmp가 /tmp를 다르게 읽음
+  const tmp = pkiBase ? `${pkiBase}/tmp` : '/tmp';
+  if (pkiBase) fs.mkdirSync(tmp, { recursive: true });
+  const tmpFix = pkiBase ? (h, c) => c.split('/tmp/').join(`${tmp}/`) : undefined;
+  const reset = md => { // <기관>-RootCA·<기관>-SubCA 폴더(기본 /etc/ssl 아래)와 채점이 쓰는 임시 파일
+    const dirs = [...new Set(md.match(/[A-Za-z0-9]+-(?:Root|Sub)CA\b/g) || [])].map(d => `"${base}/${d}"`);
+    sh(`rm -rf ${dirs.join(' ')} ${tmp}/wsc-ca.pub ${tmp}/wsc-key.pub`);
+  };
+  const run = (seed, ansLv, gradeLv, mutate) => {
+    const g = render('pki', gradeLv, seed, ov).files, a = ansLv && render('pki', ansLv, seed, ov).files;
+    reset(g['모범답안.md']);
+    const errs = a ? applyAnswer(a['모범답안.md'], { mutate }) : [];
+    const r = gradeLocal(g['채점스크립트.txt'], tmpFix);
+    r.errs = errs;
+    return r;
+  };
+  for (let seed = 1; seed <= seeds; seed++) for (const level of ['하', '중', '상']) {
+    const r = run(seed, level, level);
+    check(`PKI seed ${seed} 난이도 ${level}: 정답 → ${mark(r)}`, r.every(x => x.ok), whyLocal(r));
+  }
+  let r = run(1, null, '상');
+  check(`PKI 답안 없음 → ${mark(r)} (전부 X여야 함)`, r.every(x => !x.ok), whyLocal(r));
+  r = run(1, '하', '중');
+  check(`PKI '하' 답안으로 '중' 채점 → ${mark(r)} (1~4 O, 5~8 X)`, mark(r) === 'OOOOXXXX', whyLocal(r));
+  r = run(1, '중', '상');
+  check(`PKI '중' 답안으로 '상' 채점 → ${mark(r)} (1~8 O, 9~12 X)`, mark(r) === 'OOOOOOOOXXXX', whyLocal(r));
+  r = run(1, '상', '상', (k, b) => k === 'sh' ? b.replace(/^openssl ca -batch -config \S+ -revoke .*$/m, '') : b);
+  check(`PKI 폐기 안 한 오답 → ${mark(r)} (11·12번만 X)`, mark(r) === 'OOOOOOOOOOXX', whyLocal(r));
+  r = run(1, '상', '상', (k, b) => k.endsWith('subca.ext') ? b.replace(', pathlen:0', '') : b);
+  check(`PKI pathlen 빠진 오답 → ${mark(r)} (10번만 X)`, mark(r) === 'OOOOOOOOOXOO', whyLocal(r));
+  r = run(1, '중', '중', (k, b) => k.endsWith('.ext') && !k.endsWith('ca.ext') ? b.replace(/^crlDistributionPoints.*\n/m, '') : b);
+  check(`PKI CDP 빠진 오답 → ${mark(r)} (8번만 X)`, mark(r) === 'OOOOOOOX', whyLocal(r));
+  reset(render('pki', '상', 1, ov).files['모범답안.md']);
+}
+
+(async () => {
+  const args = process.argv.slice(2);
+  const opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
+  const seeds = +(args.find((a, i) => /^\d+$/.test(a) && !/^--/.test(args[i - 1] || '')) || 3);
+  const services = (opt('--service') || 'dns').split(',').map(s => s.trim()).filter(Boolean);
+  const pkiBase = opt('--pki-base');
+  let fail = 0;
+  const check = (name, cond, detail) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`); if (!cond) { fail++; if (detail) console.log(detail); } };
+  const T = { dns: testDns, web: testWeb, pki: (n, c) => testPki(n, c, pkiBase && path.resolve(pkiBase).replace(/\\/g, '/')) };
+  for (const s of services) {
+    if (!T[s]) { check(`알 수 없는 서비스 ${s} (dns·web·pki)`, false); continue; }
+    console.log(`\n== ${s} ==`);
+    await T[s](seeds, check);
+  }
   console.log(fail ? `\n실패 ${fail}건` : '\n전부 통과');
   process.exit(fail ? 1 : 0);
 })();
