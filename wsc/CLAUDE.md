@@ -59,6 +59,12 @@
 - **구역 연결 절**: 모범답안 초안 "0-1-1. 기출 구역 연결" — 2026-12-10 upstream merge로 upstream의 `backboneZones`·`backboneConfig`(위 "모범답안 초안" 항목)를 채택하고 우리 쪽 `genericBackbone`·"0-1b. 구역 연결" 절은 뺌. `data/backbone.json`(방화벽 수작업 항목)은 데이터로 남아 있지만 지금 생성 코드는 읽지 않음
 - **충돌 검사**(`tools/conflict-core.js`): 랜덤 과제는 토폴로지 IP·이름 중복, 채점이 과제지에 없는 IP·장비를 쓰는지, 모범답안이 같은 파일을 두 번 쓰는지 검사하고 통과한 것만 낸다. 실패하면 seed를 바꿔 다시 뽑고 `seed N은 충돌이 있어 seed M으로 대체` 라고 알린다(M을 넣으면 같은 과제). `--no-gate`로 끌 수 있음. 새 검사를 넣을 때는 이 파일의 `check()`에 추가
 - **서비스×난이도 블록**(새 과제): `node tools/blocks.js --service dns --level 하|중|상 [--seed N]` → `tasks/1과제/B-DNS-L<1~3>-<seed>/`. 블록 정의 `tools/blocks/<서비스>.js`(요구사항·모범답안·채점 명령·기대 정규식). 블록을 만들거나 고치면 `node tools/blocks_test.js`(Linux root + bind9)로 정답 O / 오답 X를 확인한다. 현재 DNS만 있음
+  - **블록 구조(2026-12-12 확인, 사실만)**: 블록 파일은 `params(r, override)`(seed 난수로 값 정함) + `build(p, level)` → `{ name, section, devices[{name, ip, svc}], sections[{ title, minutes, req[], answer(), checks[{ title, host, cmds[], expect[](정규식), pts }] }] }`
+  - `tools/blocks.js` `render(service, 하|중|상, seed, override)`가 과제지.md(요구사항 가.~ + 부록 시스템 구성표)·모범답안.md(절 제목에 [채점 번호])·채점스크립트.txt(`# N번`·`# 장비:`·`# 기대:`·`# 배점:` + 명령, 풀이 랩 형식)·채점기준표.md(번호·항목·장비·명령·기대·배점 표)를 만듦. PDF·출처.md는 안 만듦
+  - 배점·소요 = 채점 항목 pts 합·절 minutes 합(과제 총점 30에 맞추지 않음). DNS: 하 4항목 2점 20분 / 중 8항목 5점 45분 / 상 13항목 9점 75분
+  - 난이도는 누적: 하 = 절 가, 중 = 가+나, 상 = 가+나+다. DNS 가 = 정방향 영역·A·CNAME·MX, 나 = 역방향·보조 서버·영역 전송 제한, 다 = DNSSEC·TSIG. 중 이상은 장비 NS2가 늘어남
+  - seed가 정하는 것: 도메인(6개 중), 대역(10.x.y·172.16~31.y·192.168.y /24), NS1·NS2·CLI·호스트 주소, 호스트 이름(8개 섞음), MX 우선순위, TSIG 비밀값. 장비 이름(NS1·NS2·CLI)·계정은 고정
+  - 호출: CLI `tools/blocks.js`뿐. random_task.js·생성기 화면에는 연결돼 있지 않음. blocks_test.js는 override로 주소를 127.0.0.2~4로 바꿔 named를 직접 띄움(Docker 아님, Linux root 필요)
 - `tools/` — `extract.js`(hwp/hwpx/docx/pdf→txt, 적색 제외, 이미지 추출), `outline.js`(목차), `topics.js`(기술 매트릭스), `cards.js`(과제 카드), `render.js`(md→PDF: Edge 헤드리스 + marked + mermaid, A4·쪽번호·과제지 헤더표 스타일)
 - `corpus/` — 기출 텍스트 추출본 (원본 경로 + `.txt`). 재생성: `node tools/extract.js --corpus "../../전국기능경기대회" corpus`
 - `data/catalog.json` — 기출 23개 카탈로그(2020-4 제외)(과제지/채점지/스크립트 경로). **기출 참조는 항상 여기서 경로를 찾는다.**
