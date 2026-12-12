@@ -5,6 +5,11 @@
 //   2024-1-m08 (HTTPS·인증), 2022-1-m09 (접속 로그 확인)
 // 블록 하나 = 요구사항 + 모범답안 파일 + 채점 명령·기대 정규식. 값(도메인·사이트·경로·문구·계정·주소)은 seed로 바뀐다.
 // 자동 점검(tools/blocks_check.js)만 통과 — 실제 Debian 13 + Apache2에서의 동작은 tools/blocks_test.js(Docker, 친구 실행) 필요
+// 브라우저(생성기 화면)와 Node 둘 다에서 읽히는 모양(UMD): Node = module.exports, 화면 = window.WSCBlocks.web
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../blocks-core'));
+  else (root.WSCBlocks = root.WSCBlocks || {}).web = factory(root.WSCBlocksCore);
+})(typeof self !== 'undefined' ? self : this, function (BC) { // eslint-disable-line no-unused-vars
 'use strict';
 
 const DOMAINS = ['skills39.org', 'wsc2027.local', 'korea-skills.com', 'hanbit.net', 'gwangju.local', 'netcamp.org'];
@@ -106,4 +111,5 @@ function build(p, level) {
   return { name: '웹', section: 1, devices, sections };
 }
 
-module.exports = { params, build };
+return { params, build };
+});

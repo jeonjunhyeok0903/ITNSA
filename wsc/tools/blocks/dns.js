@@ -1,7 +1,11 @@
 // DNS 블록 (1과제 Linux, BIND9) — 하/중/상은 누적: 상 = 하 + 중 + 상
 // 블록 하나 = 요구사항 + 모범답안 파일 + 채점 명령·기대 정규식. 값(도메인·주소·호스트 이름)은 seed로 바뀐다.
+// 브라우저(생성기 화면)와 Node 둘 다에서 읽히는 모양(UMD): Node = module.exports, 화면 = window.WSCBlocks.dns
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../blocks-core'));
+  else (root.WSCBlocks = root.WSCBlocks || {}).dns = factory(root.WSCBlocksCore);
+})(typeof self !== 'undefined' ? self : this, function (BC) { // eslint-disable-line no-unused-vars
 'use strict';
-const crypto = require('crypto');
 
 const DOMAINS = ['skills39.org', 'wsc2027.local', 'korea-skills.com', 'hanbit.net', 'gwangju.local', 'netcamp.org'];
 const NAMES = ['www', 'files', 'intra', 'portal', 'db', 'monitor', 'git', 'backup'];
@@ -16,7 +20,7 @@ function params(r, override) {
     ns1: `${net}.${10 + Math.floor(r() * 10)}`, ns2: `${net}.${30 + Math.floor(r() * 10)}`, cli: `${net}.${200 + Math.floor(r() * 40)}`,
     hosts: names.slice(0, 3).map((n, i) => ({ name: n, ip: `${net}.${50 + i * 20 + Math.floor(r() * 10)}` })),
     mail: `${net}.${120 + Math.floor(r() * 20)}`, alias: names[3], prio: pick([5, 10, 20]),
-    secret: crypto.createHash('sha256').update('wsc' + r()).digest('base64'),
+    secret: BC.sha256b64('wsc' + r()), // 순수 JS SHA-256(blocks-core) — Node crypto와 같은 값, 화면에서도 동작
     ...(override || {}),
   };
   p.rev = p.ns1.split('.').slice(0, 3).reverse().join('.') + '.in-addr.arpa';
@@ -109,4 +113,5 @@ function build(p, level) {
   return { name: 'DNS', section: 1, devices, sections };
 }
 
-module.exports = { params, build };
+return { params, build };
+});

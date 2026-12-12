@@ -6,6 +6,11 @@
 // 블록 하나 = 요구사항 + 모범답안 파일·명령 + 채점 명령·기대 정규식. 값(조직·도메인·저장소·사용자)은 seed로 바뀐다.
 // 자동 점검(tools/blocks_check.js) 통과. 이 PC(Windows Git Bash, OpenSSL 4.1)에서 모범답안 명령을 실제로 실행하고 채점해 정답 O·오답 X를 확인함(2026-12-12)
 // — 데비안 13(OpenSSL 3.5) 실검증은 아님: tools/blocks_test.js pki를 친구가 debian:13 Docker에서 실행해야 함
+// 브라우저(생성기 화면)와 Node 둘 다에서 읽히는 모양(UMD): Node = module.exports, 화면 = window.WSCBlocks.pki
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../blocks-core'));
+  else (root.WSCBlocks = root.WSCBlocks || {}).pki = factory(root.WSCBlocksCore);
+})(typeof self !== 'undefined' ? self : this, function (BC) { // eslint-disable-line no-unused-vars
 'use strict';
 
 const DOMAINS = ['skills39.org', 'wsc2027.local', 'korea-skills.com', 'hanbit.net', 'gwangju.local', 'netcamp.org'];
@@ -105,4 +110,5 @@ function build(p, level) {
   return { name: '인증기관(PKI)', section: 1, devices, sections };
 }
 
-module.exports = { params, build };
+return { params, build };
+});

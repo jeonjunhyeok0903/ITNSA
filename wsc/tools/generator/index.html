@@ -54,7 +54,7 @@
 <body>
 <header>
   <div><h1>2027 WSC — 랜덤 과제 생성기</h1><div class="sub" id="built"></div></div>
-  <nav><button data-tab="gen" class="on">대회 과제 (기출 섞기)</button><button data-tab="prac">학습용 실습</button><button data-tab="sum">과제별 요약</button></nav>
+  <nav><button data-tab="gen" class="on">대회 과제 (기출 섞기)</button><button data-tab="prac">학습용 실습</button><button data-tab="blk">서비스 블록</button><button data-tab="sum">과제별 요약</button></nav>
 </header>
 <main>
   <section id="tab-gen">
@@ -147,6 +147,34 @@
     </div>
   </section>
 
+  <section id="tab-blk" class="hidden">
+    <div class="panel">
+      <div class="row">
+        <div class="field"><label>서비스</label><div class="chips" id="bkSvc"></div></div>
+        <div class="field"><label>난이도 (누적: 중 = 하 + 중, 상 = 하 + 중 + 상)</label><div class="chips" id="bkLv"></div></div>
+        <div class="field"><label>seed (비우면 무작위)</label><input type="number" id="bkSeed" min="0" placeholder="무작위"></div>
+      </div>
+      <div class="actions"><button class="btn" id="bkGo">블록 과제 만들기</button></div>
+      <p class="meta">기출을 섞지 않고 서비스 하나를 난이도별로 직접 만든 짧은 1과제(Linux) 연습 과제입니다. seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js) 통과 — 실제 서비스 동작 확인은 tools/blocks_test.js(Linux·Docker)</p>
+    </div>
+    <div class="panel pkg hidden" id="bkPkg">
+      <h3 id="bkTitle">서비스 블록 과제</h3>
+      <div class="meta" id="bkMeta"></div>
+      <div class="actions">
+        <button class="btn" id="bkTask">과제지.md</button>
+        <button class="btn" id="bkGrade">채점기준표.md</button>
+        <button class="btn" id="bkScript">채점스크립트.txt</button>
+        <button class="btn" id="bkSol">모범답안.md</button>
+        <span class="grp">미리보기</span>
+        <button class="btn ghost small" id="bkvTask">과제지</button>
+        <button class="btn ghost small" id="bkvGrade">채점기준표</button>
+        <button class="btn ghost small" id="bkvScript">스크립트</button>
+        <button class="btn ghost small" id="bkvSol">모범답안</button>
+      </div>
+      <iframe id="bkView" class="hidden"></iframe>
+    </div>
+  </section>
+
   <section id="tab-sum" class="hidden">
     <div class="panel"><div class="row">
       <div class="field"><label>과제</label><div class="chips" id="fSec"></div></div>
@@ -161,6 +189,8 @@
 <script src="gen-core.js"></script>
 <script src="package-core.js"></script>
 <script src="practice-core.js"></script>
+<script src="blocks-core.js"></script>
+<script src="blocks.js"></script>
 <script src="conflict-core.js"></script>
 <script>
 (function () {
@@ -176,7 +206,7 @@
   // 탭
   document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
     document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-    for (const t of ['gen', 'prac', 'sum']) $('tab-' + t).classList.toggle('hidden', b.dataset.tab !== t);
+    for (const t of ['gen', 'prac', 'blk', 'sum']) $('tab-' + t).classList.toggle('hidden', b.dataset.tab !== t);
   });
 
   // 상태
@@ -351,6 +381,36 @@
   $('prNone').onclick = () => { ps.sel.clear(); drawPrac(); };
   $('prVms').onchange = () => { if (ps.pk) buildPrac(); };
   if (PR) drawPrac(); else $('tab-prac').innerHTML = '<div class="panel warn">practice-core.js를 못 읽었습니다 — node tools/random_task.js --build 로 다시 만드세요</div>';
+
+  // 서비스 블록 탭 (blocks-core.js + blocks.js = tools/blocks/*.js 묶음, random_task.js --build가 만듦) — CLI tools/blocks.js와 같은 render·rng
+  const BK = window.WSCBlocks, BCORE = window.WSCBlocksCore;
+  const bs = { svc: 'dns', lv: '중', r: null, seed: null };
+  function drawBlk() {
+    $('bkSvc').innerHTML = ''; $('bkLv').innerHTML = '';
+    for (const s of Object.keys(BK).sort()) chip($('bkSvc'), `${BK[s].build(BK[s].params(G.rng(1)), 1).name} (${s})`, bs.svc === s, () => { bs.svc = s; drawBlk(); });
+    for (const l of ['하', '중', '상']) chip($('bkLv'), l, bs.lv === l, () => { bs.lv = l; drawBlk(); });
+  }
+  function buildBlk() {
+    const v = $('bkSeed').value.trim(), seed = v === '' ? Math.floor(Math.random() * 1e6) : +v;
+    try { bs.r = BCORE.render(BK[bs.svc], bs.lv, seed, undefined, G.rng); bs.seed = seed; }
+    catch (e) { console.error(e); return toast('블록 과제 생성 오류: ' + e.message); }
+    const r = bs.r;
+    $('bkPkg').classList.remove('hidden');
+    $('bkTitle').textContent = `${r.block.name} 연습 과제 (난이도 ${bs.lv}, seed ${seed})`;
+    $('bkMeta').innerHTML = `폴더 이름 <b>${esc(BCORE.slug(bs.svc, bs.lv, seed))}</b> · 장비 ${r.block.devices.length}대 (${esc(r.block.devices.map(d => d.name + ' ' + d.ip).join(', '))}) · 요구사항 ${r.block.sections.reduce((a, s) => a + s.req.length, 0)}개 · 채점 ${r.block.sections.reduce((a, s) => a + s.checks.length, 0)}항목 · ${r.total}점 · 예상 ${r.minutes}분 · 같은 과제 명령줄: <code>node tools/random_task.js --block ${bs.svc} --level ${bs.lv} --seed ${seed}</code>`;
+    if (!$('bkView').classList.contains('hidden')) $('bkView').srcdoc = pre(r.files[$('bkView').dataset.file]);
+  }
+  function bkView(file) {
+    const f = $('bkView');
+    if (!f.classList.contains('hidden') && f.dataset.file === file) { f.classList.add('hidden'); return; }
+    f.dataset.file = file; f.classList.remove('hidden'); f.srcdoc = pre(bs.r.files[file]);
+  }
+  const bkf = n => { const [b, e] = n.split('.'); return `${b}_${BCORE.slug(bs.svc, bs.lv, bs.seed)}.${e}`; };
+  const BKB = (id, fn) => $(id).onclick = () => bs.r && fn(bs.r);
+  for (const [id, n, t] of [['bkTask', '과제지.md', 'text/markdown'], ['bkGrade', '채점기준표.md', 'text/markdown'], ['bkScript', '채점스크립트.txt', 'text/plain'], ['bkSol', '모범답안.md', 'text/markdown']]) BKB(id, r => download(bkf(n), r.files[n], t + ';charset=utf-8'));
+  BKB('bkvTask', () => bkView('과제지.md')); BKB('bkvGrade', () => bkView('채점기준표.md')); BKB('bkvScript', () => bkView('채점스크립트.txt')); BKB('bkvSol', () => bkView('모범답안.md'));
+  $('bkGo').onclick = buildBlk;
+  if (BK && BCORE) drawBlk(); else $('tab-blk').innerHTML = '<div class="panel warn">blocks-core.js·blocks.js를 못 읽었습니다 — node tools/random_task.js --build 로 다시 만드세요</div>';
 
   // 요약 탭
   const fs = { sec: new Set([1, 2, 3, 4]), year: new Set(YEARS) };
