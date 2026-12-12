@@ -65,6 +65,8 @@
   - 난이도는 누적: 하 = 절 가, 중 = 가+나, 상 = 가+나+다. DNS 가 = 정방향 영역·A·CNAME·MX, 나 = 역방향·보조 서버·영역 전송 제한, 다 = DNSSEC·TSIG. 중 이상은 장비 NS2가 늘어남
   - seed가 정하는 것: 도메인(6개 중), 대역(10.x.y·172.16~31.y·192.168.y /24), NS1·NS2·CLI·호스트 주소, 호스트 이름(8개 섞음), MX 우선순위, TSIG 비밀값. 장비 이름(NS1·NS2·CLI)·계정은 고정
   - 호출: CLI `tools/blocks.js`뿐. random_task.js·생성기 화면에는 연결돼 있지 않음. blocks_test.js는 override로 주소를 127.0.0.2~4로 바꿔 named를 직접 띄움(Docker 아님, Linux root 필요)
+  - **새 블록 서비스 선택(2026-12-12)**: 기출 모듈 분류(gen-core prepare의 cat) 빈도 — 1과제: DNS 6년·11모듈, 웹 6년·8, 디렉터리·인증 5·9, 메일 5·7, DHCP 5·6, 라우팅 5·6, 인증기관(PKI) 5·5, 파일·스토리지 4·8, VPN 4·6, 프록시 4·5 / 2과제: PKI 6·8, 파일·스토리지 5·13, DNS·디렉터리·DHCP·웹 5년. → **웹(Apache2)**·**인증기관(OpenSSL PKI)** 선택(데비안 13 기본 패키지 apache2·openssl, 4년 이상, curl·openssl 출력 하나로 채점). PKI는 2과제에서도 6년 모두 나왔지만 Windows는 블록 렌더러가 Linux Environments 고정이라 1과제로 만듦
+  - 뺀 후보와 이유: 디렉터리·인증(slapd debconf·LDAP 조회가 여러 단계), 메일(메일 보내고 받는 상호작용), DHCP(데비안 13은 Kea, 리스를 받으려면 클라이언트 동작 필요), 라우팅·VPN(장비 여러 대·인터페이스 구성 필요), 파일·스토리지(마운트 상호작용, Samba/NFS 클라이언트), 프록시(웹과 겹침 — 웹 상 난이도에 일부 넣을 수 있음)
 - `tools/` — `extract.js`(hwp/hwpx/docx/pdf→txt, 적색 제외, 이미지 추출), `outline.js`(목차), `topics.js`(기술 매트릭스), `cards.js`(과제 카드), `render.js`(md→PDF: Edge 헤드리스 + marked + mermaid, A4·쪽번호·과제지 헤더표 스타일)
 - `corpus/` — 기출 텍스트 추출본 (원본 경로 + `.txt`). 재생성: `node tools/extract.js --corpus "../../전국기능경기대회" corpus`
 - `data/catalog.json` — 기출 23개 카탈로그(2020-4 제외)(과제지/채점지/스크립트 경로). **기출 참조는 항상 여기서 경로를 찾는다.**
