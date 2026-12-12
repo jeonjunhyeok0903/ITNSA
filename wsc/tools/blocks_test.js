@@ -2,6 +2,8 @@
 // 서비스×난이도 블록 실행 검증: 모범답안대로 실제 서비스를 구성하고 채점스크립트를 그대로 실행해 '# 기대:'와 대조한다.
 //   node tools/blocks_test.js [seed 개수=3] [--service dns,web,pki]   (--service 없으면 dns — 예전과 같음)
 //   node tools/blocks_test.js 3 --service pki --pki-base <빈 폴더>     (PKI만: 컨테이너 밖에서도 그 폴더 안에만 씀)
+//   node tools/blocks_test.js 2 --service compose                      (복합 과제: named + openssl + apache2를 한 컨테이너에서)
+//   node tools/blocks_test.js --dry-compose [seed] [하|중|상]          (실행하지 않고 바꾼 답안 명령·채점 명령만 출력 — 어디서나)
 // 확인하는 것: ① 정답이면 전부 O ② 낮은 난이도 답안은 높은 난이도 항목에서 X ③ 서버가 없으면 전부 X ④ 설정 하나를 틀리면 그 항목이 X
 // DNS (Linux에서 root, bind9·bind9-dnsutils·iproute2 필요): 모범답안의 설정 파일로 named 두 대를
 // 127.0.0.2(NS1)·127.0.0.3(NS2)에 띄운다. 확인하지 않는 것: apt 설치·systemctl, Debian 13.2(BIND 9.20)와 VM 환경
@@ -238,17 +240,119 @@ async function testPki(seeds, check, pkiBase) {
   reset(render('pki', '상', 1, ov).files['모범답안.md']);
 }
 
+// ── 복합 과제(tools/compose.js) ── 미검증: 이 PC에 Docker 없음, 친구가 debian:13에서 실행
+// 장비를 한 컨테이너의 루프백 주소로: NS1 .2 · NS2 .3 · CLI .4 · WEB .5 · CA .6 (named는 DNS 시험처럼 장비별 폴더에서 띄움)
+// 모범답안 "## 가-…"(DNS) = 파일만 모아 named 두 대 + CLI /etc/resolv.conf, "## 나-…·다-…"(PKI·웹) = 실제 경로에 적용(scp → cp, systemctl → apache2ctl)
+const COMPOSE = require('./compose');
+const { rng } = require('./gen-core');
+const CIPS = { net: '127.0.0', ns1: '127.0.0.2', ns2: '127.0.0.3', cli: '127.0.0.4', web: '127.0.0.5', ca: '127.0.0.6' };
+const HIP = { NS1: CIPS.ns1, NS2: CIPS.ns2, CLI: CIPS.cli, WEB: CIPS.web, CA: CIPS.ca };
+const RESOLV_ORIG = '/root/wsc-resolv.conf.orig';
+const composeFix = b => apacheFix(b).replace(/^scp (.+) sysop@\S+:(\S+)$/gm, (_, src, dst) => `cp ${src} ${dst}`);
+// 채점 장비에서 보낸 것처럼: curl은 출발 주소, dig는 출발 주소 + TSIG 키 파일을 그 장비 폴더에서(DNS 시험과 같은 방식)
+const composeHost = root => (host, c) => {
+  let x = c.replace(/\bcurl /g, `curl --interface ${HIP[host] || CIPS.cli} `);
+  if (/^dig /.test(x)) x = x.replace('/etc/bind/', `${root}/${host}/etc/bind/`) + ` +tries=1 +time=2 -b ${HIP[host]}`;
+  return x;
+};
+const splitAnswer = md => {
+  const parts = md.split(/^(?=## )/m);
+  return { dns: parts.filter(p => /^## 가-/.test(p)).join(''), rest: parts.filter(p => /^## [나다]-/.test(p)).join('') };
+};
+function composeReset(md, procs) {
+  for (const p of Object.values(procs)) p.kill('SIGKILL');
+  for (const k of Object.keys(procs)) delete procs[k];
+  webReset(md);
+  const ca = [...new Set(md.match(/[A-Za-z0-9]+-(?:Root|Sub)CA\b/g) || [])].map(d => `/etc/ssl/${d}`);
+  sh(`rm -rf ${ca.join(' ')} /tmp/wsc-ca.pub /tmp/wsc-key.pub /tmp/*.crt /tmp/*.key; rm -f /usr/local/share/ca-certificates/*-RootCA.crt; update-ca-certificates --fresh >/dev/null 2>&1`);
+  if (!fs.existsSync(RESOLV_ORIG) && fs.existsSync('/etc/resolv.conf')) fs.copyFileSync('/etc/resolv.conf', RESOLV_ORIG);
+  if (fs.existsSync(RESOLV_ORIG)) fs.writeFileSync('/etc/resolv.conf', fs.readFileSync(RESOLV_ORIG));
+}
+async function composeRun(seed, ansLv, gradeLv, mutate, procs) {
+  const g = COMPOSE.render(gradeLv, seed, CIPS, rng), a = ansLv && COMPOSE.render(ansLv, seed, CIPS, rng);
+  composeReset(g.files['모범답안.md'], procs);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-cmp-'));
+  let errs = [];
+  try {
+    if (a) {
+      const { dns, rest } = splitAnswer(a.files['모범답안.md']);
+      const files = {};
+      for (const st of stagesOf(dns)) for (const [h, fl] of Object.entries(st)) files[h] = { ...files[h], ...fl };
+      if (mutate) for (const h of Object.keys(files)) for (const p of Object.keys(files[h])) files[h][p] = mutate(p, files[h][p]);
+      if (files.CLI && files.CLI['/etc/resolv.conf'] != null) fs.writeFileSync('/etc/resolv.conf', files.CLI['/etc/resolv.conf']);
+      for (const h of ['NS1', 'NS2']) if (files[h]) procs[h] = await start(root, h, HIP[h], files[h]);
+      errs = applyAnswer(rest, { fix: composeFix, mutate });
+    }
+    let r;
+    for (let i = 0; i < 25; i++) { // 영역 전송·서명·apache 시작이 끝날 때까지
+      await sleep(a ? 700 : 0);
+      r = gradeLocal(g.files['채점스크립트.txt'], composeHost(root));
+      if (r.every(x => x.ok) || !a || (mutate && i >= 8)) break;
+    }
+    r.errs = errs; r.deps = g.deps; r.block = g.block; r.shared = g.shared;
+    return r;
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+// 기대 O·X 줄: 번호 집합이 X, 나머지 O
+const expectX = (n, xs) => Array.from({ length: n }, (_, i) => (xs.has(i + 1) ? 'X' : 'O')).join('');
+const numOf = (r, svc, title) => { let n = 0; for (const s of r.block.sections) for (const c of s.checks) { n++; if (s.svc === svc && c.title === title) return n; } return 0; };
+
+async function testCompose(seeds, check) {
+  if (!inContainer()) { check('복합: 컨테이너 안에서만 실행(/etc/apache2·/etc/ssl·/etc/resolv.conf를 바꿈) — tools/blocks_docker_README.md', false); return; }
+  for (const ip of Object.values(HIP)) spawnSync('ip', ['addr', 'add', `${ip}/8`, 'dev', 'lo']);
+  const procs = {};
+  try {
+    for (let seed = 1; seed <= seeds; seed++) for (const level of ['하', '중', '상']) {
+      const r = await composeRun(seed, level, level, null, procs);
+      check(`복합 seed ${seed} 난이도 ${level}: 정답 → ${mark(r)}`, r.every(x => x.ok), whyLocal(r));
+    }
+    let r = await composeRun(1, null, '상', null, procs);
+    check(`복합 답안 없음 → ${mark(r)} (전부 X여야 함)`, r.every(x => !x.ok), whyLocal(r));
+    // 의존 끊김: 앞 서비스 하나만 틀리게 → 그 항목과 그 항목에 기대는 뒤 항목만 X
+    r = await composeRun(1, '중', '중', (k, b) => (k === '/etc/resolv.conf' ? 'nameserver 127.0.0.9\n' : b), procs);
+    let xs = new Set(Object.entries(r.deps).filter(([, d]) => d.includes(1)).map(([n]) => +n));
+    check(`복합 CLI DNS 서버가 틀린 오답 → ${mark(r)} (${[...xs].join('·')}번만 X)`, mark(r) === expectX(r.length, xs), whyLocal(r));
+    r = await composeRun(1, '중', '중', (k, b) => (k.startsWith('/var/lib/bind/db.') && !/db\.127\.0\.0$/.test(k) ? b.replace(/^(\S+ IN A) 127\.0\.0\.5$/m, '$1 127.0.0.9') : b), procs);
+    xs = new Set([1, ...Object.entries(r.deps).filter(([, d]) => d.includes(1)).map(([n]) => +n)]);
+    check(`복합 웹 사이트 A 레코드가 틀린 오답 → ${mark(r)} (${[...xs].join('·')}번만 X)`, mark(r) === expectX(r.length, xs), whyLocal(r));
+    r = await composeRun(1, '중', '중', (k, b) => (k === 'sh' ? b.replace(/^update-ca-certificates$/m, '') : b), procs);
+    xs = new Set([numOf(r, 'web', 'HTTPS 응답')]);
+    check(`복합 CLI가 루트 인증서를 신뢰하지 않은 오답 → ${mark(r)} (${[...xs].join('·')}번만 X)`, mark(r) === expectX(r.length, xs), whyLocal(r));
+    const S = r.shared;
+    r = await composeRun(1, '중', '중', (k, b) => (k === 'sh' ? b.replace(/^install -m 644 \/tmp\/\S+\.crt (\S+)\ninstall -m 600 \/tmp\/\S+\.key (\S+)$/m, (_, crt, key) => `openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout ${key} -out ${crt} -subj "/CN=${S.fqdn}" -addext "subjectAltName=DNS:${S.fqdn}"`) : b), procs);
+    xs = new Set([numOf(r, 'web', 'HTTPS 응답'), numOf(r, 'web', '인증기관 발급 인증서')]);
+    check(`복합 웹이 CA 발급 대신 자체 서명 인증서를 쓴 오답 → ${mark(r)} (${[...xs].join('·')}번만 X)`, mark(r) === expectX(r.length, xs), whyLocal(r));
+  } finally { composeReset(COMPOSE.render('상', 1, CIPS, rng).files['모범답안.md'], procs); }
+}
+
+// --dry-compose: 실행 없이 시험이 쓸 명령(바꾼 답안·채점 명령)만 보여 줌 — Docker 없는 곳에서 바꿈 규칙 확인용
+function dryCompose(seed, level) {
+  const r = COMPOSE.render(level, seed, CIPS, rng), { dns, rest } = splitAnswer(r.files['모범답안.md']);
+  const files = {}; for (const st of stagesOf(dns)) for (const [h, fl] of Object.entries(st)) files[h] = { ...files[h], ...fl };
+  console.log(`# 복합 seed ${seed} ${level} — DNS 파일(장비별 폴더): ${Object.entries(files).map(([h, fl]) => h + ' ' + Object.keys(fl).join(',')).join(' / ')}`);
+  console.log('# PKI·웹 답안 명령(바꾼 뒤):');
+  for (const m of rest.matchAll(/^```bash\n([\s\S]*?)^```$/gm)) console.log(composeFix(m[1].split('\n').filter(l => !/^DEBIAN_FRONTEND=|^apt-get /.test(l)).join('\n')).trim());
+  console.log('# 채점 명령(바꾼 뒤):');
+  const fix = composeHost('/tmp/wsc-cmp-ROOT');
+  for (const b of r.files['채점스크립트.txt'].split(/^# \d+번$/m).slice(1)) {
+    const L = b.trim().split('\n'), host = L.find(l => l.startsWith('# 장비:')).split(':')[1].trim();
+    for (const c of L.filter(l => !l.startsWith('#') && l.trim())) console.log(`[${host}] ${fix(host, c)}`);
+  }
+  console.log('# 의존:', JSON.stringify(r.deps));
+}
+
 (async () => {
   const args = process.argv.slice(2);
+  if (args[0] === '--dry-compose') { dryCompose(+(args[1] || 1), args[2] || '상'); return; }
   const opt = k => { const i = args.indexOf(k); return i >= 0 ? args[i + 1] : undefined; };
   const seeds = +(args.find((a, i) => /^\d+$/.test(a) && !/^--/.test(args[i - 1] || '')) || 3);
   const services = (opt('--service') || 'dns').split(',').map(s => s.trim()).filter(Boolean);
   const pkiBase = opt('--pki-base');
   let fail = 0;
   const check = (name, cond, detail) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`); if (!cond) { fail++; if (detail) console.log(detail); } };
-  const T = { dns: testDns, web: testWeb, pki: (n, c) => testPki(n, c, pkiBase && path.resolve(pkiBase).replace(/\\/g, '/')) };
+  const T = { dns: testDns, web: testWeb, compose: testCompose, pki: (n, c) => testPki(n, c, pkiBase && path.resolve(pkiBase).replace(/\\/g, '/')) };
   for (const s of services) {
-    if (!T[s]) { check(`알 수 없는 서비스 ${s} (dns·web·pki)`, false); continue; }
+    if (!T[s]) { check(`알 수 없는 서비스 ${s} (dns·web·pki·compose)`, false); continue; }
     console.log(`\n== ${s} ==`);
     await T[s](seeds, check);
   }

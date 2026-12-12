@@ -7,7 +7,7 @@
 - 서버가 없으면 전부 X인지
 - 설정을 하나 틀리면 그 항목만 X인지
 
-**상태 (2026-12-12): 웹·PKI는 미검증 — 이 PC에 Docker가 없어서 친구가 debian:13에서 실행해야 한다.**
+**상태 (2026-12-12): 웹·PKI·복합 과제는 미검증 — 이 PC에 Docker가 없어서 친구가 debian:13에서 실행해야 한다.**
 - PKI는 Windows Git Bash의 OpenSSL로 `--pki-base` 시험만 했고 15/15 통과했다(Debian 13 아님).
 - 웹(Apache2)은 아직 한 번도 실행하지 않았다.
 - DNS는 예전 방식 그대로다(Linux root + bind9).
@@ -40,12 +40,27 @@ apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq node
 node tools/blocks_test.js 3 --service dns'
 ```
 
+### 복합 과제 (DNS → 인증기관 → 웹, tools/compose.js) — 미검증, 친구 debian:13에서 실행
+
+named 두 대 + openssl + apache2를 한 컨테이너에서 띄우고 CLI의 /etc/resolv.conf를 NS1(127.0.0.2)로 바꿔 웹 채점이 DNS로 이름을 풀게 한다.
+확인하는 것:
+- 정답이면 전부 O이고, 답안이 없으면 전부 X다.
+- 의존이 끊긴 오답 4가지는 해당 항목만 X다. 오답은 CLI의 DNS 서버 틀림, 웹 사이트 A 레코드 틀림, CLI가 루트 인증서를 신뢰 안 함, 웹이 CA 발급 대신 자체 서명 인증서를 씀이다.
+
+```bash
+docker run --rm --cap-add NET_ADMIN -v "$PWD":/wsc -w /wsc debian:13 bash -c '
+apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs bind9 bind9-dnsutils iproute2 apache2 curl openssl procps ca-certificates >/dev/null &&
+node tools/blocks_test.js 2 --service compose'
+```
+
+실행 없이 시험이 쓸 명령만 보려면(어디서나): `node tools/blocks_test.js --dry-compose 1 상`
+
 ### 셋 한 번에
 
 ```bash
 docker run --rm --cap-add NET_ADMIN -v "$PWD":/wsc -w /wsc debian:13 bash -c '
-apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs apache2 curl openssl procps bind9 bind9-dnsutils iproute2 >/dev/null &&
-node tools/blocks_test.js 3 --service dns,web,pki'
+apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs apache2 curl openssl procps bind9 bind9-dnsutils iproute2 ca-certificates >/dev/null &&
+node tools/blocks_test.js 3 --service dns,web,pki,compose'
 ```
 
 ## 결과 읽기
