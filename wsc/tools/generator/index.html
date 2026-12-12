@@ -71,6 +71,8 @@
   .opt .t { font-weight:bold; font-size:14px; }
   .opt .d { color:var(--muted); font-size:12px; margin-top:4px; line-height:1.5; }
   .opt .n { font-size:12px; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .opt.wide { grid-column:1 / -1; }
+  .opt .flow { font-weight:bold; color:var(--acc); }
   .badge { display:inline-block; font-size:11px; font-weight:normal; padding:2px 8px; border-radius:999px; vertical-align:middle; white-space:nowrap; }
   .badge.unv { background:#fff4e5; color:#93370d; border:1px solid #fbd4a5; }
   /* 결과: 내려받기 묶음 · 미리보기 탭 · 경고 */
@@ -207,7 +209,7 @@
   </section>
 
   <section id="tab-blk" class="hidden">
-    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <span class="badge unv" title="tools/blocks_check.js 자동 점검(값 일치·배점·결정성 등)만 통과했습니다. 실제 Debian 13에서 서비스를 띄워 채점해 본 실검증은 아직 없습니다(tools/blocks_docker_README.md).">자동 점검만 통과 · 실검증 전</span>
+    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <b>복합 과제</b>를 고르면 세 서비스를 한 네트워크로 묶은 과제(웹은 DNS로 이름을 풀고, HTTPS 인증서는 CA가 발급)가 나옵니다. <span class="badge unv" title="tools/blocks_check.js 자동 점검(값 일치·배점·결정성 등)만 통과했습니다. 실제 Debian 13에서 서비스를 띄워 채점해 본 실검증은 아직 없습니다(tools/blocks_docker_README.md).">자동 점검만 통과 · 실검증 전</span>
       <div class="steps"><span>① 서비스를 고릅니다</span><span>② 난이도를 고릅니다</span><span>③ <b>블록 과제 만들기</b> → 아래에서 미리보고 내려받습니다</span></div></div>
     <div class="panel">
       <div class="field"><label>서비스</label><div class="opts" id="bkSvc" role="group" aria-label="서비스"></div></div>
@@ -258,6 +260,7 @@
 <script src="practice-core.js"></script>
 <script src="blocks-core.js"></script>
 <script src="blocks.js"></script>
+<script src="compose.js"></script>
 <script src="conflict-core.js"></script>
 <script>
 (function () {
@@ -507,15 +510,19 @@
   if (PR) drawPrac(); else $('tab-prac').innerHTML = '<div class="panel warn">practice-core.js를 못 읽었습니다 — node tools/random_task.js --build 로 다시 만드세요</div>';
 
   // 서비스 블록 탭 (blocks-core.js + blocks.js = tools/blocks/*.js 묶음, random_task.js --build가 만듦) — CLI tools/blocks.js와 같은 render·rng
-  const BK = window.WSCBlocks, BCORE = window.WSCBlocksCore;
+  const BK = window.WSCBlocks, BCORE = window.WSCBlocksCore, CMP = window.WSCCompose;
+  // 단일 블록과 복합 과제(tools/compose.js — CLI random_task.js --compose와 같은 render·rng)를 같은 모양으로
+  const rend = (svc, lv, seed) => (svc === 'compose' ? CMP.render(lv, seed, undefined, G.rng) : BCORE.render(BK[svc], lv, seed, undefined, G.rng));
+  const slugOf = (svc, lv, seed) => (svc === 'compose' ? CMP.slug(lv, seed) : BCORE.slug(svc, lv, seed));
+  const cliOf = (svc, lv, seed) => (svc === 'compose' ? `node tools/random_task.js --compose --level ${lv} --seed ${seed}` : `node tools/random_task.js --block ${svc} --level ${lv} --seed ${seed}`);
   const bs = { svc: 'dns', lv: '중', r: null, seed: null };
   // 카드에 보이는 수(요구사항·채점 항목·배점·분·장비)는 seed와 무관 → seed 1로 미리 계산(블록 코드에서 바로, 하드코딩 없음)
   const bkStat = {};
   const bkInfo = (svc, lv) => {
     const k = svc + lv;
     if (!bkStat[k]) {
-      const b = BCORE.render(BK[svc], lv, 1, undefined, G.rng).block;
-      bkStat[k] = { name: b.name, req: b.sections.reduce((a, x) => a + x.req.length, 0), items: b.sections.reduce((a, x) => a + x.checks.length, 0),
+      const rr = rend(svc, lv, 1), b = rr.block;
+      bkStat[k] = { name: svc === 'compose' ? '복합 과제' : b.name, deps: Object.keys(rr.deps || {}).length, req: b.sections.reduce((a, x) => a + x.req.length, 0), items: b.sections.reduce((a, x) => a + x.checks.length, 0),
         pts: b.sections.reduce((a, x) => a + x.checks.reduce((p, c) => p + c.pts, 0), 0), min: b.sections.reduce((a, x) => a + x.minutes, 0),
         dev: b.devices.map(d => d.name), parts: b.sections.map(x => x.title) };
     }
@@ -533,30 +540,37 @@
       const full = bkInfo(s, '상');
       opt($('bkSvc'), bs.svc === s, `<div class="t">${esc(full.name)}</div><div class="d">${full.parts.map((p, i) => '가나다'[i] + '. ' + esc(p)).join('<br>')}</div><div class="n">장비 ${esc(full.dev.join(' · '))}</div>`, () => { bs.svc = s; drawBlk(); }).dataset.k = 's' + s;
     }
+    if (CMP) {
+      const full = bkInfo('compose', '상');
+      const c = opt($('bkSvc'), bs.svc === 'compose', `<div class="t">복합 과제 — DNS · 인증기관 · 웹을 한 네트워크로 <span class="badge unv">자동 점검만 통과 · 실검증 전</span></div><div class="d"><span class="flow">가. DNS → 나. 인증기관(PKI) → 다. 웹</span> 순서로 구성 · 같은 도메인·대역·장비를 쓰고, 웹은 DNS로 이름을 풀며 HTTPS 인증서는 CA의 루트 인증기관이 발급합니다(앞 서비스가 틀리면 뒤 항목도 틀릴 수 있음).</div><div class="n">장비 ${esc(full.dev.join(' · '))}</div>`, () => { bs.svc = 'compose'; drawBlk(); });
+      c.classList.add('wide'); c.dataset.k = 'scompose';
+    }
     for (const l of ['하', '중', '상']) {
       const i = bkInfo(bs.svc, l);
       opt($('bkLv'), bs.lv === l, `<div class="t">${LVN[l]}</div><div class="n">요구사항 ${i.req} · 채점 ${i.items}항목<br>${i.pts}점 · 약 ${i.min}분</div>`, () => { bs.lv = l; drawBlk(); }).dataset.k = 'l' + l;
     }
     const i = bkInfo(bs.svc, bs.lv);
-    $('bkPick').innerHTML = `선택: <b>${esc(i.name)} · 난이도 ${bs.lv}</b> — 요구사항 ${i.req}개 · 채점 ${i.items}항목 · <b>${i.pts}점</b> · 예상 <b>${i.min}분</b> · 장비 ${i.dev.length}대(${esc(i.dev.join(', '))}) <span class="meta">(이 수는 seed와 상관없이 같습니다)</span>`;
+    $('bkPick').innerHTML = `선택: <b>${esc(i.name)} · 난이도 ${bs.lv}</b> — 요구사항 ${i.req}개 · 채점 ${i.items}항목 · <b>${i.pts}점</b> · 예상 <b>${i.min}분</b> · 장비 ${i.dev.length}대(${esc(i.dev.join(', '))})`
+      + (bs.svc === 'compose' ? ` · 서비스 순서 <b>가. DNS → 나. 인증기관 → 다. 웹</b> · 다른 서비스에 기대는 채점 ${i.deps}항목` : '') + ' <span class="meta">(이 수는 seed와 상관없이 같습니다)</span>';
     if (keep) { const b = document.querySelector(`#bkSvc [data-k="${keep}"], #bkLv [data-k="${keep}"]`); if (b) b.focus(); }
   }
   function buildBlk() {
     const v = $('bkSeed').value.trim(), seed = v === '' ? Math.floor(Math.random() * 1e6) : +v;
     if (v !== '' && !(Number.isInteger(seed) && seed >= 0)) { say('bkMsg', 'seed는 0 이상의 정수로 넣어 주세요(비우면 무작위).'); return; }
-    try { bs.r = BCORE.render(BK[bs.svc], bs.lv, seed, undefined, G.rng); bs.seed = seed; }
+    try { bs.r = rend(bs.svc, bs.lv, seed); bs.seed = seed; }
     catch (e) { console.error(e); say('bkMsg', failMsg('블록 과제', e)); return toast('블록 과제를 만들지 못했습니다 — 위 안내를 보세요'); }
     say('bkMsg', '');
     const r = bs.r;
     $('bkPkg').classList.remove('hidden');
-    $('bkTitle').textContent = `${r.block.name} 연습 과제 (난이도 ${bs.lv}, seed ${seed})`;
-    $('bkMeta').innerHTML = `폴더 이름 <b>${esc(BCORE.slug(bs.svc, bs.lv, seed))}</b> · 장비 ${r.block.devices.length}대 (${esc(r.block.devices.map(d => d.name + ' ' + d.ip).join(', '))}) · 요구사항 ${r.block.sections.reduce((a, s) => a + s.req.length, 0)}개 · 채점 ${r.block.sections.reduce((a, s) => a + s.checks.length, 0)}항목 · ${r.total}점 · 예상 ${r.minutes}분 · 같은 과제 명령줄: <code>node tools/random_task.js --block ${bs.svc} --level ${bs.lv} --seed ${seed}</code>`;
+    $('bkTitle').textContent = bs.svc === 'compose' ? `복합 과제 DNS → 인증기관 → 웹 (난이도 ${bs.lv}, seed ${seed})` : `${r.block.name} 연습 과제 (난이도 ${bs.lv}, seed ${seed})`;
+    $('bkMeta').innerHTML = `폴더 이름 <b>${esc(slugOf(bs.svc, bs.lv, seed))}</b>`
+      + (bs.svc === 'compose' ? ` · 도메인 <b>${esc(r.shared.domain)}</b> · 대역 ${esc(r.shared.net)}.0/24 · 의존 채점 ${Object.keys(r.deps).length}항목(채점기준표 "의존" 칸)` : '') + ` · 장비 ${r.block.devices.length}대 (${esc(r.block.devices.map(d => d.name + ' ' + d.ip).join(', '))}) · 요구사항 ${r.block.sections.reduce((a, s) => a + s.req.length, 0)}개 · 채점 ${r.block.sections.reduce((a, s) => a + s.checks.length, 0)}항목 · ${r.total}점 · 예상 ${r.minutes}분 · 같은 과제 명령줄: <code>${esc(cliOf(bs.svc, bs.lv, seed))}</code>`;
     bv.refresh();
   }
   const bv = viewer('bkView', { '과제지.md': 'bkvTask', '채점기준표.md': 'bkvGrade', '채점스크립트.txt': 'bkvScript', '모범답안.md': 'bkvSol' },
     k => ({ name: k.replace(/\.(md|txt)$/, ''), html: pre(bs.r.files[k]), text: bs.r.files[k] }));
   const bkView = k => bv.toggle(k);
-  const bkf = n => { const [b, e] = n.split('.'); return `${b}_${BCORE.slug(bs.svc, bs.lv, bs.seed)}.${e}`; };
+  const bkf = n => { const [b, e] = n.split('.'); return `${b}_${slugOf(bs.svc, bs.lv, bs.seed)}.${e}`; };
   const BKB = (id, fn) => $(id).onclick = () => bs.r && fn(bs.r);
   for (const [id, n, t] of [['bkTask', '과제지.md', 'text/markdown'], ['bkGrade', '채점기준표.md', 'text/markdown'], ['bkScript', '채점스크립트.txt', 'text/plain'], ['bkSol', '모범답안.md', 'text/markdown']]) BKB(id, r => download(bkf(n), r.files[n], t + ';charset=utf-8'));
   BKB('bkvTask', () => bkView('과제지.md')); BKB('bkvGrade', () => bkView('채점기준표.md')); BKB('bkvScript', () => bkView('채점스크립트.txt')); BKB('bkvSol', () => bkView('모범답안.md'));

@@ -5,6 +5,7 @@
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
 //   node tools/random_task.js --block dns|web|pki --level 하|중|상 [--seed N] [--out 폴더] : 서비스×난이도 블록(tools/blocks.js와 같은 결과) → tasks/1과제/B-<서비스>-L<1~3>-<seed>/
+//   node tools/random_task.js --compose --level 하|중|상 [--seed N] [--out 폴더] : 복합 과제(dns·pki·web을 한 네트워크로, tools/compose.js) → tasks/1과제/C-L<1~3>-<seed>/ (자동 점검만, 실검증 전)
 //   node tools/random_task.js --section 1 --seed 7 --package [--vms N] [--any-role] [--no-vm-fit] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>-v<VM>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
 //   VM 수 맞춤이 기본: --vms 없으면 기출 최대(package-core defaultVmTarget — 1·2과제 전체 장비, 3과제 서버·PC) + 같은 역할끼리만 합침.
 //   --vms N = 그 대수로, --any-role = 라우터·방화벽·ISP를 역할 구분 없이 합침(폴더 -any), --no-vm-fit = 맞춤 끔(예전 기본 동작, 폴더 R-<seed>). 4과제는 맞춤 없음
@@ -51,6 +52,7 @@ if (has('build')) {
   fs.copyFileSync(path.join(__dirname, 'blocks-core.js'), path.join(__dirname, 'generator/blocks-core.js'));
   const blockBundle = fs.readdirSync(path.join(__dirname, 'blocks')).filter(f => f.endsWith('.js')).sort().map(f => `// ── tools/blocks/${f} ──\n` + fs.readFileSync(path.join(__dirname, 'blocks', f), 'utf8')).join('\n');
   fs.writeFileSync(path.join(__dirname, 'generator/blocks.js'), blockBundle, 'utf8');
+  fs.copyFileSync(path.join(__dirname, 'compose.js'), path.join(__dirname, 'generator/compose.js')); // 복합 과제(서비스 블록 탭)
   // 더블클릭 한 번으로 열리도록 데이터·로직을 한 파일에 인라인한 배포본
   const tpl = fs.readFileSync(path.join(__dirname, 'generator/index.html'), 'utf8');
   const inline = tpl
@@ -60,7 +62,8 @@ if (has('build')) {
     .replace('<script src="practice-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'practice-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="conflict-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'conflict-core.js'), 'utf8') + '</script>')
     .replace('<script src="blocks-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'blocks-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
-    .replace('<script src="blocks.js"></script>', () => '<script>' + blockBundle.replace(/<\/script/gi, '<\\/script') + '</script>');
+    .replace('<script src="blocks.js"></script>', () => '<script>' + blockBundle.replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="compose.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'compose.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>');
   fs.writeFileSync(path.join(ROOT, '랜덤과제생성기.html'), inline, 'utf8');
   console.log(`화면 데이터 생성: 모듈 ${data.modules.length}개 → tools/generator/data.js, 단일 파일 → 랜덤과제생성기.html`);
   process.exit(0);
@@ -72,6 +75,20 @@ if (arg('block')) {
   if (!B.services().includes(svc)) { console.error(`블록 없는 서비스: ${svc} (있는 것: ${B.services().join(', ')})`); process.exit(1); }
   const { dir, r } = B.write(svc, level, seed, arg('out'));
   console.log(`생성: ${path.relative(ROOT, dir)} (${r.block.name} 블록, 난이도 ${level}, seed ${seed}, ${r.total}점, 예상 ${r.minutes}분)`);
+  process.exit(0);
+}
+
+// 복합 과제: tools/compose.js render(화면과 같은 코드·rng) → tasks/1과제/C-L<1~3>-<seed>/
+if (process.argv.includes('--compose')) {
+  const C = require('./compose'), level = arg('level') || '중', seed = +(arg('seed') || Math.floor(Math.random() * 1e6));
+  if (!['하', '중', '상'].includes(level)) { console.error('--level 은 하, 중, 상 중 하나'); process.exit(1); }
+  if (!Number.isInteger(seed) || seed < 0) { console.error('--seed 는 0 이상의 정수'); process.exit(1); }
+  const r = C.render(level, seed, undefined, G.rng);
+  const dir = arg('out') || path.join(ROOT, 'tasks', '1과제', C.slug(level, seed));
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [n, c] of Object.entries(r.files)) fs.writeFileSync(path.join(dir, n), c, 'utf8');
+  const items = r.block.sections.reduce((a, x) => a + x.checks.length, 0);
+  console.log(`생성: ${path.relative(ROOT, dir)} (복합 과제 DNS → 인증기관 → 웹, 난이도 ${level}, seed ${seed}, 채점 ${items}항목, ${r.total}점, 예상 ${r.minutes}분 — 자동 점검만, 실검증 전)`);
   process.exit(0);
 }
 

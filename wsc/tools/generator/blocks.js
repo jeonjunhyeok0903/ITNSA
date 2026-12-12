@@ -272,8 +272,12 @@ function params(r, override) {
 const re = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // level: 1=하, 2=중, 3=상
+// p.compose(복합 과제 모드 tools/compose.js만 넣음) = { ns1, R, host, org, cliCa } — 있으면 DNS 이름 풀이·CA 발급 인증서로 서비스끼리 잇는다.
+// 없으면(단일 웹 블록) 출력이 전과 같다(blocks 900개 비교로 확인)
 function build(p, level) {
-  const { fqdn, root, site } = p, tls = level >= 2, ops = level >= 3;
+  const { fqdn, root, site } = p, tls = level >= 2, ops = level >= 3, C = p.compose;
+  const dep = (o, d) => (C ? Object.assign(o, { dep: d }) : o); // 복합: 앞 서비스 항목(서비스·항목 제목) 의존
+  const DNS_A = { svc: 'dns', title: 'A 레코드' }, PKI_SRV = { svc: 'pki', title: '루트 인증기관으로 검증' };
   const f = (path, body) => `\`${path}\`\n\`\`\`\n${body}\`\`\``;
   const sh = body => `\`\`\`bash\n${body}\n\`\`\``;
   const conf = `/etc/apache2/sites-available/${site}.conf`, crt = `/etc/ssl/web/${site}.crt`, key = `/etc/ssl/web/${site}.key`, log = `/var/log/apache2/${site}_access.log`;
@@ -306,7 +310,8 @@ function build(p, level) {
       f(`${root}/index.html`, `${p.content}\n`), f(conf, siteConf(1)),
       sh(`a2enconf wsc-security\na2dissite 000-default\na2ensite ${site}`), reload(1)],
     checks: [
-      curl('사이트 컨텐츠', `-skL ${R80} ${R443} http://${fqdn}/`, re(p.content), 0.5),
+      // 복합: --resolve 없이 CLI가 DNS(NS1)로 이름을 풀어 접속
+      C ? dep(curl('사이트 컨텐츠', `-skL http://${fqdn}/`, re(p.content), 0.5), [DNS_A]) : curl('사이트 컨텐츠', `-skL ${R80} ${R443} http://${fqdn}/`, re(p.content), 0.5),
       { title: 'Document root', host: 'WEB', cmds: [`cat ${root}/index.html`], expect: [re(p.content)], pts: 0.5 },
       curl('Server 헤더 버전 숨김', `-sI ${R80} http://${fqdn}/`, '^Server: Apache\\s*$', 0.5),
       // 첫 줄(응답 코드)이 없으면 서버가 꺼져 있어도 grep -c가 0을 내 점수가 나간다 → 서버가 응답(3xx·4xx)한 것도 같이 본다
@@ -314,17 +319,27 @@ function build(p, level) {
     ],
   });
 
+  // 복합: 자체 서명 대신 나. 인증기관의 루트 인증기관이 발급한 서버 인증서를 WEB으로 복사해 쓰고, CLI는 루트 인증서를 신뢰한다
+  const tlsReq = C ? [`"${fqdn}"는 HTTPS로 서비스합니다. 인증서는 나. 인증기관의 루트 인증기관이 발급한 서버 인증서("${C.R}/certs/${C.host}.crt", 개인 키 "${C.R}/private/${C.host}.key")를 WEB의 "${crt}"(개인 키 "${key}")로 복사해 사용합니다.`,
+    `CLI는 루트 인증서("${C.R}/certs/ca.crt")를 "${C.cliCa}"로 복사하고 update-ca-certificates로 신뢰하는 인증기관에 등록합니다(ca-certificates 패키지).`]
+    : [`"${fqdn}"는 HTTPS로 서비스합니다. 인증서는 CN과 주체 대체 이름(SAN)이 "${fqdn}"인 자체 서명 인증서를 "${crt}"(개인 키 "${key}")에 만들어 사용합니다.`];
+  const tlsAnswer = C ? ['#### CA',
+    sh(`# 파일 복사 예시(scp, WEB·CLI에 openssh-server 필요 — 다른 방법으로 옮겨도 됨)\nscp ${C.R}/certs/${C.host}.crt ${C.R}/private/${C.host}.key sysop@${p.web}:/tmp/\nscp ${C.R}/certs/ca.crt sysop@${p.cli}:/tmp/${C.org}-RootCA.crt`),
+    '#### WEB', sh(`mkdir -p /etc/ssl/web ${root}/admin\ninstall -m 644 /tmp/${C.host}.crt ${crt}\ninstall -m 600 /tmp/${C.host}.key ${key}\nrm -f /tmp/${C.host}.key\na2enmod ssl\nhtpasswd -bc /etc/apache2/.htpasswd ${p.user} 'Skill39**'`),
+    '#### CLI', sh(`DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates\ninstall -m 644 /tmp/${C.org}-RootCA.crt ${C.cliCa}\nupdate-ca-certificates`), '#### WEB']
+    : ['#### WEB', sh(`mkdir -p /etc/ssl/web ${root}/admin\nopenssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout ${key} -out ${crt} -subj "/CN=${fqdn}" -addext "subjectAltName=DNS:${fqdn}"\na2enmod ssl\nhtpasswd -bc /etc/apache2/.htpasswd ${p.user} 'Skill39**'`)];
   if (tls) sections.push({
     title: 'HTTPS 및 접근 제어', minutes: 25,
-    req: [`"${fqdn}"는 HTTPS로 서비스합니다. 인증서는 CN과 주체 대체 이름(SAN)이 "${fqdn}"인 자체 서명 인증서를 "${crt}"(개인 키 "${key}")에 만들어 사용합니다.`,
+    req: [...tlsReq,
       `HTTP(80)로 접근하면 같은 주소의 HTTPS로 영구 이동(301)되도록 합니다.`,
       `"/admin" 경로는 기본 인증(Basic)으로 보호하며 사용자 "${p.user}"(암호 Skill39**)만 접근할 수 있도록 합니다. 암호 파일은 "/etc/apache2/.htpasswd"를 사용합니다.`],
-    answer: () => ['#### WEB',
-      sh(`mkdir -p /etc/ssl/web ${root}/admin\nopenssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout ${key} -out ${crt} -subj "/CN=${fqdn}" -addext "subjectAltName=DNS:${fqdn}"\na2enmod ssl\nhtpasswd -bc /etc/apache2/.htpasswd ${p.user} 'Skill39**'`),
+    answer: () => [...tlsAnswer,
       f(`${root}/admin/index.html`, 'admin\n'), f(conf, siteConf(2)), reload(2)],
     checks: [
-      curl('HTTPS 응답', `-sk -o /dev/null -w '%{http_code}\\n' ${R443} https://${fqdn}/`, '^200$', 0.5),
-      { title: '인증서 CN·SAN', host: 'CLI', cmds: [`echo | openssl s_client -connect ${p.web}:443 -servername ${fqdn} 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName`], expect: [`CN\\s*=\\s*${re(fqdn)}\\s*$`, `DNS:${re(fqdn)}`], pts: 0.5 },
+      // 복합: -k·--resolve 없이 — DNS 이름 풀이 + CLI가 신뢰하는 루트 인증기관 발급 인증서 + 웹 HTTPS가 모두 맞아야 200
+      C ? dep(curl('HTTPS 응답', `-s -o /dev/null -w '%{http_code}\\n' https://${fqdn}/`, '^200$', 0.5), [DNS_A, PKI_SRV]) : curl('HTTPS 응답', `-sk -o /dev/null -w '%{http_code}\\n' ${R443} https://${fqdn}/`, '^200$', 0.5),
+      C ? dep({ title: '인증기관 발급 인증서', host: 'CLI', cmds: [`echo | openssl s_client -connect ${p.web}:443 -servername ${fqdn} -CAfile ${C.cliCa} 2>/dev/null | grep "Verify return code"`, `echo | openssl s_client -connect ${p.web}:443 -servername ${fqdn} 2>/dev/null | openssl x509 -noout -issuer -ext subjectAltName`], expect: ['Verify return code: 0 \\(ok\\)', `CN\\s*=\\s*${re(C.org)}-RootCA\\s*$`, `DNS:${re(fqdn)}`], pts: 0.5 }, [PKI_SRV])
+        : { title: '인증서 CN·SAN', host: 'CLI', cmds: [`echo | openssl s_client -connect ${p.web}:443 -servername ${fqdn} 2>/dev/null | openssl x509 -noout -subject -ext subjectAltName`], expect: [`CN\\s*=\\s*${re(fqdn)}\\s*$`, `DNS:${re(fqdn)}`], pts: 0.5 },
       curl('HTTP → HTTPS 영구 이동', `-sI ${R80} http://${fqdn}/`, ['^HTTP/1\\.1 301', `^Location: https://${re(fqdn)}/\\s*$`], 1),
       { title: '/admin 기본 인증', host: 'CLI', cmds: [`curl -sk -o /dev/null -w 'anon %{http_code}\\n' ${R443} https://${fqdn}/admin/`, `curl -sk -o /dev/null -w 'auth %{http_code}\\n' -u ${p.user}:'Skill39**' ${R443} https://${fqdn}/admin/`], expect: ['^anon 401$', '^auth 200$'], pts: 1 }, // 거부만 보면 아무것도 안 해도 맞을 수 있다 → 인증하면 열리는지도 함께
     ],
