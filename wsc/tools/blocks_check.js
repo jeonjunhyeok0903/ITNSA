@@ -13,20 +13,30 @@
 //   (g) 배점: 과제지 "배점: N점" = 채점 항목 배점 합 = 채점기준표 합 = 채점스크립트 "# 배점:" 합, 항목 배점 > 0
 //       (블록은 연습 과제라 경기 총점 30에 맞추지 않음 — 블록의 총점은 과제지에 적힌 값)
 //   (h) 채점 명령이 데비안 13 기본에 없는 파일·도구를 쓰지 않음: data/grading_env_deps.json 경로 + rsyslog 로그·isc-dhcp 리스·/proc/net/nf_conntrack·isc-dhcp-server
+// 복합 과제(tools/compose.js, 서비스 이름 "compose")는 (a)~(h)에 더해
+//   (i) 서비스 간 의존이 과제지에 설명됨(순서 가 → 나 → 다) + 의존 항목마다 채점기준표 의존 칸·채점스크립트 "# 의존:"·모범답안 "n번 ←"에 앞 번호가 있음
+//   (j) 공유 값 일치: 과제지 FQDN이 모두 공유 도메인 아래, 주소가 모두 한 /24, DNS A 레코드 요구(사이트 → WEB)·PKI·웹 요구의 FQDN이 같음,
+//       채점이 접속하는 주소(s_client -connect·--resolve·dig @)가 그 서비스 장비 주소
+//   (k) 번호·배점 이어붙임: 채점스크립트·채점기준표 번호가 1..n 이어짐, 모범답안 [n]이 하나씩, 배점·시간 = 세 단일 블록 합
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const render = require('./blocks');
+const render0 = require('./blocks');
+const { rng } = require('./gen-core');
+const COMPOSE = require('./compose');
+// 단일 블록(tools/blocks/*.js) + 복합 과제("compose") 같은 모양으로
+const render = (svc, l, seed) => (svc === 'compose' ? COMPOSE.render(l, seed, undefined, rng) : render0(svc, l, seed));
 const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
 const PR = require('./path-rules')(rd('default_paths.json'), rd('grading_env_deps.json'));
 const ENV_PATHS = rd('grading_env_deps.json').paths.map(x => x.path);
 
 const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : undefined; };
 const SEEDS = +(arg('seeds') || 100);
-const SERVICES = arg('service') ? arg('service').split(',') : fs.readdirSync(path.join(__dirname, 'blocks')).filter(f => f.endsWith('.js')).map(f => f.slice(0, -3)).sort();
+const SERVICES = arg('service') ? arg('service').split(',') : [...render0.services(), 'compose'];
 const LEVELS = ['하', '중', '상'];
-const CHECKS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
-const NAME = { a: '채점 값이 과제지에 있음', b: '장비·서비스가 구성표에 있음', c: '같은 장비 모순 없음', d: '모범답안 빈칸 없음·절 있음', e: '결정성(같은 seed 같은 출력)', f: '난이도 단조성(하≤중≤상)', g: '배점 합 일치·양수', h: '데비안 13 기본에 없는 파일·도구 안 씀' };
+const CHECKS = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'];
+const CHECKS_OF = svc => (svc === 'compose' ? CHECKS : CHECKS.slice(0, 8)); // (i)~(k)는 복합만
+const NAME = { a: '채점 값이 과제지에 있음', b: '장비·서비스가 구성표에 있음', c: '같은 장비 모순 없음', d: '모범답안 빈칸 없음·절 있음', e: '결정성(같은 seed 같은 출력)', f: '난이도 단조성(하≤중≤상)', g: '배점 합 일치·양수', h: '데비안 13 기본에 없는 파일·도구 안 씀', i: '복합: 서비스 간 의존 설명', j: '복합: 공유 값(도메인·주소) 일치', k: '복합: 번호·배점 이어붙임' };
 
 // 서비스 기본 포트 — 과제지에 숫자가 없어도 도구 기본값으로 정해짐
 const WELL_KNOWN = new Set([21, 22, 25, 53, 80, 110, 123, 143, 389, 443, 465, 587, 636, 993, 995, 3306, 5432]);
@@ -115,7 +125,55 @@ function checkOne(service, level, seed, mut) {
     for (const p of ENV_PATHS) if (cmd.includes(p)) fail.h.push(`${i + 1}번 ${p}`);
     for (const re of ENV_RE) { const m = cmd.match(re); if (m && !ENV_PATHS.some(p => m[0] === p)) fail.h.push(`${i + 1}번 ${m[0]}`); }
   }
+  if (service === 'compose') composeChecks(r, level, checks, fail);
   return { fail, stat: { req: B.sections.reduce((a, s) => a + s.req.length, 0), items: checks.length, pts: rnd(sum) } };
+}
+
+// 복합 과제 (i)·(j)·(k)
+function composeChecks(r, level, checks, fail) {
+  const F = r.files, task = F['과제지.md'], S = r.shared, n = checks.length;
+  const scriptBlocks = F['채점스크립트.txt'].split(/^(?=# \d+번$)/m).filter(b => /^# \d+번$/m.test(b));
+  const gradeRows = F['채점기준표.md'].split('\n').filter(l => /^\| \d+ \|/.test(l)).map(l => l.split('|').map(x => x.trim()));
+  // (i)
+  if (!/서비스 간 의존/.test(task) || !/가\. DNS → 나\. 인증기관 → 다\. 웹/.test(task)) fail.i.push('과제지에 서비스 간 의존·구성 순서 설명 없음');
+  if (!Object.keys(r.deps).length) fail.i.push('의존 항목 0개');
+  for (const [no, ds] of Object.entries(r.deps)) {
+    const row = gradeRows.find(c => c[1] === no), blk = scriptBlocks.find(b => b.startsWith(`# ${no}번\n`)) || '';
+    for (const d of ds) {
+      if (!(d < +no)) fail.i.push(`${no}번이 뒤 번호 ${d}에 의존`);
+      if (!row || !row[row.length - 3].split(/,\s*/).includes(String(d))) fail.i.push(`${no}번 채점기준표 의존 칸에 ${d} 없음`);
+    }
+    if (!new RegExp(`^# 의존: ${ds.join(', ')}번`, 'm').test(blk)) fail.i.push(`${no}번 채점스크립트 "# 의존:" 없음`);
+    if (!F['모범답안.md'].includes(`${no}번 ← ${ds.join(', ')}번`)) fail.i.push(`${no}번 모범답안 의존 표시 없음`);
+  }
+  // (j)
+  const dom = S.domain.toLowerCase();
+  for (const m of task.matchAll(/(?<![\w@.-])((?:[a-z0-9-]+\.)+[a-z]{2,})(?![\w-])/gi)) {
+    const d = m[1].toLowerCase(); if (!TLD.test(d) || /\.(crt|key|conf|log|html|ext|csr|pem)$/.test(d)) continue;
+    if (d !== dom && !d.endsWith('.' + dom)) fail.j.push(`과제지 FQDN ${d}가 공유 도메인 ${dom} 밖`);
+  }
+  for (const m of task.matchAll(/(?<![\w.])(\d{1,3}(?:\.\d{1,3}){3})(?![\w.]*\d)/g)) if (!m[1].startsWith(S.net + '.')) fail.j.push(`과제지 주소 ${m[1]}가 ${S.net}.0/24 밖`);
+  if (!task.includes(`${S.fqdn} → ${S.web}`)) fail.j.push(`DNS A 레코드 요구에 ${S.fqdn} → ${S.web} 없음`);
+  if (!task.includes(`<td>WEB</td><td>${S.web}/24</td>`)) fail.j.push('구성표 WEB 주소가 공유 값과 다름');
+  const secReq = svc => r.block.sections.filter(s => s.svc === svc).flatMap(s => s.req).join('\n');
+  if (level !== '하' && !secReq('pki').includes(`"${S.fqdn}"`)) fail.j.push(`PKI 요구사항에 "${S.fqdn}" 없음`); // 하는 PKI에 서버 인증서 절이 없음
+  if (!secReq('web').includes(`"${S.fqdn}"`)) fail.j.push(`웹 요구사항에 "${S.fqdn}" 없음`);
+  const devIp = Object.fromEntries(r.block.devices.map(d => [d.name, d.ip]));
+  checks.forEach((c, i) => {
+    const cmd = c.cmds.join('\n');
+    for (const m of cmd.matchAll(/-connect (\S+):\d+/g)) if (m[1] !== S.web) fail.j.push(`${i + 1}번 s_client 접속 주소 ${m[1]} ≠ WEB ${S.web}`);
+    for (const m of cmd.matchAll(/--resolve ([^:\s]+):\d+:(\S+)/g)) if (m[1] !== S.fqdn || m[2] !== S.web) fail.j.push(`${i + 1}번 --resolve ${m[1]} → ${m[2]} ≠ ${S.fqdn} → ${S.web}`);
+    for (const m of cmd.matchAll(/dig @(\S+)/g)) if (m[1] !== devIp.NS1 && m[1] !== devIp.NS2) fail.j.push(`${i + 1}번 dig 서버 ${m[1]}가 NS1·NS2 아님`);
+  });
+  // (k)
+  const sNums = scriptBlocks.map(b => +b.match(/^# (\d+)번/)[1]), gNums = gradeRows.map(c => +c[1]);
+  const seq = a => a.length === n && a.every((x, i) => x === i + 1);
+  if (!seq(sNums)) fail.k.push(`채점스크립트 번호가 1..${n} 이어지지 않음`);
+  if (!seq(gNums)) fail.k.push(`채점기준표 번호가 1..${n} 이어지지 않음`);
+  for (let no = 1; no <= n; no++) { const c = (F['모범답안.md'].match(new RegExp(`\\[${no}\\]`, 'g')) || []).length; if (c !== 1) fail.k.push(`모범답안 [${no}] ${c}번`); }
+  const singles = ['dns', 'pki', 'web'].map(s => render0(s, level, 1)), rnd = x => Math.round(x * 100) / 100;
+  if (rnd(singles.reduce((a, x) => a + x.total, 0)) !== rnd(r.total)) fail.k.push(`배점 ${r.total} ≠ 단일 블록 합 ${singles.reduce((a, x) => a + x.total, 0)}`);
+  if (singles.reduce((a, x) => a + x.minutes, 0) !== r.minutes) fail.k.push(`시간 ${r.minutes} ≠ 단일 블록 합`);
 }
 
 // 다른 블록의 장비 이름도 (b) 장비 후보로 본다
@@ -134,10 +192,17 @@ if (process.argv.includes('--selftest')) {
     g: r => { r.block.sections[0].checks[0].pts = 0; },
     h: r => { const c = r.block.sections[0].checks[0]; c.cmds = c.cmds.concat('grep x /var/log/syslog'); },
   };
+  // 복합 전용: 도메인 불일치·의존 설명 빠짐·번호 겹침
+  const composeCases = {
+    j: r => { const S = r.shared, t = r.files['과제지.md'], i = t.lastIndexOf(`"${S.fqdn}"`); r.files['과제지.md'] = t.slice(0, i) + `"${S.site}.mismatch.org"` + t.slice(i + S.fqdn.length + 2); },
+    i: r => { r.files['과제지.md'] = r.files['과제지.md'].replace(/### ※ 서비스 간 의존[^\n]*\n[\s\S]*?(?=\n### 가\.)/, ''); },
+    k: r => { r.files['채점스크립트.txt'] = r.files['채점스크립트.txt'].replace(/^# 2번$/m, '# 1번'); },
+  };
   let bad = 0;
   for (const svc of SERVICES) {
+    if (svc === 'compose') for (const [k, mut] of Object.entries(composeCases)) { const got = checkOne(svc, '중', 1, mut).fail[k]; console.log(`${got.length ? 'PASS' : 'FAIL'}  ${svc} (${k}) 틀린 출력을 잡음: ${got[0] || '못 잡음'}`); if (!got.length) bad++; }
     for (const [k, mut] of Object.entries(cases)) { const got = checkOne(svc, '중', 1, mut).fail[k]; console.log(`${got.length ? 'PASS' : 'FAIL'}  ${svc} (${k}) 틀린 출력을 잡음: ${got[0] || '못 잡음'}`); if (!got.length) bad++; }
-    const clean = checkOne(svc, '중', 1), noise = CHECKS.filter(k => clean.fail[k].length);
+    const clean = checkOne(svc, '중', 1), noise = CHECKS_OF(svc).filter(k => clean.fail[k].length);
     console.log(`${noise.length ? 'FAIL' : 'PASS'}  ${svc} 고치지 않은 출력은 통과${noise.length ? ': ' + noise.join(',') : ''}`); if (noise.length) bad++;
   }
   process.exit(bad ? 1 : 0);
@@ -146,7 +211,7 @@ if (process.argv.includes('--selftest')) {
 const out = { seeds: SEEDS, services: {}, fails: [] };
 for (const svc of SERVICES) {
   out.services[svc] = {};
-  for (const l of LEVELS) out.services[svc][l] = { n: 0, pass: Object.fromEntries(CHECKS.map(k => [k, 0])), all: 0 };
+  for (const l of LEVELS) out.services[svc][l] = { n: 0, pass: Object.fromEntries(CHECKS_OF(svc).map(k => [k, 0])), all: 0 };
   for (let seed = 1; seed <= SEEDS; seed++) {
     const per = {};
     for (const l of LEVELS) per[l] = checkOne(svc, l, seed);
@@ -155,7 +220,7 @@ for (const svc of SERVICES) {
     for (const l of LEVELS) {
       const S = out.services[svc][l]; S.n++;
       let allOk = true;
-      for (const k of CHECKS) { if (!per[l].fail[k].length) S.pass[k]++; else { allOk = false; for (const x of per[l].fail[k]) out.fails.push({ service: svc, level: l, seed, check: k, detail: x }); } }
+      for (const k of CHECKS_OF(svc)) { if (!per[l].fail[k].length) S.pass[k]++; else { allOk = false; for (const x of per[l].fail[k]) out.fails.push({ service: svc, level: l, seed, check: k, detail: x }); } }
       if (allOk) S.all++;
       S.stat = per[l].stat;
     }
@@ -167,7 +232,7 @@ const pct = (a, n) => (Math.round(a / n * 1000) / 10) + '%';
 console.log(`블록 자체 점검 — seed 1~${SEEDS} (자동 점검: 생성한 글자만 봄, 실제 서비스 동작은 blocks_test.js·실검증 필요)\n`);
 console.log('| 블록 | 난이도 | 요구사항·항목·배점(seed ' + SEEDS + ') | ' + CHECKS.map(k => `(${k})`).join(' | ') + ' | 전부 통과 |');
 console.log('|---|---|---|' + CHECKS.map(() => '---|').join('') + '---|');
-for (const [svc, L] of Object.entries(out.services)) for (const [l, S] of Object.entries(L)) console.log(`| ${svc} | ${l} | ${S.stat.req} · ${S.stat.items} · ${S.stat.pts}점 | ${CHECKS.map(k => pct(S.pass[k], S.n)).join(' | ')} | ${pct(S.all, S.n)} |`);
+for (const [svc, L] of Object.entries(out.services)) for (const [l, S] of Object.entries(L)) console.log(`| ${svc} | ${l} | ${S.stat.req} · ${S.stat.items} · ${S.stat.pts}점 | ${CHECKS.map(k => (k in S.pass ? pct(S.pass[k], S.n) : '—')).join(' | ')} | ${pct(S.all, S.n)} |`);
 console.log('\n' + CHECKS.map(k => `(${k}) ${NAME[k]}`).join(' · '));
 if (out.fails.length) {
   const by = {}; for (const f of out.fails) { const k = `${f.service} ${f.level} (${f.check}) ${f.detail.replace(/\d+(\.\d+){3}/g, '<IP>').replace(/\b[\w-]+\.(com|net|org|local)\b/g, '<도메인>')}`; (by[k] = by[k] || []).push(f.seed); }

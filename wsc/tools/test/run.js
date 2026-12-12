@@ -131,6 +131,20 @@ for (const args of [['--json'], ['--selftest']]) {
   try { require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools/blocks_check.js'), ...args], { encoding: 'utf8' }); pass++; }
   catch (e) { const o = e.stdout || e.message; let list = o; try { list = JSON.parse(o).fails.slice(0, 20).map(x => `${x.service} ${x.level} seed ${x.seed} (${x.check}) ${x.detail}`).join('; '); } catch (_) {} fails.push(`[블록 점검 ${args[0]}] ${list.trim()}`); }
 }
+// 6) 복합 과제(tools/compose.js): 항목 수 = 세 단일 블록 합(하 12·중 24·상 37), 의존 항목이 있고 앞 번호만 가리킴, 같은 seed 같은 출력,
+//    단일 웹 블록은 복합 분기(p.compose)와 무관(같은 seed 단일 출력에 "update-ca-certificates" 없음)
+{
+  const C = require(path.join(ROOT, 'tools/compose')), B = require(path.join(ROOT, 'tools/blocks')), { rng } = require(path.join(ROOT, 'tools/gen-core'));
+  for (const l of ['하', '중', '상']) for (const seed of [1, 7, 42]) {
+    const r = C.render(l, seed, undefined, rng), items = r.block.sections.reduce((a, x) => a + x.checks.length, 0);
+    const want = ['dns', 'pki', 'web'].reduce((a, sv) => a + B(sv, l, seed).block.sections.reduce((p, x) => p + x.checks.length, 0), 0);
+    const depOk = Object.keys(r.deps).length > 0 && Object.entries(r.deps).every(([n, ds]) => ds.length && ds.every(d => d < +n));
+    const same = JSON.stringify(C.render(l, seed, undefined, rng).files) === JSON.stringify(r.files);
+    const webSingle = B('web', l, seed).files['모범답안.md'];
+    if (items === want && depOk && same && !/update-ca-certificates/.test(webSingle)) pass++;
+    else fails.push(`[복합 과제] ${l} seed ${seed}: 항목 ${items}/${want} 의존 ${depOk} 결정성 ${same}`);
+  }
+}
 console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');
