@@ -46,6 +46,7 @@ function valuesOf(c) {
   for (const m of cmd.matchAll(/(?:\s-p\s*|--dport\s+|\bport\s+|:)(\d{2,5})\b/g)) { const n = +m[1]; if (n > 0 && n < 65536) v.port.add(n); }
   for (const m of cmd.matchAll(/(?:\s-u\s+|\bid\s+|\bsu\s+-\s+|getent\s+passwd\s+|\b)([a-z_][a-z0-9_-]*)@(?=[\w.-])/g)) v.user.add(m[1]);
   for (const m of cmd.matchAll(/(?:\bsudo\s+-u\s+|\bid\s+|\bsu\s+-\s+|getent\s+passwd\s+)([a-z_][a-z0-9_-]*)/g)) v.user.add(m[1]);
+  for (const m of cmd.matchAll(/\s-u\s+'?([a-z_][a-z0-9_-]*):/g)) v.user.add(m[1]); // curl -u 사용자:암호
   return v;
 }
 
@@ -69,7 +70,8 @@ function checkOne(service, level, seed, mut) {
   const devs = new Set(B.devices.map(d => d.name));
   for (const d of B.devices) { if (!d.svc) fail.b.push(`구성표 ${d.name} 서비스 칸 비어 있음`); if (!task.includes(`<td>${d.name}</td>`)) fail.b.push(`구성표에 ${d.name} 행 없음`); }
   for (const [i, c] of checks.entries()) if (!devs.has(c.host)) fail.b.push(`${i + 1}번 장비 ${c.host}가 구성표에 없음`);
-  const reqText = B.sections.flatMap(s => s.req).join('\n');
+  // 따옴표 안 글자("WSC2027 web service" 같은 표시 문구·값)는 장비 이름이 아님 — 웹 블록 오탐(2026-12-12)으로 뺌
+  const reqText = B.sections.flatMap(s => s.req).join('\n').replace(/"[^"\n]*"/g, '""');
   // 대문자+숫자 이름 중 소프트웨어·알고리즘·프로토콜 이름(BIND9·SHA256·HTTP2…)은 장비가 아님 — DNS 블록 "BIND9 DNS 서비스" 오탐(2026-12-12)으로 넣음
   for (const m of reqText.matchAll(/(?<![\w-])([A-Z][A-Z]*\d+|[A-Z]{2,}(?:-[A-Z0-9]+)*)(?![\w-])/g)) {
     const n = m[1];
@@ -87,8 +89,10 @@ function checkOne(service, level, seed, mut) {
   }
   const byCmd = {};
   for (const [i, c] of checks.entries()) {
+    // 같은 명령 출력의 다른 줄(Server: 헤더와 Location: 헤더)은 모순이 아님 → 같은 머리(첫 ':'·'='·공백 앞 글자, 머리 없는 값끼리는 '')의 줄에 다른 고정 값을 기대할 때만 모순 — 웹 블록 오탐(2026-12-12)으로 좁힘
+    const head = e => { const m = unre(e).match(/^([A-Za-z][\w-]*)\s*[:=]/); return m ? m[1].toLowerCase() : ''; };
     const k = c.host + '|' + c.cmds.join('\n'), fixed = c.expect.filter(e => /^\^.*\$$/.test(e.replace(/\\s\*\$$/, '$')));
-    if (byCmd[k]) for (const e of fixed) for (const o of byCmd[k].fixed) if (e !== o) fail.c.push(`${byCmd[k].no}번·${i + 1}번: 같은 명령에 다른 고정 값`);
+    if (byCmd[k]) for (const e of fixed) for (const o of byCmd[k].fixed) if (e !== o && head(e) === head(o)) fail.c.push(`${byCmd[k].no}번·${i + 1}번: 같은 명령에 다른 고정 값`);
     byCmd[k] = byCmd[k] || { no: i + 1, fixed: [] }; byCmd[k].fixed.push(...fixed);
   }
   // (d)
