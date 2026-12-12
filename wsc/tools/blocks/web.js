@@ -73,7 +73,8 @@ function build(p, level) {
       curl('사이트 컨텐츠', `-skL ${R80} ${R443} http://${fqdn}/`, re(p.content), 0.5),
       { title: 'Document root', host: 'WEB', cmds: [`cat ${root}/index.html`], expect: [re(p.content)], pts: 0.5 },
       curl('Server 헤더 버전 숨김', `-sI ${R80} http://${fqdn}/`, '^Server: Apache\\s*$', 0.5),
-      curl('오류 페이지 꼬리말 숨김', `-s ${R80} http://${fqdn}/no-such-${p.tag} | grep -c "Server at"`, '^0$', 0.5),
+      // 첫 줄(응답 코드)이 없으면 서버가 꺼져 있어도 grep -c가 0을 내 점수가 나간다 → 서버가 응답(3xx·4xx)한 것도 같이 본다
+      { title: '오류 페이지 꼬리말 숨김', host: 'CLI', cmds: [`curl -s -o /dev/null -w 'code %{http_code}\\n' ${R80} http://${fqdn}/no-such-${p.tag}`, `curl -s ${R80} http://${fqdn}/no-such-${p.tag} | grep -c "Server at"`], expect: ['^code [34]\\d\\d$', '^0$'], pts: 0.5 },
     ],
   });
 
