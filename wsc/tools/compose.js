@@ -33,6 +33,8 @@ function params(r, ov) {
   const pkiOv = { net, domain: D, org: Org.toLowerCase(), ORG: Org.toUpperCase(), host: site, fqdn, alt: `${dns.alias}.${D}`, ca };
   if (ov.base) pkiOv.base = ov.base;
   const pki = BK.pki.params(r, pkiOv);
+  // 웹 블록 복합 분기(web.js p.compose): DNS 이름 풀이·CA 발급 인증서·CLI 신뢰 저장소
+  webP.compose = { ns1: dns.ns1, R: pki.R, host: site, org: pki.org, cliCa: `/usr/local/share/ca-certificates/${pki.org}-RootCA.crt` };
   return { domain: D, net, fqdn, site, web, ca, cli: dns.cli, ns1: dns.ns1, ns2: dns.ns2, dns, pki, webP };
 }
 
@@ -42,6 +44,10 @@ function render(levelName, seed, override, rng) {
   const S = params(rng(seed), override);
   const P = { dns: S.dns, pki: S.pki, web: S.webP };
   const built = ORDER.map(o => ({ ...o, b: BK[o.k].build(P[o.k], level) }));
+  // DNS → 웹 의존: CLI가 NS1을 DNS 서버로 써야 웹 채점(이름으로 접속)이 된다 — DNS 첫 절에 요구사항·답안 덧붙임(dns.js는 그대로)
+  const d0 = built[0].b.sections[0], a0 = d0.answer;
+  built[0].b.sections[0] = { ...d0, req: [...d0.req, `CLI의 DNS 서버(/etc/resolv.conf)는 NS1(${S.ns1}) 하나로 설정합니다. 다. 웹의 일부 채점은 CLI가 이 설정으로 "${S.fqdn}"을 풀어 접속합니다.`],
+    answer: () => [...a0(), '#### CLI', '`/etc/resolv.conf`\n```\nnameserver ' + S.ns1 + '\n```'] };
 
   // 장비 합치기: 같은 이름은 한 번(서비스 칸은 처음 것, CLI = Client)
   const devMap = new Map();
@@ -103,8 +109,14 @@ function svcOf(name, built) {
   return s.join(', ');
 }
 
-// 과제지 "※ 서비스 간 의존" — 3단계(의존 구현)에서 채움
-function dependencyText() { return []; }
+// 과제지 "※ 서비스 간 의존" — 순서와 무엇이 무엇에 기대는지(채점 번호는 과제지에 안 씀 — 채점기준표·모범답안에 씀)
+function dependencyText(S, sections, deps, level) {
+  const t = ['### ※ 서비스 간 의존 (구성 순서: 가. DNS → 나. 인증기관 → 다. 웹)', '',
+    `- 세 서비스는 같은 도메인 "${S.domain}"과 대역 ${S.net}.0/24를 쓰며 채점이 서로 이어져 있습니다. 앞 서비스가 틀리면 뒤 서비스 항목도 함께 틀릴 수 있으므로 가 → 나 → 다 순서로 구성하는 것을 권장합니다.`,
+    `- 다. 웹의 "사이트 컨텐츠"${level >= 2 ? '·"HTTPS 응답"' : ''} 채점은 CLI가 가. DNS(NS1)로 "${S.fqdn}"을 풀어 접속합니다 — 가. DNS 1)의 A 레코드와 CLI의 DNS 서버 설정이 맞아야 합니다.`];
+  if (level >= 2) t.push(`- 다. 웹의 HTTPS 인증서는 나. 인증기관 2)에서 루트 인증기관이 발급한 "${S.fqdn}" 서버 인증서입니다. CLI가 그 루트 인증서를 신뢰해야 "HTTPS 응답"·"인증기관 발급 인증서" 채점이 통과합니다.`);
+  return t;
+}
 
 const slug = (levelName, seed) => `C-L${BC.LEVELS[levelName]}-${seed}`;
 return { ORDER, params, render, slug };
