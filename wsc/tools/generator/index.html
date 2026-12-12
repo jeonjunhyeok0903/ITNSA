@@ -62,6 +62,18 @@
   .actions.stick { position:sticky; bottom:0; background:var(--card); padding:10px 0 4px; margin-bottom:-4px; z-index:3; border-top:1px solid var(--line); }
   .pkg .bar { position:sticky; top:var(--hdr); background:var(--card); z-index:3; padding:8px 0; border-bottom:1px solid var(--line); }
   .panel h3.ttl { margin:0 0 6px; font-size:15px; }
+  /* 서비스 블록 카드 */
+  .opts { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
+  .opts.lv { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); }
+  .opt { text-align:left; border:1px solid var(--line); border-radius:10px; background:#fff; padding:10px 12px; cursor:pointer; font:inherit; color:var(--ink); }
+  .opt:hover { border-color:#9fb4f5; }
+  .opt[aria-pressed="true"] { border:2px solid var(--acc); background:var(--acc-soft); padding:9px 11px; }
+  .opt .t { font-weight:bold; font-size:14px; }
+  .opt .d { color:var(--muted); font-size:12px; margin-top:4px; line-height:1.5; }
+  .opt .n { font-size:12px; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .badge { display:inline-block; font-size:11px; font-weight:normal; padding:2px 8px; border-radius:999px; vertical-align:middle; white-space:nowrap; }
+  .badge.unv { background:#fff4e5; color:#93370d; border:1px solid #fbd4a5; }
+  .pick { margin-top:12px; padding:8px 12px; border-radius:8px; background:#f8f9fb; border:1px solid var(--line); font-size:13px; }
 </style>
 </head>
 <body>
@@ -166,19 +178,20 @@
   </section>
 
   <section id="tab-blk" class="hidden">
-    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다.
+    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <span class="badge unv" title="tools/blocks_check.js 자동 점검(값 일치·배점·결정성 등)만 통과했습니다. 실제 Debian 13에서 서비스를 띄워 채점해 본 실검증은 아직 없습니다(tools/blocks_docker_README.md).">자동 점검만 통과 · 실검증 전</span>
       <div class="steps"><span>① 서비스를 고릅니다</span><span>② 난이도를 고릅니다</span><span>③ <b>블록 과제 만들기</b> → 아래에서 미리보고 내려받습니다</span></div></div>
     <div class="panel">
-      <div class="row">
-        <div class="field"><label>서비스</label><div class="chips" id="bkSvc"></div></div>
-        <div class="field"><label>난이도 (누적: 중 = 하 + 중, 상 = 하 + 중 + 상)</label><div class="chips" id="bkLv"></div></div>
-        <div class="field"><label>seed (비우면 무작위)</label><input type="number" id="bkSeed" min="0" placeholder="무작위"></div>
+      <div class="field"><label>서비스</label><div class="opts" id="bkSvc" role="group" aria-label="서비스"></div></div>
+      <div class="field" style="margin-top:14px"><label>난이도 (누적: 중 = 하 + 중, 상 = 하 + 중 + 상)</label><div class="opts lv" id="bkLv" role="group" aria-label="난이도"></div></div>
+      <div class="row" style="margin-top:14px">
+        <div class="field"><label for="bkSeed">seed (비우면 무작위)</label><input type="number" id="bkSeed" min="0" placeholder="무작위"></div>
       </div>
+      <div class="pick" id="bkPick" aria-live="polite"></div>
       <div class="actions stick"><button class="btn" id="bkGo">블록 과제 만들기</button></div>
-      <p class="meta">기출을 섞지 않고 서비스 하나를 난이도별로 직접 만든 짧은 1과제(Linux) 연습 과제입니다. seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js) 통과 — 실제 서비스 동작 확인은 tools/blocks_test.js(Linux·Docker)</p>
+      <details class="help"><summary>명령줄로 같은 과제 만들기 · 점검 상태</summary><div>seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js)만 통과했고, 실제 서비스 동작 확인(tools/blocks_test.js, Docker debian:13)은 아직 안 했습니다.</div></details>
     </div>
     <div class="panel pkg hidden" id="bkPkg">
-      <h3 id="bkTitle">서비스 블록 과제</h3>
+      <h3><span id="bkTitle">서비스 블록 과제</span> <span class="badge unv">자동 점검만 통과 · 실검증 전</span></h3>
       <div class="meta" id="bkMeta"></div>
       <div class="actions bar">
         <button class="btn" id="bkTask">과제지.md</button>
@@ -411,10 +424,37 @@
   // 서비스 블록 탭 (blocks-core.js + blocks.js = tools/blocks/*.js 묶음, random_task.js --build가 만듦) — CLI tools/blocks.js와 같은 render·rng
   const BK = window.WSCBlocks, BCORE = window.WSCBlocksCore;
   const bs = { svc: 'dns', lv: '중', r: null, seed: null };
+  // 카드에 보이는 수(요구사항·채점 항목·배점·분·장비)는 seed와 무관 → seed 1로 미리 계산(블록 코드에서 바로, 하드코딩 없음)
+  const bkStat = {};
+  const bkInfo = (svc, lv) => {
+    const k = svc + lv;
+    if (!bkStat[k]) {
+      const b = BCORE.render(BK[svc], lv, 1, undefined, G.rng).block;
+      bkStat[k] = { name: b.name, req: b.sections.reduce((a, x) => a + x.req.length, 0), items: b.sections.reduce((a, x) => a + x.checks.length, 0),
+        pts: b.sections.reduce((a, x) => a + x.checks.reduce((p, c) => p + c.pts, 0), 0), min: b.sections.reduce((a, x) => a + x.minutes, 0),
+        dev: b.devices.map(d => d.name), parts: b.sections.map(x => x.title) };
+    }
+    return bkStat[k];
+  };
+  const LVN = { 하: '하 (가)', 중: '중 (가 + 나)', 상: '상 (가 + 나 + 다)' };
+  function opt(parent, on, html, onclick) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'opt'; b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.innerHTML = html; b.onclick = onclick; parent.appendChild(b); return b;
+  }
   function drawBlk() {
+    const keep = document.activeElement && document.activeElement.closest && document.activeElement.closest('#bkSvc, #bkLv') ? document.activeElement.dataset.k : null;
     $('bkSvc').innerHTML = ''; $('bkLv').innerHTML = '';
-    for (const s of Object.keys(BK).sort()) chip($('bkSvc'), `${BK[s].build(BK[s].params(G.rng(1)), 1).name} (${s})`, bs.svc === s, () => { bs.svc = s; drawBlk(); });
-    for (const l of ['하', '중', '상']) chip($('bkLv'), l, bs.lv === l, () => { bs.lv = l; drawBlk(); });
+    for (const s of Object.keys(BK).sort()) {
+      const full = bkInfo(s, '상');
+      opt($('bkSvc'), bs.svc === s, `<div class="t">${esc(full.name)}</div><div class="d">${full.parts.map((p, i) => '가나다'[i] + '. ' + esc(p)).join('<br>')}</div><div class="n">장비 ${esc(full.dev.join(' · '))}</div>`, () => { bs.svc = s; drawBlk(); }).dataset.k = 's' + s;
+    }
+    for (const l of ['하', '중', '상']) {
+      const i = bkInfo(bs.svc, l);
+      opt($('bkLv'), bs.lv === l, `<div class="t">${LVN[l]}</div><div class="n">요구사항 ${i.req} · 채점 ${i.items}항목<br>${i.pts}점 · 약 ${i.min}분</div>`, () => { bs.lv = l; drawBlk(); }).dataset.k = 'l' + l;
+    }
+    const i = bkInfo(bs.svc, bs.lv);
+    $('bkPick').innerHTML = `선택: <b>${esc(i.name)} · 난이도 ${bs.lv}</b> — 요구사항 ${i.req}개 · 채점 ${i.items}항목 · <b>${i.pts}점</b> · 예상 <b>${i.min}분</b> · 장비 ${i.dev.length}대(${esc(i.dev.join(', '))}) <span class="meta">(이 수는 seed와 상관없이 같습니다)</span>`;
+    if (keep) { const b = document.querySelector(`#bkSvc [data-k="${keep}"], #bkLv [data-k="${keep}"]`); if (b) b.focus(); }
   }
   function buildBlk() {
     const v = $('bkSeed').value.trim(), seed = v === '' ? Math.floor(Math.random() * 1e6) : +v;
