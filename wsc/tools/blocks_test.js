@@ -250,8 +250,9 @@ const HIP = { NS1: CIPS.ns1, NS2: CIPS.ns2, CLI: CIPS.cli, WEB: CIPS.web, CA: CI
 const RESOLV_ORIG = '/root/wsc-resolv.conf.orig';
 const composeFix = b => apacheFix(b).replace(/^scp (.+) sysop@\S+:(\S+)$/gm, (_, src, dst) => `cp ${src} ${dst}`);
 // 채점 장비에서 보낸 것처럼: curl은 출발 주소, dig는 출발 주소 + TSIG 키 파일을 그 장비 폴더에서(DNS 시험과 같은 방식)
+// --connect-timeout: 응답 없는 주소로 간 접속이 채점을 오래 붙잡지 않게(시험 하네스에서만 — 채점스크립트는 그대로)
 const composeHost = root => (host, c) => {
-  let x = c.replace(/\bcurl /g, `curl --interface ${HIP[host] || CIPS.cli} `);
+  let x = c.replace(/\bcurl /g, `curl --connect-timeout 5 --interface ${HIP[host] || CIPS.cli} `);
   if (/^dig /.test(x)) x = x.replace('/etc/bind/', `${root}/${host}/etc/bind/`) + ` +tries=1 +time=2 -b ${HIP[host]}`;
   return x;
 };
@@ -268,9 +269,17 @@ function composeReset(md, procs) {
   if (!fs.existsSync(RESOLV_ORIG) && fs.existsSync('/etc/resolv.conf')) fs.copyFileSync('/etc/resolv.conf', RESOLV_ORIG);
   if (fs.existsSync(RESOLV_ORIG)) fs.writeFileSync('/etc/resolv.conf', fs.readFileSync(RESOLV_ORIG));
 }
+// 시험 하네스에서만: Apache가 WEB 주소(127.0.0.5)에만 듣게 한다(ports.conf "Listen 80/443" → "Listen 127.0.0.5:80/443").
+// 한 호스트 루프백이라 기본 "Listen 80"이면 다른 주소(오답의 127.0.0.9)로 온 접속에도 Apache가 응답해, "웹 사이트 A 레코드가 틀린 오답"에서
+// 17·21번이 O로 나왔다(임시 Debian 13.2 VM 실행, 2026-12-13 — 기대 1·17·21번 X, 실제 1번만 X). 모범답안·채점스크립트·compose.js는 그대로
+const bindApacheToWeb = () => {
+  const p = '/etc/apache2/ports.conf';
+  if (fs.existsSync(p)) fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/^(\s*)Listen (80|443)\s*$/gm, (_, sp, port) => `${sp}Listen ${CIPS.web}:${port}`));
+};
 async function composeRun(seed, ansLv, gradeLv, mutate, procs) {
   const g = COMPOSE.render(gradeLv, seed, CIPS, rng), a = ansLv && COMPOSE.render(ansLv, seed, CIPS, rng);
-  composeReset(g.files['모범답안.md'], procs);
+  composeReset(g.files['모범답안.md'], procs); // ports.conf도 설치 직후 상태로 돌아감(webReset)
+  bindApacheToWeb();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-cmp-'));
   let errs = [];
   try {
@@ -330,6 +339,8 @@ function dryCompose(seed, level) {
   const r = COMPOSE.render(level, seed, CIPS, rng), { dns, rest } = splitAnswer(r.files['모범답안.md']);
   const files = {}; for (const st of stagesOf(dns)) for (const [h, fl] of Object.entries(st)) files[h] = { ...files[h], ...fl };
   console.log(`# 복합 seed ${seed} ${level} — DNS 파일(장비별 폴더): ${Object.entries(files).map(([h, fl]) => h + ' ' + Object.keys(fl).join(',')).join(' / ')}`);
+  console.log(`# 시험 하네스: /etc/apache2/ports.conf "Listen 80" → "Listen ${CIPS.web}:80", "Listen 443" → "Listen ${CIPS.web}:443" (Apache가 WEB 주소에만 응답)`);
+  console.log('# 웹 사이트 A 레코드 오답: db.<도메인>의 "<사이트> IN A 127.0.0.5" → "127.0.0.9" — 그 주소엔 아무것도 듣지 않음');
   console.log('# PKI·웹 답안 명령(바꾼 뒤):');
   for (const m of rest.matchAll(/^```bash\n([\s\S]*?)^```$/gm)) console.log(composeFix(m[1].split('\n').filter(l => !/^DEBIAN_FRONTEND=|^apt-get /.test(l)).join('\n')).trim());
   console.log('# 채점 명령(바꾼 뒤):');
