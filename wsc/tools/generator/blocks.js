@@ -125,7 +125,7 @@ return { params, build };
 //   2022-1-m05 (필요한 인증서 확장 값 — SAN·확장 키 사용)
 // 블록 하나 = 요구사항 + 모범답안 파일·명령 + 채점 명령·기대 정규식. 값(조직·도메인·저장소·사용자)은 seed로 바뀐다.
 // 자동 점검(tools/blocks_check.js) 통과. 이 PC(Windows Git Bash, OpenSSL 4.1)에서 모범답안 명령을 실제로 실행하고 채점해 정답 O·오답 X를 확인함(2026-12-12)
-// — 데비안 13(OpenSSL 3.5) 실검증은 아님: tools/blocks_test.js pki를 친구가 debian:13 Docker에서 실행해야 함
+// + Debian 13.2 VM 한 대에서 tools/blocks_test.js 15/15(2026-12-13). 실제 VM 랩·Docker는 확인 안 함
 // 브라우저(생성기 화면)와 Node 둘 다에서 읽히는 모양(UMD): Node = module.exports, 화면 = window.WSCBlocks.pki
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('../blocks-core'));
@@ -240,7 +240,7 @@ return { params, build };
 //   2023-1-m13 (접근 시 "… web service" 표시, /status 상태 페이지), 2025-1-m15 (컨텐츠 출력, 404 시 지정 컨텐츠),
 //   2024-1-m08 (HTTPS·인증), 2022-1-m09 (접속 로그 확인)
 // 블록 하나 = 요구사항 + 모범답안 파일 + 채점 명령·기대 정규식. 값(도메인·사이트·경로·문구·계정·주소)은 seed로 바뀐다.
-// 자동 점검(tools/blocks_check.js)만 통과 — 실제 Debian 13 + Apache2에서의 동작은 tools/blocks_test.js(Docker, 친구 실행) 필요
+// 자동 점검(tools/blocks_check.js) 통과 + Debian 13.2 VM 한 대에서 tools/blocks_test.js(장비를 루프백 주소로 흉내, scp는 cp로 대신) 15/15(2026-12-13). 실제 여러 대 VM 랩·Docker는 확인 안 함
 // 브라우저(생성기 화면)와 Node 둘 다에서 읽히는 모양(UMD): Node = module.exports, 화면 = window.WSCBlocks.web
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('../blocks-core'));

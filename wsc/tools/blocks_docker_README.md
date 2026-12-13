@@ -7,10 +7,28 @@
 - 서버가 없으면 전부 X인지
 - 설정을 하나 틀리면 그 항목만 X인지
 
-**상태 (2026-12-12): 웹·PKI·복합 과제는 미검증 — 이 PC에 Docker가 없어서 친구가 debian:13에서 실행해야 한다.**
-- PKI는 Windows Git Bash의 OpenSSL로 `--pki-base` 시험만 했고 15/15 통과했다(Debian 13 아님).
-- 웹(Apache2)은 아직 한 번도 실행하지 않았다.
-- DNS는 예전 방식 그대로다(Linux root + bind9).
+**상태 (2026-12-14)**
+- 2026-12-13에 임시 Debian 13.2 VM 한 대에서 이 시험을 돌렸다(커밋 2af6773, seed 3개). Docker가 아니라 VM에서 직접 실행했다.
+
+  | 시험 | 결과 |
+  |---|---|
+  | dns | 13/13 |
+  | web | 15/15 |
+  | pki | 15/15 |
+  | compose | 13/14 |
+
+- compose의 실패 1건("웹 사이트 A 레코드가 틀린 오답")은 시험 결함이었다.
+  - 증상: 오답 주소 127.0.0.9도 같은 호스트 루프백이라 Apache가 응답했다.
+  - 고침: 시험 하네스가 Apache를 127.0.0.5에만 듣게 바꿨다(커밋 8174568).
+  - **고친 뒤 다시 돌리지 않았다**(이 PC에 VMware 없음).
+- 그때 쓴 방법:
+  - `WSC_BLOCKS_TEST_FORCE=1`(VM은 컨테이너가 아니라서)
+  - `TMPDIR=/var/cache/bind/wsc`
+  - 패키지 설치 직후 서비스 자동 시작 끔
+- 이 시험이 증명하지 않는 것:
+  - 장비 여러 대를 루프백 주소로 흉내 냈으므로 실제 5대 VM 랩에서의 동작.
+  - Docker(debian:13)에서의 실행.
+  - 복합 과제의 scp(CA → WEB·CLI) — cp로 대신했다.
 
 ## 실행 (저장소 맨 위 폴더에서, 컨테이너는 끝나면 지워짐)
 
@@ -40,7 +58,7 @@ apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq node
 node tools/blocks_test.js 3 --service dns'
 ```
 
-### 복합 과제 (DNS → 인증기관 → 웹, tools/compose.js) — 미검증, 친구 debian:13에서 실행
+### 복합 과제 (DNS → 인증기관 → 웹, tools/compose.js) — Debian 13.2 VM 한 대 13/14(시험 결함 고친 뒤 재실행 전), Docker 미실행
 
 named 두 대 + openssl + apache2를 한 컨테이너에서 띄우고 CLI의 /etc/resolv.conf를 NS1(127.0.0.2)로 바꿔 웹 채점이 DNS로 이름을 풀게 한다.
 확인하는 것:
