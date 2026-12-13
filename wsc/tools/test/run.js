@@ -145,6 +145,18 @@ for (const args of [['--json'], ['--selftest']]) {
     else fails.push(`[복합 과제] ${l} seed ${seed}: 항목 ${items}/${want} 의존 ${depOk} 결정성 ${same}`);
   }
 }
+// 7) 풀이 랩 answer.js가 복합 과제 모범답안("## 가-1." 헤딩)을 빠짐없이 읽는지: 절 수 = 모범답안 "## " 절 수, 절 key가 모두 과제지 요구사항(가·나·다) 중 하나
+//    (2026-12-13 버그: "## 가-1."을 못 읽어 1~3번째 절이 자리 순서로 가·나·다에, 나머지는 빠졌는데 랩 메뉴에 "적용됨"으로 표시)
+{
+  const C = require(path.join(ROOT, 'tools/compose')), A = require(path.join(ROOT, 'tools/vmlab/answer.js')), { rng } = require(path.join(ROOT, 'tools/gen-core'));
+  for (const l of ['하', '중', '상']) for (const seed of [1, 7, 42]) {
+    const r = C.render(l, seed, undefined, rng), md = r.files['모범답안.md'];
+    const S = A.parse(md), want = (md.match(/^## /gm) || []).length, keys = new Set(A.reqs(r.files['과제지.md']).map(x => x.key));
+    const bad = S.filter(x => !keys.has(x.key)).map(x => x.title);
+    if (S.length === want && want > 0 && !bad.length && S.every(x => x.steps.length)) pass++;
+    else fails.push(`[answer.js 복합] ${l} seed ${seed}: 읽은 절 ${S.length}/${want}, 과제지와 짝 없는 절 ${bad.length}(${bad.slice(0, 3).join(' / ')})`);
+  }
+}
 console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');

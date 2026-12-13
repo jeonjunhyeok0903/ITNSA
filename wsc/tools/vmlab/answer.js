@@ -2,6 +2,8 @@
 //   node tools/vmlab/answer.js <모범답안.md> [--hosts A,B,C]
 // 형식 (templates/모범답안.md 참고)
 //   ## 나. DNS 구성  [2] [3]      요구사항 절 (key = "나", 채점 번호 = 2,3). "## 0." 처럼 숫자로 시작하면 key = "0"
+//   ## 가-1. DNS — 기본 구성 [1]   복합 과제(tools/compose.js) 형식 — key = "가", sub = "1"(과제지 "가."의 1번째 하위 절). 같은 key 절은 한 요구사항으로 묶임
+//   제목에서 key를 못 읽으면 key = 절 순번(문자열) — 예전과 같음
 //   #### SRV1, SRV2 (설명)         장비 지정 — 첫머리의 장비 이름(쉼표·가운뎃점·공백 구분)이 --hosts 에 있으면 그 장비
 //   ```bash / ```sh               Linux에서 실행        ```powershell / ```ps1   Windows에서 실행
 //   ```ios / ```cisco             Cisco 설정 모드 명령(3·4과제)
@@ -26,8 +28,10 @@ function parse(md, known) {
     if ((m = l.match(/^##\s+(.+?)\s*$/)) && !/^###/.test(l)) {
       const title = m[1].replace(/\s*(\[\d+\]\s*)+$/, '').trim();
       const grades = [...m[1].matchAll(/\[(\d+)\]/g)].map(x => +x[1]);
-      const key = (title.match(/^([가-힣]|\d+)[.)]/) || [])[1] || String(sections.length + 1);
-      sec = { key, title, grades, steps: [] }; sections.push(sec); hosts = []; pendingPath = null; continue;
+      const km = title.match(/^([가-힣]|\d+)(?:-(\d+))?[.)]/);
+      const key = km ? km[1] : String(sections.length + 1);
+      sec = { key, title, grades, steps: [] };
+      if (km && km[2]) sec.sub = km[2]; sections.push(sec); hosts = []; pendingPath = null; continue;
     }
     if (!sec) continue;
     if ((m = l.match(/^#{3,6}\s+(.+)$/))) {

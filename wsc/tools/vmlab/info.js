@@ -1,6 +1,7 @@
 // 풀이 폴더 읽기: 과제지·모범답안·채점스크립트·토폴로지 파일을 찾고, 과제지 요구사항(가.~)과 모범답안 절을 짝지어 JSON으로
 //   node tools/vmlab/info.js <폴더> [--hosts A,B] [--plan <계획.json>]
-//   → { dir, files{paper,answer,script,yaml,pkt}, section, reqs[], items[{n,key,title,grades[],steps[]}], base{steps[]}, extra[] }
+//   → { dir, files{paper,answer,script,yaml,pkt}, section, reqs[], items[{n,key,title,grades[],steps[]}], base{steps[]}, extra[], answerSections, missing }
+//   extra = 과제지 요구사항과 짝이 안 맞아 적용되지 않는 모범답안 절, missing = extra 수(0이 아니면 run.ps1이 "적용됨" 대신 빠진 절 수를 보여 줌)
 //   짝짓기: 모범답안 "## 나. …" ↔ 과제지 "나." / "## 3. …" ↔ 과제지 3번째 요구사항 / "## 0. …"(기본 구성) = base(항상 적용)
 'use strict';
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
@@ -44,4 +45,4 @@ for (const s of S) {
   it.steps.push(...s.steps.map(x => ({ ...x, sec: it.key, title: it.title })));
   for (const g of s.grades) if (!it.grades.includes(g)) it.grades.push(g);
 }
-process.stdout.write(JSON.stringify({ dir, files, section, reqs: R, items, base, extra }, null, 1));
+process.stdout.write(JSON.stringify({ dir, files, section, reqs: R, items, base, extra, answerSections: S.length, missing: extra.length }, null, 1));
