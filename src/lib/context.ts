@@ -88,15 +88,23 @@ function encryptSettings(s: Settings): Record<string, string> {
   return out;
 }
 
-async function cloudCtx(): Promise<Ctx | null> {
+/** 로그인한 사용자 (요청당 한 번만 확인). 로그인 안 했거나 학교 계정이 아니면 null */
+export const cloudUser = cache(async () => {
   const sb = await supabaseServer();
   // 토큰 서명을 이 서버에서 확인 (Supabase 서버 왕복 없음). 데이터 접근은 DB 보안 규칙(RLS)이 한 번 더 막아 준다
   const { data: auth } = await sb.auth.getClaims();
   const claims = auth?.claims;
   if (!claims?.sub) return null;
   // 학교 계정(gsm.hs.kr)이 아니면 로그인 안 한 것으로 본다
-  if (!isAllowedEmail(typeof claims.email === "string" ? claims.email : null)) return null;
-  const uid = claims.sub;
+  const email = typeof claims.email === "string" ? claims.email : null;
+  if (!isAllowedEmail(email)) return null;
+  return { sb, id: claims.sub, email };
+});
+
+async function cloudCtx(): Promise<Ctx | null> {
+  const user = await cloudUser();
+  if (!user) return null;
+  const { sb, id: uid, email } = user;
 
   async function readRow(): Promise<{ db: DB; version: number | null }> {
     const { data, error } = await sb.from("user_data").select("data, version").eq("user_id", uid).maybeSingle();
@@ -120,7 +128,7 @@ async function cloudCtx(): Promise<Ctx | null> {
   return {
     mode: "cloud",
     userId: uid,
-    email: typeof claims.email === "string" ? claims.email : null,
+    email,
     db: {
       read: async () => (await takeRow()).db,
       // 동시에 두 요청이 저장해도 덮어쓰지 않도록 version 값으로 비교 후 저장 (실패하면 다시 시도)

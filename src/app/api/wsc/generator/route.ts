@@ -7,7 +7,8 @@ import { canUseWsc } from "@/lib/wsc";
 /** GET → 과제 생성기 HTML (허용된 사람만). 파일은 `npm run sync:wsc`로 갱신한다 */
 export async function GET() {
   try {
-    if (!canUseWsc(await requireCtx())) return json({ error: "WSC 메뉴를 쓸 수 있는 계정이 아니에요." }, 403);
+    const [allowed] = await Promise.all([canUseWsc(), requireCtx()]);
+    if (!allowed) return json({ error: "WSC 메뉴를 쓸 수 있는 계정이 아니에요." }, 403);
     // 배포본에 이 파일이 들어가도록 next.config.ts의 outputFileTracingIncludes에 적어 두었다
     const html = await fs.readFile(path.join(process.cwd(), "src/wsc/generator.html"));
     return new Response(new Uint8Array(html), {

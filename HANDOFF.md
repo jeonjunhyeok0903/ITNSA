@@ -107,18 +107,28 @@
 - 2026-12-03: Claude 기록이 쌓이는 문제 — claude.ai 대화를 다른 사이트에서 지울 방법(공개 API)이 없어서, 패널에 "👻 시크릿 채팅" 안내를 넣고
   답을 저장하면(직접/커넥터) "Claude 창 닫기" 버튼을 보여 줌(MySW가 띄운 창 핸들로 close, 새로고침하면 핸들 없음 → 버튼 안 나옴).
   시크릿 채팅은 주소로 켜는 공식 방법이 없음. 시크릿 채팅에서 커넥터가 되는지는 미확인
-- 2026-12-14: **WSC 메뉴 1단계** (브랜치 `feat/wsc-menu`, 아직 배포 안 함) — `/wsc`에서 `2027_WSC`의 랜덤 과제 생성기를 iframe으로 그대로 보여 줌
-  - 허용: `src/lib/wsc.ts` `canUseWsc` = 환경변수 `MYSW_WSC_USERS`(Supabase 사용자 id, 쉼표). 비면 클라우드는 아무도 못 씀, 로컬 모드는 허용.
-    메뉴·`/wsc`(404 안내)·`GET /api/wsc/generator`(403) 모두 서버에서 확인. 이메일·user_settings로 허용하지 말 것(남의 이메일로 가입·자기 행 수정 가능)
-  - 친구 추가: 친구 가입 → 설정 "내 사용자 코드" 복사해서 전달 → Vercel `MYSW_WSC_USERS`에 추가 → Redeploy (`DEPLOY.md` 6번)
+- 2026-12-14: **WSC 메뉴 1단계** (배포됨, `e09b24f`. 실서비스에서 비로그인 차단 확인) — `/wsc`에서 `2027_WSC`의 랜덤 과제 생성기를 iframe으로 그대로 보여 줌
+  - 허용: `src/lib/wsc.ts` `canUseWsc`. 메뉴·`/wsc`(404 안내)·`GET /api/wsc/generator`(403) 모두 서버에서 확인, 로컬 모드는 허용.
+    이메일·user_settings로 허용하지 말 것(남의 이메일로 가입·자기 행 수정 가능)
   - 생성기 갱신: `npm run sync:wsc` (옆 폴더 `2027_WSC`의 **main 커밋**에서 `git show`로 읽음) → `src/wsc/generator.html` + `generator.json`(원본 커밋·날짜) → 커밋·push.
     지금 들어 있는 것은 PR #1이 합쳐진 뒤의 `b9d2ce2`(2026-12-14). `src/wsc/generator.html`은 직접 고치지 말고 원본을 고친 뒤 다시 복사
   - 생성기는 인쇄 창·미리보기 때문에 같은 출처 iframe이라 **로그인한 사용자 권한으로 돌아감** → 친구가 바꾼 생성기는 2027_WSC에서 변경 내용을 보고 합친 뒤 복사할 것.
     응답에 CSP를 걸어 생성기 안에서 바깥으로 통신하는 것은 막음(생성기가 외부 주소를 쓰게 되면 `route.ts`의 CSP도 고쳐야 함)
   - 확인함: 로컬 모드 과제 생성·탭·미리보기, 헤드리스 크롬으로 인쇄 창·다운로드·복사, 가짜 인증 서버로 비로그인/비허용/허용, 375px. 미확인: 실제 Supabase 로그인, Vercel 배포본, 실제 폰
+- 2026-12-14: **WSC 멤버 관리** (브랜치 `feat/wsc-members`, SQL 실행·배포 전) — 친구를 추가할 때 Vercel 수정·재배포가 필요 없음
+  - 관리자 = 환경변수 `MYSW_WSC_USERS`(Supabase 사용자 id, 쉼표. 비면 클라우드는 아무도 못 씀). 멤버 = 관리자가 설정 → "WSC 멤버"에서 코드+이름으로 추가
+    (`src/components/WscMembers.tsx`, `/api/wsc/members`). 추가·삭제는 바로 적용
+  - DB: `supabase/wsc-members.sql` — `wsc_admins`(SQL로만 수정, API로는 읽기도 불가), `mysw_is_wsc_admin()`(security definer), `wsc_members`(RLS: 자기 행 읽기, 쓰기는 관리자만).
+    관리자 코드는 실행할 때 채우고 커밋하지 말 것
+  - 앱과 DB의 관리자가 다르면 닫힘: DB에만 있는 관리자가 넣은 멤버는 `added_by`가 환경변수에 없어서 무시, 환경변수에만 있는 관리자는 본인만 쓰고 멤버는 못 바꿈.
+    → 관리자를 환경변수에서 빼면 그 사람이 추가한 멤버도 막힘(삭제 후 다시 추가)
+  - 표가 없거나 조회 실패·2초 초과면 관리자만 허용, 다른 화면은 정상. 멤버 조회는 학습 데이터 조회와 동시에 시작
+  - 생성기는 관리자가 열면 관리자 권한으로 돌아간다(위 iframe 설명) → 친구가 고친 생성기는 변경 내용을 꼭 보고 복사할 것
+  - 확인함: 실제 Postgres(PGlite)에서 SQL 재실행·RLS·자기 추가 시도 거부, 그 DB를 붙인 가짜 Supabase로 관리자/멤버/비멤버/비로그인·삭제 즉시 차단·DB 장애.
+    미확인: 실제 Supabase(PostgREST)에서의 SQL 실행과 동작
 
 ## 남은 일 (순서대로)
-0. WSC: `feat/wsc-menu` 배포(사용자 확인 후) + `MYSW_WSC_USERS` 등록 → 실제 로그인으로 확인.
+0. WSC: 관리자 코드를 넣어 `supabase/wsc-members.sql` 실행 → `feat/wsc-members` 배포 → 실제 로그인으로 과제 생성·친구 추가 확인.
    다음 단계 — 2단계: PC 채점 결과(`채점요약.txt`) 올리기 + 오답 카드, 3단계: 기출 솔루션 학습
 1. claude.ai에 커넥터 추가해서 실제로 써 보기 (설정 → Claude 커넥터 → 주소 복사 → claude.ai 커넥터 설정 → 사용자 지정 커넥터 추가)
 1. 실제 폰에서 확인: 앱 설치 버튼, 임시저장 폰↔PC, 안드로이드 Claude 앱 열기·공유로 파일 보내기, 클립보드 답 가져오기

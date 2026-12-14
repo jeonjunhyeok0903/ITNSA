@@ -5,6 +5,7 @@ import { fail, json } from "@/lib/http";
 import { NotionAuthError, notionMcpConnected, notionReady, notionSelf } from "@/lib/notionMcp";
 import { notionPrefs } from "@/lib/notionExport";
 import { mask, toAiConfig, type Settings, type SettingsPatch } from "@/lib/settings";
+import { isWscAdminId } from "@/lib/wsc";
 import { newConnectorToken, tokenHash } from "@/lib/mcpStore";
 
 async function view(ctx: Ctx, s: Settings) {
@@ -12,8 +13,9 @@ async function view(ctx: Ctx, s: Settings) {
   return {
     mode: ctx.mode,
     email: ctx.email,
-    // WSC 메뉴 허용(MYSW_WSC_USERS)에 쓰는 내 사용자 id. 본인에게만 보여 준다
+    // WSC 멤버로 추가할 때 쓰는 내 사용자 id. 본인에게만 보여 준다
     userId: ctx.mode === "cloud" ? ctx.userId : null,
+    wscAdmin: ctx.mode === "cloud" && isWscAdminId(ctx.userId),
     // Claude API는 설정에서 뺐다 (claude.ai로 물어보기는 학습 화면에서 그대로 사용)
     provider: s.provider === "claude" ? "auto" : (s.provider ?? "auto"),
     geminiKey: mask(s.geminiKey),

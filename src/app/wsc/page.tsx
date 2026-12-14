@@ -11,9 +11,9 @@ const GENERATOR_URL = "/api/wsc/generator";
 
 /** 기능경기대회 과제 생성기 (허용된 사람만). 생성기는 2027_WSC 저장소의 HTML을 고치지 않고 그대로 보여 준다 */
 export default async function WscPage() {
-  const ctx = await getCtx();
+  const [ctx, allowed] = await Promise.all([getCtx(), canUseWsc()]);
   if (!ctx) redirect("/login");
-  if (!canUseWsc(ctx)) notFound();
+  if (!allowed) notFound();
 
   return (
     <main className="flex h-[calc(100dvh-3.5rem)] flex-col lg:h-dvh">

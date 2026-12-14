@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import NotionIcon from "@/components/NotionIcon";
 import InstallApp from "@/components/InstallApp";
+import WscMembers from "@/components/WscMembers";
 
 type ProviderChoice = "auto" | "ollama" | "gemini";
 type Layout = "daily" | "topic" | "append";
@@ -22,6 +23,7 @@ type Current = {
   mode: "local" | "cloud";
   email: string | null;
   userId: string | null;
+  wscAdmin: boolean;
   provider: ProviderChoice;
   geminiKey: string;
   ai: { provider: string; model: string; ready: boolean; detail: string };
@@ -186,6 +188,8 @@ export default function SettingsPage() {
       )}
 
       {cur.userId && <UserCodeSection code={cur.userId} setMsg={setMsg} />}
+
+      {cur.wscAdmin && <WscMembers />}
 
       <section className="card flex flex-col gap-4 p-5">
         <h2 className="text-base font-bold">AI</h2>

@@ -32,6 +32,7 @@ export const viewport: Viewport = {
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const wsc = canUseWsc(); // 멤버 확인은 학습 데이터 조회와 동시에 (화면이 느려지지 않게)
   const ctx = await getCtx();
 
   let shell: {
@@ -40,7 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     wsc: boolean;
   } | null = null;
   if (ctx) {
-    const [db, ai] = await Promise.all([ctx.db.read(), aiStatus(ctx.ai)]);
+    const [db, ai, canWsc] = await Promise.all([ctx.db.read(), aiStatus(ctx.ai), wsc]);
     const t = today();
     shell = {
       sessions: db.sessions
@@ -48,7 +49,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((s) => ({ id: s.id, topic: s.topic })),
       ai: { provider: ai.provider, model: ai.model, ready: ai.ready },
-      wsc: canUseWsc(ctx),
+      wsc: canWsc,
     };
   }
 
