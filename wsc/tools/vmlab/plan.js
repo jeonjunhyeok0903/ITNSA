@@ -3,7 +3,7 @@
 //   결과: <과제 폴더>/vmlab/계획.json  (실행 전에 열어서 템플릿·구간·게이트웨이를 고칠 수 있다)
 'use strict';
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
-const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
+const cfg = require('./config.js')(); // config.json + 이 PC의 config.local.json(.gitignore)
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : null; };
 const dir = path.resolve(args.find(a => !a.startsWith('--') && !args[args.indexOf(a) - 1]?.startsWith('--')) || '.');

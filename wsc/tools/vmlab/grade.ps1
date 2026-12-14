@@ -17,7 +17,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
-$cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $here 'config.json') | ConvertFrom-Json
+. (Join-Path $here 'cfg.ps1'); $cfg = Get-WscConfig $here   # config.json + 이 PC의 config.local.json
 $planPath = (Resolve-Path $Plan).Path
 $P = Get-Content -Raw -Encoding UTF8 $planPath | ConvertFrom-Json
 $taskDir = if ($TaskDir) { $TaskDir } else { Split-Path (Split-Path $planPath) }

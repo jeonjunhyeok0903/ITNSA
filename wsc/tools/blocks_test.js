@@ -7,7 +7,8 @@
 // 확인하는 것: ① 정답이면 전부 O ② 낮은 난이도 답안은 높은 난이도 항목에서 X ③ 서버가 없으면 전부 X ④ 설정 하나를 틀리면 그 항목이 X
 // DNS (Linux에서 root, bind9·bind9-dnsutils·iproute2 필요): 모범답안의 설정 파일로 named 두 대를
 // 127.0.0.2(NS1)·127.0.0.3(NS2)에 띄운다. 확인하지 않는 것: apt 설치·systemctl, Debian 13.2(BIND 9.20)와 VM 환경
-// 실행 기록(2026-12-13, 임시 Debian 13.2 VM 한 대, 커밋 2af6773, seed 3개): dns 13/13, web 15/15, pki 15/15, compose 13/14 — 실패 1건은 시험 결함으로 고침(재실행 전).
+// 실행 기록: 2026-12-13 임시 Debian 13.2 VM 한 대(커밋 2af6773, seed 3개) dns 13/13, web 15/15, pki 15/15, compose 13/14 — 실패 1건은 시험 결함(8174568에서 고침).
+//   병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고).
 //   그때 방법: WSC_BLOCKS_TEST_FORCE=1, TMPDIR=/var/cache/bind/wsc, 패키지 설치 직후 서비스 자동 시작 끔. Docker에서는 아직 안 돌림(명령은 tools/blocks_docker_README.md)
 //   웹 = apache2·curl·openssl, WEB 127.0.0.2·CLI 127.0.0.4(curl --interface로 출발 주소 지정), systemctl 대신 apache2ctl.
 //   /etc/apache2·/etc/ssl/web·Document root를 지우고 다시 쓰므로 컨테이너(/.dockerenv) 안에서만 돈다(WSC_BLOCKS_TEST_FORCE=1이면 강제)
@@ -241,7 +242,7 @@ async function testPki(seeds, check, pkiBase) {
   reset(render('pki', '상', 1, ov).files['모범답안.md']);
 }
 
-// ── 복합 과제(tools/compose.js) ── Debian 13.2 VM 한 대에서 13/14(2026-12-13) → 실패 1건(시험 결함) 고친 뒤 재실행 전
+// ── 복합 과제(tools/compose.js) ── Debian 13.2 VM 한 대에서 13/14(2026-12-13) → 시험 결함 고친 뒤 병합 뒤 14/14(팀 보고)
 // 장비를 한 컨테이너의 루프백 주소로: NS1 .2 · NS2 .3 · CLI .4 · WEB .5 · CA .6 (named는 DNS 시험처럼 장비별 폴더에서 띄움)
 // 모범답안 "## 가-…"(DNS) = 파일만 모아 named 두 대 + CLI /etc/resolv.conf, "## 나-…·다-…"(PKI·웹) = 실제 경로에 적용(scp → cp, systemctl → apache2ctl)
 const COMPOSE = require('./compose');

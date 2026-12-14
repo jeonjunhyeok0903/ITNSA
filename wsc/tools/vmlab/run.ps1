@@ -20,7 +20,7 @@ if (-not (Get-Command pdftotext -ErrorAction SilentlyContinue)) {
   if ($pd) { $env:Path = "$pd;$env:Path" } else { Write-Host '⚠ pdftotext를 찾지 못했습니다 — 과제지가 PDF면 읽을 수 없습니다(과제지.md를 넣거나 Git for Windows 설치).' -ForegroundColor Yellow }
 }
 $Dir = (Resolve-Path -LiteralPath $Dir.TrimEnd('\', '.', ' ')).Path
-$cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $here 'config.json') | ConvertFrom-Json
+. (Join-Path $here 'cfg.ps1'); $cfg = Get-WscConfig $here   # config.json + 이 PC의 config.local.json
 $lab = Join-Path $Dir '랩'; New-Item -ItemType Directory -Force $lab | Out-Null
 $planF = Join-Path $lab '계획.json'; $stateF = Join-Path $lab '상태.json'
 $utf8 = New-Object Text.UTF8Encoding $false

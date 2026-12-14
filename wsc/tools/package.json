@@ -4,7 +4,10 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node test/run.js && node test/screen_cli.js",
+    "build": "node random_task.js --build",
+    "snapshot": "node test/snapshot.js",
+    "compare": "node test/compare.js"
   },
   "keywords": [],
   "author": "",

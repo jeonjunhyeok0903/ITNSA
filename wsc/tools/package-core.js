@@ -1357,6 +1357,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       if (!code.trim() && (it.cmds || []).length) code = rm(f.task, it.cmds.join('\n'));
       if (!code.trim() && !it.placeholder && !body.length) body.push({ t: `(원본 채점지의 명령·출력이 그림 — 기출솔루션/${f.task} [${it.no}] 검증 명령 참고)` });
       const cmds = new Set((it.cmds || []).map(c => rm(f.task, c).trim()));
+      if ((it.deb13 || []).length) body.push({ t: `(Debian 13.2 대체 명령 — 원본은 옛 데비안 환경을 가정함. 실검증 전. 원본: ${it.deb13.map(r => rm(f.task, r.from)).join(' / ')} → 출처.md)` });
       if (dev) body.push({ dev });
       for (const l of code.replace(/\s+$/, '').split('\n')) {
         const t = l.replace(/\s+$/, '');
@@ -1369,7 +1370,9 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     S.push({ grade });
 
     // ── 채점스크립트 ──
-    const L = [`# 2027 WSC 랜덤 조합 제${sec}과제 채점 스크립트 (seed ${res.seed})`, `# 원본 기출 채점 명령을 그대로 옮기고 주소만 새 대역으로 바꿈. 장비는 각 번호의 "# 장비:" 줄 참고`, ''];
+    const deb13 = flat.filter(f => (f.src.deb13 || []).length); // data/grading_deb13.js로 Debian 13 명령으로 바꾼 항목
+    const L = [`# 2027 WSC 랜덤 조합 제${sec}과제 채점 스크립트 (seed ${res.seed})`, `# 원본 기출 채점 명령을 그대로 옮기고 주소만 새 대역으로 바꿈. 장비는 각 번호의 "# 장비:" 줄 참고`,
+      ...(deb13.length ? [`# 단, ${deb13.map(f => f.no + '번').join('·')}은 옛 데비안 환경(rsyslog 로그 파일·isc-dhcp 리스·procfs 항목)을 가정한 줄을 Debian 13.2 명령으로 바꿈 — "# Debian 13 대체" 줄 아래(실검증 전, data/grading_deb13.js)`] : []), ''];
     for (const f of flat) {
       const it = f.src;
       L.push(`# ${f.no}번`);
@@ -1408,6 +1411,11 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       if (res.vmFit) O.push(`- 뽑기 단계에서 ${vmWant}대 안의 장비만 가리키는 요구사항을 골랐음: 요구사항 ${res.picks.length}개(목표 ${res.vmFit.wanted}개), 쓰는 장비 ${res.vmFit.hosts.map(k => k.replace('|', ' ')).join(', ') || '(기반 라우터만)'}`);
       if ((vmInfo.conflicts || []).length) { O.push('', '⚠ 한 요구사항이 가리키던 서로 다른 장비가 한 장비로 합쳐짐 — 이 요구사항은 손보거나 빼야 함', '', '| 기출 | 요구사항 | 원래 장비 | 합친 장비 |', '|---|---|---|---|'); vmInfo.conflicts.forEach(c => O.push(`| ${c.task} | ${c.title} | ${c.names.join(', ')} | ${c.to} |`)); }
       if (merges.length) { O.push((vmInfo.sameRole ? '- 덜 쓰인 장비를 같은 역할(라우터 / 방화벽 / ISP / 서버 / 클라이언트) 장비로 합침' : '- 덜 쓰인 장비를 같은 종류(라우터·방화벽·ISP / 서버 / 클라이언트) 장비로 합침') + '(이름·주소를 합친 장비 것으로 바꿈) → 같은 서비스가 겹치거나 역방향 레코드·포트가 부딪히는지 확인 필요', '', '| 기출 | 원래 장비 | 합친 장비 |', '|---|---|---|'); merges.forEach(([t, a, b]) => O.push(`| ${t} | ${a} | ${b} |`)); }
+    }
+    if (deb13.length) {
+      O.push('', '## Debian 13.2에 맞게 바꾼 채점 명령 (data/grading_deb13.js — 실검증 전)', '', '원본 채점 명령이 옛 데비안(rsyslog 로그 파일·isc-dhcp 리스 파일)을 가정해 Debian 13.2 기본 설치에서는 빈 출력이 나오는 줄만 바꿈. 과제지 문장은 그대로.', '', '| 새 번호 | 출처 | 원본 명령 | 바꾼 명령 | 이유 |', '|---|---|---|---|---|');
+      const cell = s => String(s).replace(/\|/g, '\\|');
+      for (const f of deb13) for (const r of f.src.deb13) O.push(`| ${f.no} | ${f.task} ${f.src.no}번 | \`${cell(rm(f.task, r.from))}\` | ${r.to.length ? r.to.map(t => '`' + cell(rm(f.task, t)) + '`').join('<br>') : '(뺌)'} | ${cell(r.why)} |`);
     }
     O.push('', '## 시간·배점 균형 (추정)', '', `- 채점 항목 ${balance.items}개, 예상 소요 ${balance.estMin}분(경기시간의 ${Math.round(balance.ratio * 100)}%), 항목당 ${balance.perItem}점 (${sec}과제 기출 평균 ${balance.avgPerItem}점)`, ...balance.warn.map(w => '- ⚠ ' + w));
     const mergedSet = new Set(merges.map(m => m[0] + '|' + m[1].toLowerCase()));

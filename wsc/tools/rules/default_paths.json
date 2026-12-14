@@ -188,6 +188,14 @@
    "why": "커널 md(RAID) procfs 항목 — 경로는 커널이 정함"
   },
   {
+   "path": "/proc/sys/net/netfilter/nf_conntrack_count",
+   "why": "커널 sysctl 항목 — nf_conntrack 모듈이 올라오면 생김(커널 문서 networking/nf_conntrack-sysctl, procfs 설정과 무관). data/grading_deb13.js 2020-1 36번이 씀. 2026-12-14 추가, Debian 13 VM 실확인 전"
+  },
+  {
+   "path": "/var/lib/kea/kea-leases4.csv",
+   "why": "Kea DHCPv4 memfile 리스 파일 기본 경로(Kea ARM lease-database memfile 기본값, 데비안 kea-dhcp4-server 패키지 /var/lib/kea). Debian 13의 DHCP 서버는 Kea. data/grading_deb13.js 2020-1 8·9번이 씀. 2026-12-14 추가, Debian 13 VM 실확인 전"
+  },
+  {
    "path": "C:\\Windows\\System32\\calc.exe",
    "why": "Windows 기본 파일(계산기 실행 파일) — Windows 11·Server 2025 기본 설치에 있음. 2025-2 채점 14번이 WIN-CLIENT1에서 Copy-Item 원본으로만 씀(학생이 만들 파일 아님). 측정 보정 2026-12-11"
   }

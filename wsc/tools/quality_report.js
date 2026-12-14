@@ -173,6 +173,7 @@ function measure(sec, seed) {
       if (COMMON.test(n.split('.')[0]) && !/\./.test(n)) {
         if (new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\.[a-z0-9-]+\\.[a-z]`, 'i').test(body) || new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(n)}\\s*${DEV_NOUN}`).test(body)) refs.add(n);
         else if (COMMON_DEV.test(n) && isPresent(n) && new RegExp(`(^|[^A-Za-z0-9_.=/:-])${reEsc(n)}(?=\\s*(?:에|의|는|은|이|가|를|와|과|로|<|│|$))`, 'm').test(body)) refsB.add(n);
+        else if (COMMON_DEV.test(n) && isPresent(n) && new RegExp(`<t[dh][^>]*>\\s*${reEsc(n)}\\s*</t[dh]>`).test(lf.body)) refsB.add(n); // 측정 보정(2026-12-14): 표 칸 하나가 통째로 장비 이름(Device 열의 DC·ISP)이면 장비 언급. 위 줄의 '<' 조건은 body에서 태그를 먼저 지워 맞을 수 없었음 — 표 HTML이 남은 lf.body에서 봄
       }
       else if (word(n).test(body)) refs.add(n);
       else if (isPresent(n) && new RegExp(`\\(\\s*${reEsc(n)}(?:\\.[A-Za-z0-9.-]+)?\\s*\\)`, 'i').test(lf.title)) refsB.add(n); // 측정 보정: 제목 끝 담당 장비 표시 "(file-srv.vdi.local)"는 대소문자 무시

@@ -223,7 +223,7 @@
   </section>
 
   <section id="tab-blk" class="hidden">
-    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <b>복합 과제</b>를 고르면 세 서비스를 한 네트워크로 묶은 과제(웹은 DNS로 이름을 풀고, HTTPS 인증서는 CA가 발급)가 나옵니다. <span class="badge unv" title="2026-12-13 Debian 13.2 VM 한 대에서 tools/blocks_test.js로 정답 O·답안 없음 X·오답 시험: dns 13/13, web 15/15, pki 15/15, 복합 13/14(실패 1건은 시험 결함 — 고쳤고 다시 돌리지 않음). 장비 여러 대를 루프백 주소로 흉내 낸 시험이며 scp는 cp로 대신했습니다. 실제 여러 대 VM 랩·Docker·scp 단계는 확인하지 않았습니다.">단일 장비 시험(Debian 13.2) · VM 랩 실검증 전</span>
+    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <b>복합 과제</b>를 고르면 세 서비스를 한 네트워크로 묶은 과제(웹은 DNS로 이름을 풀고, HTTPS 인증서는 CA가 발급)가 나옵니다. <span class="badge unv" title="단일 블록: Debian 13.2 VM 한 대에서 tools/blocks_test.js(장비를 루프백 주소로 흉내) 통과 — 병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고). 복합 과제: PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 단일 블록과 복합의 다른 난이도·seed는 여러 대 VM 랩에서 풀어 본 기록이 없고, Docker 실행도 안 함.">단일 장비 시험 통과 · 복합 상 seed 1은 VM 5대 37/37</span>
       <div class="steps"><span>① 서비스를 고릅니다</span><span>② 난이도를 고릅니다</span><span>③ <b>블록 과제 만들기</b> → 아래에서 미리보고 내려받습니다</span></div></div>
     <div class="panel">
       <div class="field"><label>서비스</label><div class="opts" id="bkSvc" role="group" aria-label="서비스"></div></div>
@@ -234,7 +234,7 @@
       <div class="pick" id="bkPick" aria-live="polite"></div>
       <div class="actions stick"><button class="btn" id="bkGo">블록 과제 만들기</button></div>
       <div class="alerts" id="bkMsg" role="alert"></div>
-      <details class="help"><summary>명령줄로 같은 과제 만들기 · 점검 상태</summary><div>seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js) 통과. 실제 서비스 시험(tools/blocks_test.js)은 2026-12-13 Debian 13.2 VM 한 대에서 장비를 루프백 주소로 흉내 내어 돌렸습니다 — dns 13/13, web 15/15, pki 15/15, 복합 13/14(실패 1건은 시험 결함으로 고쳤고 다시 돌리지 않음). 실제 여러 대 VM 랩, Docker, 복합 과제의 scp(CA → WEB·CLI) 단계는 확인하지 않았습니다.</div></details>
+      <details class="help"><summary>명령줄로 같은 과제 만들기 · 점검 상태</summary><div>seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js) 통과. 실제 서비스 시험(tools/blocks_test.js)은 Debian 13.2 VM 한 대에서 장비를 루프백 주소로 흉내 내어 돌림 — 병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고). 복합 과제는 PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 그 밖의 난이도·seed와 단일 블록은 여러 대 VM 랩에서 풀어 본 기록이 없고, Docker에서도 돌리지 않았습니다.</div></details>
     </div>
     <div class="panel pkg hidden" id="bkPkg">
       <h3><span id="bkTitle">서비스 블록 과제</span> <span class="badge unv" id="bkBadge">단일 장비 시험 통과(Debian 13.2) · VM 랩 실검증 전</span></h3>
@@ -283,7 +283,7 @@
   const SEC = { 1: '1과제 Linux', 2: '2과제 Windows', 3: '3과제 Network', 4: '4과제 Secret(PT)' };
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 ${D.built}`;
+  $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 버전 ${D.ver || D.built}`; // ver = 데이터 내용 해시(빌드 날짜가 아님)
   const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500); };
   // 탭 안에 남는 안내(토스트는 금방 사라져 놓치기 쉬움). kind: warn(주황)·info(회색)·ok(초록), 빈 글 = 지움
   const say = (box, text, kind) => { $(box).innerHTML = text ? '<div class="alert ' + (kind || 'warn') + '">' + (kind === 'ok' || kind === 'info' ? '' : '⚠ ') + esc(text) + '</div>' : ''; };
@@ -601,7 +601,7 @@
     }
     if (CMP) {
       const full = bkInfo('compose', '상');
-      const c = opt($('bkSvc'), bs.svc === 'compose', `<div class="t">복합 과제 — DNS · 인증기관 · 웹을 한 네트워크로 <span class="badge unv" title="Debian 13.2 VM 한 대에서 장비 5대를 루프백 주소로 흉내 낸 시험 13/14(2026-12-13) — 실패 1건은 시험 결함으로 고쳤고 다시 돌리지 않음. scp는 cp로 대신해 확인 안 함, 실제 5대 VM 랩 실검증 전">단일 장비 시험 13/14(Debian 13.2) · 5대 VM 실검증 전</span></div><div class="d"><span class="flow">가. DNS → 나. 인증기관(PKI) → 다. 웹</span> 순서로 구성 · 같은 도메인·대역·장비를 쓰고, 웹은 DNS로 이름을 풀며 HTTPS 인증서는 CA의 루트 인증기관이 발급합니다(앞 서비스가 틀리면 뒤 항목도 틀릴 수 있음).</div><div class="n">장비 ${esc(full.dev.join(' · '))}</div>`, () => { bs.svc = 'compose'; drawBlk(); });
+      const c = opt($('bkSvc'), bs.svc === 'compose', `<div class="t">복합 과제 — DNS · 인증기관 · 웹을 한 네트워크로 <span class="badge unv" title="PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 다른 난이도·seed는 VM 랩에서 풀어 본 기록 없음 — 병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고)">VM 5대 실검증 37/37(상 seed 1)</span></div><div class="d"><span class="flow">가. DNS → 나. 인증기관(PKI) → 다. 웹</span> 순서로 구성 · 같은 도메인·대역·장비를 쓰고, 웹은 DNS로 이름을 풀며 HTTPS 인증서는 CA의 루트 인증기관이 발급합니다(앞 서비스가 틀리면 뒤 항목도 틀릴 수 있음).</div><div class="n">장비 ${esc(full.dev.join(' · '))}</div>`, () => { bs.svc = 'compose'; drawBlk(); });
       c.classList.add('wide'); c.dataset.k = 'scompose';
     }
     for (const l of ['하', '중', '상']) {
@@ -621,8 +621,9 @@
     say('bkMsg', '');
     const r = bs.r;
     $('bkPkg').classList.remove('hidden');
-    // 검증 수준 배지: 단일 블록 = Debian 13.2 단일 장비 시험 통과, 복합 = 13/14(시험 결함 고침, 재실행 전) — 둘 다 여러 대 VM 랩은 아님
-    $('bkBadge').textContent = bs.svc === 'compose' ? '단일 장비 시험 13/14(Debian 13.2) · 5대 VM 실검증 전' : '단일 장비 시험 통과(Debian 13.2) · VM 랩 실검증 전';
+    // 검증 수준 배지: 단일 블록 = Debian 13.2 단일 장비 시험 통과(여러 대 VM 랩 기록 없음), 복합 = 상 seed 1만 VM 5대 37/37(팀 보고) — 그 과제가 아니면 단일 장비 시험만
+    $('bkBadge').textContent = bs.svc === 'compose' ? (bs.lv === '상' && bs.seed === 1 ? 'VM 5대 실검증 37/37(이 과제: 상 seed 1)' : '단일 장비 시험 통과 · VM 5대 실검증은 상 seed 1만')
+      : '단일 장비 시험 통과(Debian 13.2) · VM 랩 실검증 전';
     $('bkTitle').textContent = bs.svc === 'compose' ? `복합 과제 DNS → 인증기관 → 웹 (난이도 ${bs.lv}, seed ${seed})` : `${r.block.name} 연습 과제 (난이도 ${bs.lv}, seed ${seed})`;
     $('bkMeta').innerHTML = `폴더 이름 <b>${esc(slugOf(bs.svc, bs.lv, seed))}</b>`
       + (bs.svc === 'compose' ? ` · 도메인 <b>${esc(r.shared.domain)}</b> · 대역 ${esc(r.shared.net)}.0/24 · 의존 채점 ${Object.keys(r.deps).length}항목(채점기준표 "의존" 칸)` : '') + ` · 장비 ${r.block.devices.length}대 (${esc(r.block.devices.map(d => d.name + ' ' + d.ip).join(', '))}) · 요구사항 ${r.block.sections.reduce((a, s) => a + s.req.length, 0)}개 · 채점 ${r.block.sections.reduce((a, s) => a + s.checks.length, 0)}항목 · ${r.total}점 · 예상 ${r.minutes}분 · 같은 과제 명령줄: <code>${esc(cliOf(bs.svc, bs.lv, seed))}</code>`;
