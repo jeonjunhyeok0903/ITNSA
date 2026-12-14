@@ -18,6 +18,13 @@
 - 2025년 폴더는 `2025년 전국/샘플`이며 파일명이 "2026 지방 ..."이어도 내용은 **2025 전국 샘플 과제**다 (data/catalog.json 참고).
 - 기본 암호 관례: `Skill39**` (기출 관례). 관리자 root/Administrator, 기본 사용자 sysop.
 
+## 협업 (2026-12-14 — 두 사람이 같이 고침, 자세히 CONTRIBUTING.md)
+- GitHub Flow: main 직접 push 금지 → 브랜치(`feat/`·`fix/`·`docs/`·`chore/`·`data/`) → PR → 다른 사람이 병합(merge commit). 커밋 머리말 과제 내용 개선·화면 개선·점검 도구·측정 보정·풀이 랩·문서
+- 올리기 전 `cd tools && npm test`(회귀 테스트·블록 점검·화면=CLI). 생성기·블록·복합·data를 바꾸면 `npm run build` 결과를 같이 커밋 — 빌드 파일은 손으로 고치지 않고, 충돌 나면 main을 받은 뒤 다시 빌드(빌드는 결정적: 날짜 대신 데이터 버전 해시)
+- 랜덤 패키지에 영향이 있을 수 있으면 `node tools/test/snapshot.js` 전·후 → `node tools/test/compare.js`(출력이 안 바뀌어야 하면 `--strict`). PR마다 GitHub Actions가 npm test와 빌드 일치를 봄
+- 생성기는 MySW "WSC" 메뉴에 배포됨(저장소 주인이 main을 복사, MySW 쪽은 그쪽 담당): HTML 하나, 외부 스크립트·폰트·이미지·API 금지, 4.4MB 이하, 로그인 정보·쿠키·저장소·바깥 페이지 접근 금지
+- 풀이 랩 PC별 경로는 `tools/vmlab/config.local.json`(커밋 안 함, 예시 config.local.example.json)
+
 ## 섹션
 | 과제 | 이름 | 플랫폼 | 시간 | 배점 관례 |
 |---|---|---|---|---|
