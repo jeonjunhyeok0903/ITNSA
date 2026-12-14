@@ -321,10 +321,12 @@ function build(p, level) {
 
   // 복합: 자체 서명 대신 나. 인증기관의 루트 인증기관이 발급한 서버 인증서를 WEB으로 복사해 쓰고, CLI는 루트 인증서를 신뢰한다
   const tlsReq = C ? [`"${fqdn}"는 HTTPS로 서비스합니다. 인증서는 나. 인증기관의 루트 인증기관이 발급한 서버 인증서("${C.R}/certs/${C.host}.crt", 개인 키 "${C.R}/private/${C.host}.key")를 WEB의 "${crt}"(개인 키 "${key}")로 복사해 사용합니다.`,
-    `CLI는 루트 인증서("${C.R}/certs/ca.crt")를 "${C.cliCa}"로 복사하고 update-ca-certificates로 신뢰하는 인증기관에 등록합니다(ca-certificates 패키지).`]
+    `CLI는 루트 인증서("${C.R}/certs/ca.crt")를 "${C.cliCa}"로 복사하고 update-ca-certificates로 신뢰하는 인증기관에 등록합니다(ca-certificates 패키지).`,
+    // 파일을 옮기는 방법이 과제지에 없으면 막힐 수 있어 전제 조건을 밝힘(복합만, 2026-12-14)
+    'CA에서 WEB·CLI로 인증서 파일을 옮길 수 있도록 WEB·CLI에 openssh-server를 설치하고 sysop 계정으로 scp 접속을 허용합니다(CA에는 openssh-client). 다른 방법으로 옮겨도 됩니다.']
     : [`"${fqdn}"는 HTTPS로 서비스합니다. 인증서는 CN과 주체 대체 이름(SAN)이 "${fqdn}"인 자체 서명 인증서를 "${crt}"(개인 키 "${key}")에 만들어 사용합니다.`];
-  const tlsAnswer = C ? ['#### CA',
-    sh(`# 파일 복사 예시(scp, WEB·CLI에 openssh-server 필요 — 다른 방법으로 옮겨도 됨)\nscp ${C.R}/certs/${C.host}.crt ${C.R}/private/${C.host}.key sysop@${p.web}:/tmp/\nscp ${C.R}/certs/ca.crt sysop@${p.cli}:/tmp/${C.org}-RootCA.crt`),
+  const tlsAnswer = C ? ['#### WEB', sh('DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-server'), '#### CA',
+    sh(`DEBIAN_FRONTEND=noninteractive apt-get install -y openssh-client\n# 파일 복사 예시(scp — CLI의 openssh-server는 가. DNS에서 DNS 서버를 바꾸기 전에 설치. 다른 방법으로 옮겨도 됨)\nscp ${C.R}/certs/${C.host}.crt ${C.R}/private/${C.host}.key sysop@${p.web}:/tmp/\nscp ${C.R}/certs/ca.crt sysop@${p.cli}:/tmp/${C.org}-RootCA.crt`),
     '#### WEB', sh(`mkdir -p /etc/ssl/web ${root}/admin\ninstall -m 644 /tmp/${C.host}.crt ${crt}\ninstall -m 600 /tmp/${C.host}.key ${key}\nrm -f /tmp/${C.host}.key\na2enmod ssl\nhtpasswd -bc /etc/apache2/.htpasswd ${p.user} 'Skill39**'`),
     '#### CLI', sh(`DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates\ninstall -m 644 /tmp/${C.org}-RootCA.crt ${C.cliCa}\nupdate-ca-certificates`), '#### WEB']
     : ['#### WEB', sh(`mkdir -p /etc/ssl/web ${root}/admin\nopenssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout ${key} -out ${crt} -subj "/CN=${fqdn}" -addext "subjectAltName=DNS:${fqdn}"\na2enmod ssl\nhtpasswd -bc /etc/apache2/.htpasswd ${p.user} 'Skill39**'`)];

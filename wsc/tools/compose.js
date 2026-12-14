@@ -53,10 +53,12 @@ function render(levelName, seed, override, rng) {
   // NS1은 재귀 질의를 안 하므로(recursion no) CLI 패키지(다. 웹에서 쓰는 curl·openssl·ca-certificates)는 DNS 서버를 바꾸기 전에 설치 — 표본 점검에서 찾은 순서 모순
   // 구성표에 장비가 없는 DNS 이름(기타 호스트·mail)은 레코드만 등록한다고 밝힘
   const other = S.dns.hosts[2].name;
+  // 중 이상: CA → CLI 인증서 복사(scp)를 받으려면 CLI에 openssh-server가 필요 — DNS 서버를 바꾸기 전에 같이 설치(2026-12-14)
+  const cliPkgs = ['curl', 'openssl', 'ca-certificates', ...(level >= 2 ? ['openssh-server'] : [])];
   built[0].b.sections[0] = { ...d0, req: [...d0.req,
     `"${other}.${S.domain}"·"mail.${S.domain}"은 구성표에 장비가 없는 이름이며 DNS 레코드만 등록합니다.`,
-    `CLI의 DNS 서버(/etc/resolv.conf)는 NS1(${S.ns1}) 하나로 설정합니다. 다. 웹의 일부 채점은 CLI가 이 설정으로 "${S.fqdn}"을 풀어 접속합니다. NS1은 외부 이름을 풀지 않으므로 CLI에 필요한 패키지(bind9-dnsutils, curl, openssl, ca-certificates)는 DNS 서버를 바꾸기 전에 설치합니다.`],
-    answer: () => [...a0(), '#### CLI', '```bash\n# NS1은 재귀 질의를 하지 않으므로 다. 웹에서 쓸 도구를 먼저 설치\nDEBIAN_FRONTEND=noninteractive apt-get install -y curl openssl ca-certificates\n```',
+    `CLI의 DNS 서버(/etc/resolv.conf)는 NS1(${S.ns1}) 하나로 설정합니다. 다. 웹의 일부 채점은 CLI가 이 설정으로 "${S.fqdn}"을 풀어 접속합니다. NS1은 외부 이름을 풀지 않으므로 CLI에 필요한 패키지(bind9-dnsutils, ${cliPkgs.join(', ')})는 DNS 서버를 바꾸기 전에 설치합니다.`],
+    answer: () => [...a0(), '#### CLI', '```bash\n# NS1은 재귀 질의를 하지 않으므로 다. 웹에서 쓸 도구를 먼저 설치\nDEBIAN_FRONTEND=noninteractive apt-get install -y ' + cliPkgs.join(' ') + '\n```',
       '`/etc/resolv.conf`\n```\nnameserver ' + S.ns1 + '\n```'] };
 
   // 장비 합치기: 같은 이름은 한 번(서비스 칸은 처음 것, CLI = Client)
