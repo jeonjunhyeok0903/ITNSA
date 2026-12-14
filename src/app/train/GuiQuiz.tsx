@@ -59,7 +59,10 @@ export default function GuiQuiz({ problem, mode, pool, onRestart, nextHref, next
     if (step?.click === undefined) return;
     const key = (e: KeyboardEvent) => {
       const c = choices[index][Number(e.key) - 1];
-      if (c && !e.ctrlKey && !e.altKey && !e.metaKey) answer(c);
+      if (!c || e.ctrlKey || e.altKey || e.metaKey) return;
+      // 다음 단계가 입력 칸이면 이 숫자가 그 칸에 찍히지 않게 한다
+      e.preventDefault();
+      answer(c);
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);

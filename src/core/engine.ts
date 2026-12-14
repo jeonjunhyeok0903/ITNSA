@@ -116,6 +116,8 @@ export interface LineResult {
   group: string;
   /** 틀렸을 때 사용자가 넣은 비슷한 설정 */
   got?: string;
+  /** 줄의 일부만 되어 있을 때, 아직 없는 설정 */
+  lacks?: string[];
 }
 export interface GradeResult {
   lines: LineResult[];
@@ -209,16 +211,18 @@ export function grade(problem: Problem, make: SimFactory, user: Simulator): Grad
     const miss = needs.filter((n) => (n.remove ? mine.has(n.fact.key) : !mine.has(n.fact.key)));
     if (!miss.length) return { item, status: needs.some((n) => bad.has(n.fact.key)) ? "order" : "ok", group };
     let best: Fact | undefined;
+    let paired: Fact | undefined;
     let bestLike = 0.3;
     for (const n of miss) {
       if (n.remove) continue;
       for (const e of unused) {
         const like = e.group === n.fact.group ? likeness(e.text, n.fact.text) : 0;
-        if (like > bestLike) [best, bestLike] = [e, like];
+        if (like > bestLike) [best, bestLike, paired] = [e, like, n.fact];
       }
     }
     if (best) unused.delete(best);
-    return { item, status: best ? "wrong" : "missing", group, got: best?.text };
+    const lacks = miss.length < needs.length ? miss.filter((n) => !n.remove && n.fact !== paired).map((n) => n.fact.text) : [];
+    return { item, status: best ? "wrong" : "missing", group, got: best?.text, lacks: lacks.length ? lacks : undefined };
   });
   const scored = lines.filter((l) => l.status !== "none");
   return { lines, score: scored.filter((l) => l.status === "ok").length, total: scored.length, extra: [...unused] };

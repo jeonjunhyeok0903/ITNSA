@@ -483,7 +483,7 @@ export const BASE_FILES: Record<string, string> = {
   "/etc/os-release": lines('PRETTY_NAME="Debian GNU/Linux 13 (trixie)"', 'NAME="Debian GNU/Linux"', 'VERSION_ID="13"', 'VERSION="13 (trixie)"', "VERSION_CODENAME=trixie", "DEBIAN_VERSION_FULL=13.2", "ID=debian"),
   "/etc/issue": "Debian GNU/Linux 13 \\n \\l\n\n",
   "/etc/issue.net": "Debian GNU/Linux 13\n",
-  "/etc/motd": lines("", "The programs included with the Debian GNU/Linux system are free software;", "the exact distribution terms for each program are described in the", "individual files in /usr/share/doc/*/copyright."),
+  "/etc/motd": "\nDebian GNU/Linux comes with ABSOLUTELY NO WARRANTY.\n",
   "/etc/network/interfaces": lines("# This file describes the network interfaces available on your system", "# and how to activate them. For more information, see interfaces(5).", "", "source /etc/network/interfaces.d/*", "", "# The loopback network interface", "auto lo", "iface lo inet loopback", "", "# The primary network interface", "allow-hotplug ens33", "iface ens33 inet dhcp"),
   "/etc/hosts": lines("127.0.0.1\tlocalhost", "127.0.1.1\tdebian", "", "# The following lines are desirable for IPv6 capable hosts", "::1     localhost ip6-localhost ip6-loopback", "ff02::1 ip6-allnodes", "ff02::2 ip6-allrouters"),
   "/etc/host.conf": "multi on\n",

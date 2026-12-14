@@ -159,7 +159,14 @@ describe("채점", () => {
     const r = grade(p, makeSim, sim);
     expect(r.lines.filter((l) => l.status !== "ok" && l.status !== "none").map((l) => `${l.status} ${l.item.text}`)).toEqual([]);
   });
-  it("암호가 다르면 그 줄만 틀린다", () => {
+  it("일부 옵션만 빠지면 무엇이 빠졌는지 알려준다", () => {
+    const q = BUILTIN.find((x) => x.id === "sample-win-share")!;
+    const sim = startSim(q, makeSim);
+    for (const l of q.answer as string[]) sim.exec(l.replace(" -FolderEnumerationMode AccessBased", ""));
+    const bad = grade(q, makeSim, sim).lines.filter((l) => l.status !== "ok" && l.status !== "none");
+    expect(bad.map((l) => [l.status, l.lacks])).toEqual([["missing", ["-FolderEnumerationMode AccessBased"]]]);
+  });
+  it("옵션 값이 다르면 그 줄만 틀린다", () => {
     const q = BUILTIN.find((x) => x.id === "sample-win-dhcp")!;
     const sim = startSim(q, makeSim);
     for (const l of q.answer as string[]) sim.exec(l.replace("-Router 192.168.10.1 ", "-Router 192.168.10.254 "));

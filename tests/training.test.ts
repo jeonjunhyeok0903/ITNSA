@@ -133,6 +133,14 @@ describe("문제 파일", () => {
     expect(loadCustom()).toHaveLength(1);
     expect(mergeProblems(BUILTIN, loadCustom()).find((x) => x.id === "x1")?.title).toBe("새 제목");
   });
+  it("오답을 저장해도 문제 객체는 그대로다 (훈련 화면이 초기화되지 않게)", () => {
+    addCustom([p]);
+    const before = loadCustom();
+    addWrong([{ problemId: "x1", index: 0, text: "enable", context: "", got: "x" }]);
+    expect(loadCustom()).toBe(before);
+    addCustom([{ ...p, title: "바뀜" }]);
+    expect(loadCustom()[0].title).toBe("바뀜");
+  });
   it("잘못된 파일은 이유를 알려준다", () => {
     expect(parseProblemFile("{").errors.length).toBeGreaterThan(0);
     const r = parseProblemFile(JSON.stringify({ problems: [{ id: "a", track: "mac", title: "t", category: "c", description: "", answer: [] }] }));

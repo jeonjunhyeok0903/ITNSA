@@ -34,6 +34,15 @@ export function load<T>(key: string, init: T): T {
   }
 }
 
+/** 저장된 글자 그대로. 내용이 바뀌었는지 비교할 때 쓴다 */
+export function loadRaw(key: string): string | null {
+  try {
+    return kv.getItem(PREFIX + key);
+  } catch {
+    return null;
+  }
+}
+
 const listeners = new Set<() => void>();
 let version = 0;
 /** 저장 내용이 바뀔 때 알림 (React useSyncExternalStore용) */

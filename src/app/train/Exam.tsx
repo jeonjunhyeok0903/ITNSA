@@ -171,6 +171,12 @@ function Result({ result }: { result: GradeResult }) {
                       입력한 값: <span className="code text-bad">{l.got}</span>
                     </p>
                   )}
+                  {l.lacks && (
+                    <p className="text-xs text-muted">
+                      빠진 설정: <span className="code text-bad">{l.lacks.slice(0, 4).join(" · ")}</span>
+                      {l.lacks.length > 4 && ` 외 ${l.lacks.length - 4}개`}
+                    </p>
+                  )}
                   {l.status === "order" && <p className="text-xs text-warn">줄은 맞지만 앞뒤 순서가 정답과 다릅니다.</p>}
                 </div>
               </div>

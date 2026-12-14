@@ -9,9 +9,9 @@ import { BUILTIN } from "@/modules";
 const useVersion = () => useSyncExternalStore(subscribe, storeVersion);
 
 export function useProblems() {
-  const v = useVersion();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- v가 바뀌면 다시 읽는다
-  return useMemo(() => mergeProblems(BUILTIN, loadCustom()), [v]);
+  useVersion();
+  const custom = loadCustom();
+  return useMemo(() => mergeProblems(BUILTIN, custom), [custom]);
 }
 export function useNotes() {
   const v = useVersion();
