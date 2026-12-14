@@ -18,7 +18,7 @@ export default function App() {
   let body;
   if (page === "track" && trackInfo(arg)) body = <TrackPage info={trackInfo(arg)!} problems={problems.filter((p) => p.track === arg)} />;
   else if (page === "free" && trackInfo(arg)) body = <FreePage key={arg} info={trackInfo(arg)!} device={sub} />;
-  else if (problem) body = <ProblemPage key={problem.id} problem={problem} mode={sub} />;
+  else if (problem) body = <ProblemPage key={problem.id} problem={problem} problems={problems} mode={sub} />;
   else if (page === "notes") body = <NotesPage problems={problems} />;
   else if (page === "manage") body = <ManagePage problems={problems} />;
   else body = <Home problems={problems} />;

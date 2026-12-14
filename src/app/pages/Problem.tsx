@@ -4,11 +4,12 @@ import type { Mode, Problem } from "@/core/types";
 import { trackInfo } from "@/modules";
 import Drill from "../train/Drill";
 import Exam from "../train/Exam";
+import GuiQuiz from "../train/GuiQuiz";
 import { LEVEL, MODE_LABEL } from "./Track";
 
 const MODES: Mode[] = ["follow", "blank", "exam"];
 
-export default function ProblemPage({ problem, mode: raw }: { problem: Problem; mode?: string }) {
+export default function ProblemPage({ problem, problems, mode: raw }: { problem: Problem; problems: Problem[]; mode?: string }) {
   const mode = MODES.includes(raw as Mode) ? (raw as Mode) : "follow";
   const info = trackInfo(problem.track)!;
   const [run, setRun] = useState(0);
@@ -38,7 +39,7 @@ export default function ProblemPage({ problem, mode: raw }: { problem: Problem; 
           ))}
         </nav>
       </header>
-      {mode === "exam" ? <Exam key={key} {...common} /> : <Drill key={key} mode={mode} {...common} />}
+      {problem.type === "gui" ? <GuiQuiz key={key} mode={mode} pool={problems} {...common} /> : mode === "exam" ? <Exam key={key} {...common} /> : <Drill key={key} mode={mode} {...common} />}
     </div>
   );
 }

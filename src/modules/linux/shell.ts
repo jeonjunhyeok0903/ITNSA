@@ -1,22 +1,11 @@
 /** bash 실행기. 질문하거나 편집기를 여는 명령이 있어 전부 제너레이터로 돈다. */
-import type { ScreenApp } from "@/core/types";
+import { EOF, type Question, type Run } from "@/core/repl";
 import { lit, parse, type AndOr, type Command, type List, type Part, type Pipeline, type Redir, SyntaxErr, type Word } from "./parser";
 import type { System } from "./system";
 import { FsError, normalize } from "./vfs";
 
-/** 명령이 사용자에게 바라는 것: 한 줄 입력, 또는 전체 화면 프로그램이 끝날 때까지 기다리기 */
-export interface Question {
-  prompt: string;
-  hidden?: boolean;
-  /** 이 질문의 답으로 볼 수 있는 입력. 정답 스크립트가 답을 생략했는지 판단할 때 쓴다 */
-  accepts?: RegExp;
-  def?: string;
-}
-export type Ask = Question | { screen: ScreenApp };
-export type Run<T = number> = Generator<Ask, T, string>;
+export { EOF, type Ask, type Question, type Run } from "@/core/repl";
 export type Cmd = (c: Ctx) => Run | number | void;
-
-export const EOF = "\x04";
 
 interface Stdin {
   text: string;

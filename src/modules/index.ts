@@ -5,8 +5,10 @@ import type { Problem, Track } from "@/core/types";
 import cml from "@/data/cisco-cml.json";
 import pt from "@/data/cisco-pt.json";
 import linux from "@/data/linux.json";
+import windows from "@/data/windows.json";
 import { createCisco, DEVICES } from "./cisco";
 import { createLinux, LINUX_DEVICES } from "./linux";
+import { createWindows, WINDOWS_DEVICES } from "./windows";
 
 export interface TrackInfo {
   id: Track;
@@ -27,6 +29,7 @@ export const TRACK_LIST: TrackInfo[] = [
   { id: "cisco-cml", label: "Cisco CML", exam: "3과제", icon: "router", summary: "IOSv · IOSvL2 명령어", devices: DEVICES.cml, make: createCisco, samples: samples(cml) },
   { id: "cisco-pt", label: "Cisco PT", exam: "4과제", icon: "switch", summary: "Packet Tracer 명령어", devices: DEVICES.pt, make: createCisco, samples: samples(pt) },
   { id: "linux", label: "Linux", exam: "1과제", icon: "terminal", summary: "Debian 13 셸 · 설정 파일", devices: LINUX_DEVICES, make: createLinux, samples: samples(linux) },
+  { id: "windows", label: "Windows", exam: "2과제", icon: "window", summary: "Server 2025 PowerShell · GUI 순서", devices: WINDOWS_DEVICES, make: createWindows, samples: samples(windows) },
 ];
 
 export const trackInfo = (id: string) => TRACK_LIST.find((t) => t.id === id);

@@ -1,29 +1,24 @@
 /** Linux(Debian 13) 시뮬레이터 */
-import type { Fact, Problem, ScreenApp, Simulator } from "@/core/types";
+import { Repl, squash } from "@/core/repl";
+import type { Fact, Problem, Simulator } from "@/core/types";
 import { canonicalLine, commandNames, isQueryLine } from "./canonical";
 import { lineStatements } from "./conf";
 import { PACKAGES } from "./packages";
 import { Incomplete, parse, SyntaxErr, type List } from "./parser";
-import { EOF, Shell, type Ask, type Question, type Run } from "./shell";
+import { Shell } from "./shell";
 import { COMMAND_NAMES, System } from "./system";
 import { dirname, normalize } from "./vfs";
 
-const squash = (s: string) => s.trim().replace(/\s+/g, " ");
 const QUIET_CODES = new Set([0, 3]);
 
-export class LinuxSim implements Simulator {
+export class LinuxSim extends Repl<number> implements Simulator {
   readonly sys: System;
   readonly sh: Shell;
-  failed = false;
-  private buf = "";
-  private gen: Run | null = null;
-  private question: Question | null = null;
-  private app: ScreenApp | null = null;
-  private out = "";
   private erred = false;
   private learned = new Set<string>();
 
   constructor(env: Problem["env"] = {}) {
+    super();
     this.sys = new System(env);
     this.sh = new Shell(this.sys);
   }
@@ -40,21 +35,7 @@ export class LinuxSim implements Simulator {
     const cwd = this.sh.cwd === home ? "~" : this.sh.cwd.startsWith(home + "/") && home !== "/" ? "~" + this.sh.cwd.slice(home.length) : this.sh.cwd;
     return `${user}@${this.sys.hostname.split(".")[0]}:${cwd}${user === "root" ? "#" : "$"} `;
   }
-  get hideInput() {
-    return !!this.question?.hidden;
-  }
-  get screen(): ScreenApp | null {
-    this.sync();
-    return this.app;
-  }
-  /** 여러 줄 명령을 입력하는 중이거나 질문에 답하는 중 */
-  get pending() {
-    return !!this.buf || !!this.gen;
-  }
-
-  exec(line: string): string {
-    this.sync();
-    if (this.question) return this.pump(line);
+  protected submit(line: string): string {
     if (!this.buf && line.trim()) this.sh.history.push(line);
     this.failed = this.erred = false;
     const text = this.buf ? `${this.buf}\n${line}` : line;
@@ -79,7 +60,7 @@ export class LinuxSim implements Simulator {
       return "";
     }
     const out = (s: string) => void (this.out += s);
-    this.gen = this.sh.run(list, {
+    return this.start(this.sh.run(list, {
       in: { text: "", pos: 0, tty: true },
       out,
       err: (s) => {
@@ -87,84 +68,22 @@ export class LinuxSim implements Simulator {
         out(s);
       },
       tty: true,
-    });
-    return this.pump("");
+    }));
   }
 
-  /** 명령을 질문·편집기·끝 중 하나가 나올 때까지 진행한다 */
-  private pump(input: string): string {
-    this.question = null;
-    const r = this.gen!.next(input);
-    if (r.done) {
-      this.gen = null;
-      this.failed = this.erred && !QUIET_CODES.has(r.value);
-      if (this.sh.loggedOut) {
-        this.sh.loggedOut = false;
-        const back = this.sh.userStack.pop();
-        if (back) {
-          this.sh.vars.set("USER", back[0]);
-          this.sh.vars.set("HOME", back[1]);
-          this.sh.cwd = back[2];
-        } else this.out += "logout\n(훈련기에서는 다시 로그인한 상태로 이어집니다)\n";
-      }
-    } else this.wait(r.value);
-    const out = this.out;
-    this.out = "";
-    // clear 명령은 화면을 지우라는 신호만 남긴다
-    return out.includes("\f") ? "\f" : out;
+  protected finish(status: number) {
+    this.failed = this.erred && !QUIET_CODES.has(status);
+    if (!this.sh.loggedOut) return;
+    this.sh.loggedOut = false;
+    const back = this.sh.userStack.pop();
+    if (back) {
+      this.sh.vars.set("USER", back[0]);
+      this.sh.vars.set("HOME", back[1]);
+      this.sh.cwd = back[2];
+    } else this.out += "logout\n(훈련기에서는 다시 로그인한 상태로 이어집니다)\n";
   }
-  private wait(a: Ask) {
-    if ("screen" in a) this.app = a.screen;
-    else this.question = a;
-  }
-  /** 편집기가 닫혔으면 기다리던 명령을 이어서 실행한다 */
-  private sync() {
-    if (!this.app?.done) return;
-    this.app = null;
-    if (this.gen) this.late += this.pump("");
-  }
-  private late = "";
-  /** 편집기를 닫은 뒤 실행된 명령의 출력 */
-  resume(): string {
-    this.sync();
-    const s = this.late;
-    this.late = "";
-    return s;
-  }
-
-  interrupt() {
-    this.buf = "";
-    this.question = null;
-    this.app = null;
-    try {
-      this.gen?.return(130);
-    } catch {
-      // 정리 중 오류는 무시한다
-    }
-    this.gen = null;
-  }
-  eof(): string | null {
-    return this.question ? this.pump(EOF) : null;
-  }
-
-  settle(next: string | null) {
-    if (this.app) {
-      (this.app as { done: boolean }).done = true;
-      this.sync();
-    }
-    if (next === null) this.buf = "";
-    for (let i = 0; this.question && i < 100; i++) {
-      const q = this.question;
-      if (next !== null && this.answers(q, next)) return;
-      this.pump(q.def ?? (q.prompt === "" ? EOF : ""));
-    }
-    if (next === null && this.gen) this.interrupt();
-  }
-  /** 다음 정답 줄이 이 질문의 답으로 보이는지 */
-  private answers(q: Question, next: string): boolean {
-    if (q.accepts) return q.accepts.test(next.trim());
-    const w = next.trim().split(/\s+/);
-    return !(w.length > 1 && this.sys.hasCommand(w[0]));
+  protected knows(name: string) {
+    return this.sys.hasCommand(name);
   }
 
   canonical(line: string): string {
