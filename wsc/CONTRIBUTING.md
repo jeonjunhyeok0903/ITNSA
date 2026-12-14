@@ -14,8 +14,9 @@ main(언제나 배포 가능) ──┬─────────────�
 2. **작게 커밋한다.** 한 커밋에 한 가지만 넣는다. 머리말(아래 2절)을 붙인다.
 3. **올리기 전에 확인한다**(3절). 생성기를 건드렸으면 `npm run build` 결과도 같이 커밋한다.
 4. **PR을 올린다.** PR 양식(`.github/pull_request_template.md`)의 체크 칸을 채운다. 한 PR에는 한 주제만 넣는다.
-   - AI가 작업했으면: 사람이 push를 OK하면 AI가 push와 PR 생성(`gh pr create --repo jeonjunhyeok0903/2027_WSC --base main --head <내 계정>:<브랜치>`)까지 한다. gh 로그인은 사람이 직접(`gh auth login`, 브라우저 방식) — AI는 로그인·토큰을 다루지 않는다. **병합은 AI가 하지 않는다.**
-5. **다른 사람이 보고 병합한다.** 병합은 "Create a merge commit"으로 해서 커밋을 그대로 남긴다. 병합한 브랜치는 지운다.
+   - AI가 작업했으면: 사람이 허락한 만큼 AI가 push와 PR 생성(`gh pr create --repo jeonjunhyeok0903/2027_WSC --base main --head <내 계정>:<브랜치>`)을 한다. gh 로그인은 사람이 직접(`gh auth login`, 브라우저 방식) — AI는 로그인·토큰을 다루지 않는다.
+5. **병합한다.** GitHub Actions `test`가 통과하고 충돌이 없을 때 "Create a merge commit"으로 해서 커밋을 그대로 남긴다. 병합은 저장소에 쓰기 권한이 있는 사람(주인·협업자)이 하고, 그 사람이 허락했으면 그 사람의 AI가 해도 된다(`gh pr merge <번호> --merge`). 상대방의 열린 PR과 같은 곳을 고쳤으면 병합 전에 알린다. 병합한 브랜치는 지운다.
+   - 저장소가 무료 비공개라 GitHub 보호 규칙(필수 검사·force push 막기)과 자동 병합을 켤 수 없다(주인이 GitHub Pro — 학생은 Student Pack으로 무료 — 를 받으면 가능). 그때까지 "main 직접 push 금지·force push 금지"는 약속으로 지킨다.
 6. **생성기가 바뀌었으면 저장소 주인이 MySW에 복사해 배포한다.** 자동으로 반영되지 않는다(4절).
 
 - 브랜치는 오래 두지 않는다. 며칠 넘게 걸리면 main을 자주 받아서(`git merge main` 또는 `git rebase main`) 충돌을 작게 유지한다.
