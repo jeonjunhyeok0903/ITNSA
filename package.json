@@ -8,7 +8,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "sync:wsc": "node scripts/sync-wsc.mjs"
+    "sync:wsc": "node scripts/sync-wsc.mjs",
+    "sync:cm": "node scripts/sync-cm.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.14.0",

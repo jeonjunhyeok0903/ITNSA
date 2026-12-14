@@ -1,6 +1,8 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import type { MouseEvent } from "react";
+import { cmNavigate } from "@/lib/cmNavigate";
 import Icon, { type IconName } from "./Icon";
 import Logo from "./Logo";
 import "./InstallApp"; // 모든 화면에서 서비스 워커 등록 + 설치 신호 받기
@@ -21,11 +23,19 @@ const NAV: { href: string; label: string; icon: IconName; desktopOnly?: boolean;
   { href: "/search", label: "검색", icon: "search", desktopOnly: true }, // 휴대폰은 홈 화면 검색칸으로
   { href: "/history", label: "기록", icon: "calendar" },
   { href: "/wsc", label: "WSC", icon: "network", wscOnly: true },
+  { href: "/cm", label: "명령어", icon: "terminal", wscOnly: true },
   { href: "/settings", label: "설정", icon: "settings" },
 ];
 
 function isActive(pathname: string, href: string) {
   return href === "/" ? pathname === "/" || pathname.startsWith("/s/") : pathname.startsWith(href);
+}
+
+/** 이미 명령어 훈련 화면이면 메뉴를 다시 눌렀을 때 훈련 첫 화면으로 (주소의 # 뒤만 바뀌어서 Link로는 화면이 안 바뀜) */
+function goCmHome(e: MouseEvent, pathname: string, href: string) {
+  if (href !== "/cm" || pathname !== "/cm" || e.ctrlKey || e.metaKey || e.shiftKey) return;
+  e.preventDefault();
+  cmNavigate("#/");
 }
 
 /** 데스크톱 왼쪽 사이드바 */
@@ -45,6 +55,7 @@ export function Sidebar({ sessions, ai, wsc }: Props) {
             <Link
               key={n.href}
               href={n.href}
+              onClick={(e) => goCmHome(e, pathname, n.href)}
               className={`flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors ${
                 on ? "bg-accent-soft text-accent" : "text-muted hover:bg-surface-2 hover:text-ink"
               }`}
@@ -103,6 +114,7 @@ export function MobileNav({ wsc }: Pick<Props, "wsc">) {
           <Link
             key={n.href}
             href={n.href}
+            onClick={(e) => goCmHome(e, pathname, n.href)}
             className={`flex flex-1 flex-col items-center justify-center gap-0.5 text-[11px] font-medium ${on ? "text-accent" : "text-muted"}`}
           >
             <Icon name={n.icon} size={20} />

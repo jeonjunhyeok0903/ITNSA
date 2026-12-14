@@ -89,7 +89,9 @@ npm run sync:wsc
 ```
 
 `2027_WSC`가 옆 폴더에 없으면 위치를 적어 주세요: `npm run sync:wsc -- "D:\다른 폴더\2027_WSC"` (또는 환경변수 `WSC_REPO`).
-그다음 `src/wsc/`의 바뀐 파일을 커밋하고 push하면 배포됩니다. VM·CML·Packet Tracer 랩과 자동 채점은 PC에서만 합니다.
+**명령어 훈련을 최신으로 바꾸기** — 옆 폴더 `CM`의 `main`에 커밋된 코드를 `src/cm/`으로 복사합니다: `npm run sync:cm`
+
+그다음 `src/wsc/`나 `src/cm/`의 바뀐 파일을 커밋하고 push하면 배포됩니다. VM·CML·Packet Tracer 랩과 자동 채점은 PC에서만 합니다.
 
 ## 알아두기
 
