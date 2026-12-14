@@ -135,7 +135,7 @@ function reverse2022(id) {
 
 // ---------- main ----------
 const out = {};
-for (const t of cat.tasks) {
+for (const t of cat.tasks.filter(x => x.generator !== false)) {
   let items = [], detail = {}, src = '';
   if (t.year === 2022) { items = reverse2022(t.id); src = 'reverse'; }
   else if (t.grading) {

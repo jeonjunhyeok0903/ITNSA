@@ -640,11 +640,13 @@
   if (BK && BCORE) drawBlk(); else $('tab-blk').innerHTML = '<div class="panel warn">blocks-core.js·blocks.js를 못 읽었습니다 — node tools/random_task.js --build 로 다시 만드세요</div>';
 
   // 요약 탭
-  const fs = { sec: new Set([1, 2, 3, 4]), year: new Set(YEARS) };
+  // 요약은 생성기에 아직 안 넣은 기출(2018·2019)도 보여 준다 — 연도는 services.json에서
+  const SYEARS = [...new Set(Object.keys(D.services).map(id => +id.slice(0, 4)))].sort();
+  const fs = { sec: new Set([1, 2, 3, 4]), year: new Set(SYEARS) };
   function drawFilters() {
     $('fSec').innerHTML = ''; $('fYear').innerHTML = '';
     for (const s of [1, 2, 3, 4]) chip($('fSec'), SEC[s], fs.sec.has(s), () => { fs.sec.has(s) ? fs.sec.delete(s) : fs.sec.add(s); drawFilters(); drawCards(); });
-    for (const y of YEARS) chip($('fYear'), y, fs.year.has(y), () => { fs.year.has(y) ? fs.year.delete(y) : fs.year.add(y); drawFilters(); drawCards(); });
+    for (const y of SYEARS) chip($('fYear'), y, fs.year.has(y), () => { fs.year.has(y) ? fs.year.delete(y) : fs.year.add(y); drawFilters(); drawCards(); });
   }
   function drawCards() {
     $('cards').innerHTML = '';

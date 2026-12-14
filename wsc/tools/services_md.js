@@ -6,7 +6,8 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const S = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/services.json'), 'utf8'));
 const NAME = { 1: '1과제 — Linux Environments', 2: '2과제 — Windows Environments', 3: '3과제 — Network Environments', 4: '4과제 — Secret Challenges (Packet Tracer)' };
-const L = ['# 기출 과제별 주요 서비스 요약 (2020~2025)', '', '> 원본: `data/services.json` (랜덤과제생성기.html의 "과제별 요약" 탭과 같은 데이터). 재생성: `node tools/services_md.js`', ''];
+const YRS = Object.keys(S).map(id => +id.slice(0, 4));
+const L = [`# 기출 과제별 주요 서비스 요약 (${Math.min(...YRS)}~${Math.max(...YRS)})`, '', '> 원본: `data/services.json` (랜덤과제생성기.html의 "과제별 요약" 탭과 같은 데이터). 재생성: `node tools/services_md.js`', ''];
 for (const sec of [1, 2, 3, 4]) {
   L.push(`## ${NAME[sec]}`, '');
   for (const [id, s] of Object.entries(S).filter(([id]) => +id.split('-')[1] === sec)) {

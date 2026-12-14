@@ -37,7 +37,7 @@ function run(r){
   for(const c of r.childNodes){ if(c.nodeType!==1)continue;
     if(c.namespaceURI===W){ if(c.localName==='t'){if(!skip)h+=esc(c.textContent);} else if(c.localName==='tab')h+='&emsp;';
       else if(c.localName==='br')h+=wv(c,'type')==='page'?'<div class="pb"></div>':'<br>';
-      else if(c.localName==='drawing'||c.localName==='pict')h+=img(c);
+      else if(c.localName==='drawing'||c.localName==='pict'||c.localName==='object')h+=img(c);
       else if(c.localName==='sym')h+='&#x'+(wv(c,'char')||'25A1')+';'; }
     else if(c.localName==='AlternateContent'){ const ch=c.getElementsByTagNameNS(W,'drawing')[0]; if(ch)h+=img(ch); } }
   return st&&h?'<span style="'+st+'">'+h+'</span>':h;
@@ -48,6 +48,7 @@ function img(d){
   const src=id&&DOCX.media[id]; if(!src)return '';
   const ext=d.getElementsByTagNameNS(WP,'extent')[0]; let w='';
   if(ext){const px=Math.round(ext.getAttribute('cx')/9525); w=' style="width:'+Math.min(px,680)+'px"';}
+  else{const sh=d.getElementsByTagName('v:shape')[0],pt=sh&&/(?:^|;)width:([\d.]+)pt/.exec(sh.getAttribute('style')||''); if(pt)w=' style="width:'+Math.min(Math.round(pt[1]*4/3),680)+'px"';}
   return '<img src="'+src+'"'+w+'>';
 }
 function inline(p){ let h='';
@@ -89,6 +90,17 @@ function block(n){ let h='';
 document.getElementById('doc').innerHTML=block(doc.getElementsByTagNameNS(W,'body')[0]);
 `;
 
+// EMF·WMF(Visio 개체 미리보기)는 브라우저가 못 그려서 Windows 내장 GDI+로 PNG로 바꾼다
+function metaToPng(buf, ext) {
+  const a = path.join(os.tmpdir(), `wsc_meta_${process.pid}_${Date.now()}.${ext}`), b = a + '.png';
+  fs.writeFileSync(a, buf);
+  const q = p => `'${p.replace(/'/g, "''")}'`;
+  try {
+    execFileSync('powershell', ['-NoProfile', '-Command', `Add-Type -AssemblyName System.Drawing; $m=[Drawing.Image]::FromFile(${q(a)}); $w=2000; $h=[int]($w*$m.Height/$m.Width); $p=New-Object Drawing.Bitmap $w,$h; $g=[Drawing.Graphics]::FromImage($p); $g.Clear([Drawing.Color]::White); $g.InterpolationMode='HighQualityBicubic'; $g.SmoothingMode='AntiAlias'; $g.DrawImage($m,0,0,$w,$h); $p.Save(${q(b)}); $g.Dispose(); $p.Dispose(); $m.Dispose()`], { stdio: 'pipe', timeout: 60000 });
+    return fs.readFileSync(b);
+  } finally { for (const p of [a, b]) fs.rmSync(p, { force: true }); }
+}
+
 async function convert(src, dst, strip) {
   const zip = await JSZip.loadAsync(fs.readFileSync(src));
   const xml = await zip.file('word/document.xml').async('string');
@@ -102,7 +114,8 @@ async function convert(src, dst, strip) {
       const f = zip.file('word/' + tg.replace(/^\.?\//, '').replace(/^\/word\//, ''));
       if (!f) continue;
       const ext = path.extname(tg).slice(1).toLowerCase();
-      const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', emf: 'image/emf', wmf: 'image/wmf' }[ext] || 'application/octet-stream';
+      if (ext === 'emf' || ext === 'wmf') { media[id] = 'data:image/png;base64,' + metaToPng(await f.async('nodebuffer'), ext).toString('base64'); continue; }
+      const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp' }[ext] || 'application/octet-stream';
       media[id] = `data:${mime};base64,` + (await f.async('base64'));
     }
   }

@@ -51,9 +51,11 @@ DICT[4] = DICT[3].concat([
   ['IoT/Home Gateway', /IoT|home gateway|홈 게이트웨이/i], ['서버 서비스(PT: DNS/HTTP/Email/FTP)', /HTTP|e-?mail|FTP|DNS/i], ['패스워드 복구/보안 설정', /password recovery|패스워드 복구|enable secret|service password/i],
 ]);
 
-function txt(rel) {
+// keepRed: 적색이 정정·강조인 과제(2018)는 적색 포함 원문(.full.txt)을 읽는다
+function txt(rel, keepRed) {
   if (!rel) return '';
-  const p = path.join(ROOT, 'corpus', rel + '.txt');
+  const full = path.join(ROOT, 'corpus', rel + '.full.txt');
+  const p = keepRed && fs.existsSync(full) ? full : path.join(ROOT, 'corpus', rel + '.txt');
   return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
 }
 
@@ -62,7 +64,7 @@ for (const sec of ['1', '2', '3', '4']) {
   const tasks = cat.tasks.filter(t => String(t.section) === sec);
   const rows = DICT[sec].map(([name, re]) => {
     const marks = tasks.map(t => {
-      const body = [t.task, ...(t.variants || [])].map(txt).join('\n');
+      const body = [t.task, ...(t.variants || [])].map(f => txt(f, t.keepRed)).join('\n');
       const n = (body.match(new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g')) || []).length;
       return n;
     });
@@ -73,7 +75,8 @@ for (const sec of ['1', '2', '3', '4']) {
 fs.mkdirSync(path.join(ROOT, 'analysis'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, 'data/topic_matrix.json'), JSON.stringify(result, null, 2), 'utf8');
 
-let md = '# 기출 출제 기술 매트릭스 (2020~2025)\n\n';
+const YRS = cat.tasks.map(t => t.year);
+let md = `# 기출 출제 기술 매트릭스 (${Math.min(...YRS)}~${Math.max(...YRS)})\n\n`;
 md += '> `node tools/topics.js` 로 자동 생성. 숫자 = 과제지 본문에서 키워드가 언급된 횟수(0이면 미출제 추정).\n';
 md += '> 키워드 매칭이므로 오탐/미탐 가능 — 최종 판단은 섹션별 분석 문서(analysis/section-N.md) 참고.\n\n';
 for (const sec of ['1', '2', '3', '4']) {

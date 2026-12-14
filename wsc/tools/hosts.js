@@ -64,7 +64,7 @@ function role(name) {
 }
 
 const out = {};
-for (const t of cat.tasks) {
+for (const t of cat.tasks.filter(x => x.generator !== false)) {
   let hosts = manual[t.id] || (t.section === 4 ? [] : parse(text(t.task)));
   hosts = hosts.map(h => Object.assign({ fqdn: '', ip4: [], ip6: [], dhcp: false }, h, { role: h.role || role(h.name) }));
   out[t.id] = hosts;

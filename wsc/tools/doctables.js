@@ -372,7 +372,7 @@ function srcPath(rel) {
     return;
   }
   const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
-  for (const t of cat.tasks) {
+  for (const t of cat.tasks.filter(x => x.generator !== false)) {
     for (const rel of [t.task, t.grading].filter(Boolean)) {
       const f = srcPath(rel);
       if (!f) { console.log('없음  ', rel); continue; }

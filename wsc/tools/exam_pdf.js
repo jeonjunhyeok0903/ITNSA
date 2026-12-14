@@ -26,6 +26,9 @@ const srcPath = (rel) => {
   throw new Error('원본 없음: ' + rel);
 };
 const RED_POLICY = {
+  // 2018: 적색이 정정·강조(빼면 배점 25점이 안 맞음), 2019-3 채점지: 적색은 '※' 채점 안내
+  '2018-1 task': { recolor: true }, '2018-1 grading': { recolor: true }, '2018-2 task': { recolor: true }, '2018-2 grading': { recolor: true },
+  '2018-3 task': { recolor: true }, '2018-3 grading': { recolor: true }, '2019-3 grading': { recolor: true },
   '2023-3 grading': { recolor: true, del: '1-2' },
   '2025-1 grading': { recolor: true }, '2025-2 grading': { recolor: true },
   '2025-3 grading': { recolor: true }, '2025-4 grading': { recolor: true },
@@ -39,9 +42,11 @@ for (const t of cat.tasks) {
   if (only && t.id !== only) continue;
   const dir = path.join(OUT, String(t.year), `${t.section}과제`);
   fs.mkdirSync(dir, { recursive: true });
-  for (const [key, name] of [['task', '과제지'], ['grading', '채점기준표']]) {
-    if (!t[key]) continue;
-    const src = srcPath(t[key]);
+  // parts: 한 과제가 지역별 여러 장(2019-4)이면 과제지-경북.pdf 처럼 나눠 만든다
+  const jobs = t.parts ? t.parts.flatMap(p => [['task', '과제지-' + p.region, p.task], ['grading', '채점기준표-' + p.region, p.grading]]) : [['task', '과제지', t.task], ['grading', '채점기준표', t.grading]];
+  for (const [key, name, rel] of jobs) {
+    if (!rel) continue;
+    const src = srcPath(rel);
     const dst = path.join(dir, `${name}.pdf`);
     const pol = RED_POLICY[`${t.id} ${key}`] || {};
     if (path.extname(src).toLowerCase() === '.pdf') {

@@ -8,7 +8,9 @@ const ROOT = path.resolve(__dirname, '..');
 const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
 const matrix = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/topic_matrix.json'), 'utf8'));
 const SRC = 'C:/Users/sysop/Desktop/전국기능경기대회';
-const read = rel => { const p = path.join(ROOT, 'corpus', rel + '.txt'); return rel && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''; };
+// keepRed: 적색이 정정·강조인 과제(2018)는 적색 포함 원문(.full.txt)을 읽는다
+const read = (rel, keepRed) => { const f = x => path.join(ROOT, 'corpus', rel + x); const p = keepRed && fs.existsSync(f('.full.txt')) ? f('.full.txt') : f('.txt'); return rel && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''; };
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null; // 새로 넣은 과제 카드만: --only 2018-1,2018-2 (다른 카드의 수동 메모를 안 덮음)
 
 function outline(s) {
   const out = [];
@@ -30,8 +32,9 @@ function gradingItems(s) {
 fs.mkdirSync(path.join(ROOT, 'analysis/cards'), { recursive: true });
 const index = [];
 for (const t of cat.tasks) {
-  const task = read(t.task) + (t.variants || []).map(read).join('\n');
-  const grading = read(t.grading);
+  if (only && !only.includes(t.id)) continue;
+  const task = [t.task, ...(t.variants || [])].map(f => read(f, t.keepRed)).join('\n');
+  const grading = read(t.grading, t.keepRed);
   const sec = matrix[String(t.section)];
   const col = sec.tasks.indexOf(t.id);
   const techs = sec.rows.filter(r => r.marks[col]).sort((a, b) => b.marks[col] - a.marks[col]).map(r => `${r.name}${r.marks[col] >= 5 ? '★' : ''}`);
@@ -58,6 +61,7 @@ for (const t of cat.tasks) {
     t.grading ? `- 채점기준: \`${SRC}/${t.grading}\`` : '- 채점기준: 없음',
     t.script ? `- 채점스크립트: \`${SRC}/${t.script}\`` : '',
     ...(t.variants || []).map(v => `- 변형 과제: \`${SRC}/${v}\``),
+    ...(t.alternates || []).map(v => `- 다른 판(참고): \`${SRC}/${v}\``),
     ...(t.extras || []).map(v => `- 추가/예비 과제: \`${SRC}/${v}\``),
     t.pkt ? `- PT 파일: \`${SRC}/${t.pkt}\`` : '', t.topology ? `- 토폴로지: \`${SRC}/${t.topology}\`` : '', t.solution ? `- 기존 풀이: \`${SRC}/${t.solution}\`` : '',
     `- 추출 텍스트: \`corpus/${t.task}.txt\``, '',

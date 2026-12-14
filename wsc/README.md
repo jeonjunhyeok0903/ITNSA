@@ -44,7 +44,7 @@ node tools/random_task.js --compose --level 하|중|상 --seed 7
 - 사용법·의존 표시·검증 수준: `tools/BLOCKS_GUIDE.md`
 
 ## 폴더
-- `analysis/` 기출 분석 (기술 매트릭스, 과제 카드 23개(2020-4 제외), 섹션별 경향)
+- `analysis/` 기출 분석 (기술 매트릭스, 과제 카드 30개(2018~2025, 2020-4 제외), 섹션별 경향)
 - `corpus/` 기출 원문 텍스트 추출본
 - `tasks/` 출제안 · `solutions/` 내 풀이 · `templates/` 문서 양식 · `tools/` 추출/분석 스크립트
 - 기록: `C:\Users\sysop\Desktop\전국기능경기대회\2027 WSC\`

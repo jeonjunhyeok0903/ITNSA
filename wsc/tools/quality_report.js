@@ -280,7 +280,7 @@ function measure(sec, seed) {
 
 // ── 기출 분포 (항목 2 근거) ──
 function pastDist(sec) {
-  const tasks = catalog.tasks.filter(t => +t.section === sec).map(t => t.id);
+  const tasks = catalog.tasks.filter(t => +t.section === sec && t.generator !== false).map(t => t.id);
   const prepared = G.prepare(modules);
   const rows = tasks.map(t => {
     const g = data.grading[t];
