@@ -44,7 +44,7 @@
   .card .svc { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px; }
   .card .pt { font-size:12px; color:var(--warn); }
   .sec1 { border-left:4px solid #12b76a; } .sec2 { border-left:4px solid #2e90fa; } .sec3 { border-left:4px solid #f79009; } .sec4 { border-left:4px solid #9e77ed; }
-  .hidden { display:none; }
+  .hidden { display:none !important; } /* .vbar·.btn 같은 display 지정보다 먼저 */
   .warn { color:var(--warn); font-size:12px; }
   .pkg h3 { margin:0 0 6px; font-size:15px; }
   .pkg iframe { width:100%; height:420px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
@@ -110,7 +110,7 @@
         <div class="field"><label>연도 (여러 개 선택)</label><div class="chips" id="years"></div></div>
       </div>
       <div class="row" style="margin-top:14px">
-        <div class="field"><label for="count">모듈 수</label><input type="number" id="count" min="3" max="20"></div>
+        <div class="field"><label for="count">모듈 수 (비우면 경기시간에 맞춤)</label><input type="number" id="count" min="3" max="20" placeholder="자동"></div>
         <div class="field"><label for="maxTasks">섞을 기출 수(최대)</label><input type="number" id="maxTasks" min="1" max="6"></div>
         <div class="field"><label for="seed">seed (비우면 랜덤)</label><input type="text" id="seed" placeholder="예: 2027"></div>
         <div class="field"><label>핵심 서비스 포함</label><div class="chips"><button type="button" class="chip on" id="core" aria-pressed="true">매년 나온 핵심 분류 반드시 포함</button></div></div>
@@ -339,6 +339,8 @@
   };
   const vmOpts = () => { const vm = vmWant(); return vm ? { vmCount: vm, fixedIp: st.fixIp, sameRoleOnly: true } : { vmCount: 0, fixedIp: st.fixIp }; };
   const vmHint = () => { $('vms').placeholder = !st.vmFit ? '끔' : vmDefault() ? '기본 ' + vmDefault() + '대' : '맞춤 없음'; $('vms').disabled = !st.vmFit; };
+  // 모듈 수 칸은 비워 둔다 — 값이 있으면 generateBalanced가 '직접 정한 수'로 보고 시간 맞춤(80~95%)을 안 한다. 4과제는 시간 맞춤이 없어 기본 수
+  const countHint = () => { $('count').placeholder = st.section === 4 ? '기본 ' + G.DEFAULT_COUNT[4] + '개' : '자동'; };
   // 칩 = 버튼(키보드 Tab·Enter·Space), 켜짐은 aria-pressed로도 알림
   function chip(parent, label, on, onclick, cls) {
     const c = document.createElement('button'); c.type = 'button'; c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -347,7 +349,7 @@
   }
   // 고정 칩(#core·#vmFit·#fixIp)은 클래스만 바뀌므로 누를 때마다 aria-pressed를 맞춤
   document.addEventListener('click', () => setTimeout(() => document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c.classList.contains('on') ? 'true' : 'false'))));
-  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = G.DEFAULT_COUNT[s]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; vmHint(); drawSections(); drawCats(); }); }
+  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = ''; countHint(); $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; vmHint(); drawSections(); drawCats(); }); }
   function drawYears() { $('years').innerHTML = ''; for (const y of YEARS) chip($('years'), y + (y === 2022 ? ' (채점지X)' : ''), st.years.has(y), () => { st.years.has(y) ? st.years.delete(y) : st.years.add(y); drawYears(); drawCats(); }); }
   function pool() { return D.modules.filter(m => m.section === st.section && st.years.has(m.year)); }
   function drawCats() {
@@ -363,7 +365,7 @@
   $('fixIp').onclick = () => { st.fixIp = !st.fixIp; $('fixIp').classList.toggle('on', st.fixIp); $('fixIp').textContent = st.fixIp ? '고정 (사설 10.10→10.20…, 공인 211.100→211.110…)' : 'seed마다 랜덤 대역'; if (st.res) buildPkg(); };
   $('vms').onchange = () => { if (st.res) gen(String(st.res.seed).replace('*', '')); };
   $('vmFit').onclick = () => { st.vmFit = !st.vmFit; $('vmFit').classList.toggle('on', st.vmFit); $('vmFit').textContent = st.vmFit ? '켬 (같은 역할끼리만 합침)' : '끔 (맞춤 없음)'; vmHint(); if (st.res) gen(String(st.res.seed).replace('*', '')); };
-  $('count').value = G.DEFAULT_COUNT[1]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[1];
+  countHint(); $('maxTasks').value = G.DEFAULT_MAX_TASKS[1];
   drawSections(); drawYears(); drawCats(); vmHint();
 
   function render() {
