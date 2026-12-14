@@ -5,7 +5,7 @@
 ## 지금 상태 (2026-12-14)
 
 - Cisco(CML·PT), Linux, Windows 훈련과 모의 과제 5개까지 완성. 테스트 233개 통과.
-- 원격 저장소 없음. 이 PC의 `main`에만 커밋돼 있다.
+- 원격 저장소: https://github.com/jeonjunhyeok0903/CM (비공개). `main`에 푸시한다.
 - MySW의 "명령어" 메뉴(`/cm`)로 합쳐서 배포했다: https://mysw.vercel.app/cm (WSC 메뉴와 같은 사람만)
 
 ## 고치고 배포하는 순서
