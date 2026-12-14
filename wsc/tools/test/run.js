@@ -157,6 +157,17 @@ for (const args of [['--json'], ['--selftest']]) {
     else fails.push(`[answer.js 복합] ${l} seed ${seed}: 읽은 절 ${S.length}/${want}, 과제지와 짝 없는 절 ${bad.length}(${bad.slice(0, 3).join(' / ')})`);
   }
 }
+// 8) 생성기 화면: 모듈 수 칸에 값을 미리 넣지 않음(넣으면 요구사항 수 자동 조절이 꺼짐 — 2026-12-14 버그), .hidden이 다른 display 지정에 지지 않음, 빌드된 HTML이 최신
+for (const f of ['tools/generator/index.html', '랜덤과제생성기.html']) {
+  const h = fs.readFileSync(path.join(ROOT, f), 'utf8');
+  const sets = [...h.matchAll(/\$\('count'\)\.value\s*=(?!=)\s*([^;]+);/g)].map(m => m[1].trim()).filter(v => v !== "''");
+  ok(!sets.length && !/<input[^>]*id="count"[^>]*\svalue=/.test(h), `[화면] ${f}: 모듈 수 칸에 기본값을 넣음(${sets.join(', ')}) → 요구사항 수 자동 조절이 꺼짐`);
+  // 화면 색은 :root 변수(MySW 토큰)만 — #값을 바로 쓰면 어두운 화면에서 안 보임. 예외: 변수 정의 줄, 과제 구분선(.sec1~4), 문서 미리보기 흰 종이
+  const css = (h.match(/<style>([\s\S]*?)<\/style>/) || [])[1] || '';
+  const raw = css.split('\n').filter(l => /#[0-9a-f]{3,6}\b/i.test(l) && !/--[a-z-]+:#/.test(l) && !/^\s*\.sec1 |^\s*\.pkg iframe /.test(l));
+  ok(!raw.length && /prefers-color-scheme:\s*dark/.test(css), `[화면] ${f}: 변수 아닌 색 ${raw.length}줄(${raw.map(x => x.trim().slice(0, 40)).join(' / ')}) 또는 어두운 화면 없음`);
+  ok(/\.hidden\s*\{\s*display:\s*none\s*!important/.test(h), `[화면] ${f}: .hidden에 !important 없음 → 미리보기 닫기 버튼 줄이 남음`);
+}
 console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');
