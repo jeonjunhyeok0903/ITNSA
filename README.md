@@ -85,7 +85,7 @@
 ```
 src/core      훈련·채점 엔진, 저장소, 터미널 화면 (시뮬레이터 공통)
 src/modules   cisco, linux, windows 시뮬레이터. index.ts에 트랙을 등록한다
-src/data      샘플 문제 JSON
+src/data      샘플 문제와 모의 과제(mock.json)
 src/app       화면
 tests         vitest
 ```

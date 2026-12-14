@@ -189,7 +189,11 @@ export class Vim extends Editor {
 
   paste(text: string) {
     if (this.mode === "insert") this.insert(text);
-    else for (const c of text) this.key(c === "\n" ? { key: "Enter" } : { key: c });
+    else
+      for (const c of text) {
+        if (this.done) return;
+        this.key(c === "\n" ? { key: "Enter" } : { key: c });
+      }
     this.clamp();
   }
 

@@ -211,7 +211,8 @@ function yaml(content: string): Stmt[] {
 // ── 문법 검사 (서비스 시작·named-checkconf 등) ──────────────
 
 /** 중괄호 짝. 문제가 있으면 { line, msg } */
-export function checkBraces(content: string, semicolons: boolean): { line: number; msg: string } | null {
+/** semicolons: 문장 끝 ';' 검사. "named"는 '}' 뒤에도 ';'가 있어야 하고, "dhcpd"는 없어야 정상이다 */
+export function checkBraces(content: string, semicolons: false | "named" | "dhcpd"): { line: number; msg: string } | null {
   let depth = 0;
   let line = 1;
   let last = "";
@@ -223,15 +224,15 @@ export function checkBraces(content: string, semicolons: boolean): { line: numbe
       continue;
     }
     if (t[0] === '"' && (t.length === 1 || !t.endsWith('"'))) return { line, msg: "unbalanced quotes" };
-    if (semicolons && last === "}" && t !== ";") return { line, msg: `missing ';' before '${t}'` };
+    if (semicolons === "named" && last === "}" && t !== ";") return { line, msg: `missing ';' before '${t}'` };
     if (t === "{") depth++;
     if (t === "}") {
-      if (semicolons && last !== ";" && last !== "{") return { line, msg: "missing ';' before '}'" };
+      if (semicolons && last !== ";" && last !== "{" && !(semicolons === "dhcpd" && last === "}")) return { line, msg: "missing ';' before '}'" };
       if (--depth < 0) return { line, msg: "unexpected '}'" };
     }
     last = t;
   }
   if (depth > 0) return { line, msg: "unexpected end of input, '}' expected" };
-  if (semicolons && last && last !== ";") return { line, msg: "missing ';' before end of file" };
+  if (semicolons && last && last !== ";" && !(semicolons === "dhcpd" && last === "}")) return { line, msg: "missing ';' before end of file" };
   return null;
 }

@@ -120,7 +120,7 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
 
   const insert = (text: string) => {
     if (screen) {
-      for (const c of text) screen.key({ key: c });
+      screen.paste(text.replace(/\r/g, "")); // 줄바꿈은 Enter로 처리된다
       afterScreen();
       return;
     }

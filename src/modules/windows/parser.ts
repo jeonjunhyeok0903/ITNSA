@@ -357,7 +357,7 @@ class Parser {
   private argItem(): Expr {
     const c = this.s[this.i];
     const rest = this.s.slice(this.i);
-    if (c === "(" || c === "{" || rest.startsWith("@{") || rest.startsWith("@(") || rest.startsWith('@"') || rest.startsWith("@'")) return this.postfix(this.primary());
+    if (c === "(" || c === "{" || rest.startsWith("@{") || rest.startsWith("@(") || rest.startsWith('@"') || rest.startsWith("@'") || /^@\w/.test(rest)) return this.postfix(this.primary());
     // $x.Name, "문자열" 뒤에 바로 글자가 붙지 않는 경우
     if (c === '"' || c === "'" || c === "$") {
       const at = this.i;

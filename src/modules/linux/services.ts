@@ -400,7 +400,7 @@ export const SERVICE_TOOLS: Record<string, Cmd> = {
     if (why) return c.raw(why);
     const f = c.args.find((a) => !a.startsWith("-"));
     if (f) {
-      const bad = checkBraces(c.fs.read(c.path(f)), true);
+      const bad = checkBraces(c.fs.read(c.path(f)), "named");
       if (bad) return c.raw(`${f}:${bad.line}: ${bad.msg}`);
     }
     if (!c.args.includes("-z")) return 0;

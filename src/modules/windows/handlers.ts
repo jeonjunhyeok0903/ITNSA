@@ -807,17 +807,18 @@ const gpo: Record<string, Handler> = {
     return [c.sys.create("gplink", c)];
   },
   "set-gpregistryvalue": (c) => {
-    gpoOf(c);
+    const g = gpoOf(c);
     const key = regPath(c.s("Key"));
     if (!/^HK(LM|CU)\\/i.test(key)) c.fail("The following Group Policy registry setting was not found. The key must begin with HKLM or HKCU.", "InvalidArgument");
     const names = c.list("ValueName");
     const vals = list(c.val("Value"));
     names.forEach((n, i) => c.sys.put("gpregistryvalue", `${c.s("Name")}/${key}/${n}`, { Type: c.s("Type") || "String", Value: names.length === 1 ? c.val("Value") : (vals[i] ?? null), ...(c.on("Disable") ? { Disable: true } : {}) }));
-    return [];
+    return [c.sys.obj(g)]; // 실제처럼 GPO를 넘겨 New-GPLink로 이어 쓸 수 있다
   },
   "set-gppermission": (c) => {
-    gpoOf(c);
+    const g = gpoOf(c);
     c.sys.put("gppermission", `${c.s("Name")}/${c.s("TargetName")}`, { PermissionLevel: c.s("PermissionLevel"), TargetType: c.s("TargetType") });
+    return [c.sys.obj(g)];
   },
   "remove-gpo": (c) => {
     c.sys.drop(gpoOf(c));

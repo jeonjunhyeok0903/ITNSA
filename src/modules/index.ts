@@ -5,6 +5,7 @@ import type { Problem, Track } from "@/core/types";
 import cml from "@/data/cisco-cml.json";
 import pt from "@/data/cisco-pt.json";
 import linux from "@/data/linux.json";
+import mock from "@/data/mock.json";
 import windows from "@/data/windows.json";
 import { createCisco, DEVICES } from "./cisco";
 import { createLinux, LINUX_DEVICES } from "./linux";
@@ -23,7 +24,9 @@ export interface TrackInfo {
   samples: Problem[];
 }
 
-const samples = (file: unknown) => (file as ProblemFile).problems;
+const list = (file: unknown) => (file as ProblemFile).problems;
+/** 샘플 파일 + 같은 트랙의 모의 과제 */
+const samples = (file: unknown) => [...list(file), ...list(mock).filter((m) => m.track === list(file)[0]?.track)];
 
 export const TRACK_LIST: TrackInfo[] = [
   { id: "cisco-cml", label: "Cisco CML", exam: "3과제", icon: "router", summary: "IOSv · IOSvL2 명령어", devices: DEVICES.cml, make: createCisco, samples: samples(cml) },

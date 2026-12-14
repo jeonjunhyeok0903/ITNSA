@@ -796,6 +796,14 @@ export const CORE: Record<string, Cmd> = {
     }
     return s;
   },
+  unlink: (c) => {
+    if (c.args.length !== 1) return c.fail(c.args.length ? `extra operand '${c.args[1]}'` : "missing operand");
+    const p = c.path(c.args[0]);
+    const n = c.fs.get(p, false);
+    if (!n) return c.fail(`cannot unlink '${c.args[0]}': No such file or directory`);
+    if (n.type === "dir") return c.fail(`cannot unlink '${c.args[0]}': Is a directory`);
+    c.fs.remove(p);
+  },
   cp: copy,
   mv: copy,
   install: (c) => {

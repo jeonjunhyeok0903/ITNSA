@@ -244,11 +244,11 @@ export class System {
         }
         return null;
       case "brace": {
-        const semi = /^(named|isc-dhcp-server|nginx)$/.test(u.def.name);
+        const semi = u.def.name === "named" ? "named" : u.def.name === "isc-dhcp-server" ? "dhcpd" : false;
         for (const p of conf)
           for (const [path, n] of this.fs.walk(p)) {
             if (n.type !== "file" || n.opaque || /\/(db\.|.*\.(zone|db|key|crt|pem|cf))|mime\.types|\/(default\/)/.test(path) || (u.def.name === "named" && !/named\.conf|zones\.|\.conf$/.test(path))) continue;
-            const bad = checkBraces(n.content, semi && u.def.name !== "nginx");
+            const bad = checkBraces(n.content, semi);
             if (bad) return `${path}:${bad.line}: ${bad.msg}`;
           }
         if (u.def.name === "nginx")
@@ -490,7 +490,9 @@ export class System {
       const base = n.stock;
       const homeDir = this.users.some((u) => u.home === path);
       if (n.type === "link") {
-        if (!base || base.target !== n.target) add(path, `${path} → ${n.target}`);
+        // 상대 경로로 걸어도 같은 곳을 가리키면 같은 링크다
+        const full = (t: string) => normalize(t, path.slice(0, path.lastIndexOf("/")) || "/");
+        if (!base || full(base.target!) !== full(n.target!)) add(path, `${path} → ${full(n.target!)}`);
         return;
       }
       if (n.type === "dir") {
