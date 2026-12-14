@@ -1,15 +1,20 @@
 #!/usr/bin/env node
 // 랜덤 과제 조합 (CLI)
 // 사용법:
-//   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--save]
+//   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--all-modules] [--save]
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
-//   node tools/random_task.js --section 1 --seed 7 --package [--vms N] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
+//   node tools/random_task.js --block dns|web|pki --level 하|중|상 [--seed N] [--out 폴더] : 서비스×난이도 블록(tools/blocks.js와 같은 결과) → tasks/1과제/B-<서비스>-L<1~3>-<seed>/
+//   node tools/random_task.js --compose --level 하|중|상 [--seed N] [--out 폴더] : 복합 과제(dns·pki·web을 한 네트워크로, tools/compose.js) → tasks/1과제/C-L<1~3>-<seed>/ (Debian 13.2 단일 장비 시험만, 5대 VM 실검증 전)
+//   node tools/random_task.js --section 1 --seed 7 --package [--vms N] [--any-role] [--no-vm-fit] [--random-ip] [--no-pdf] : tasks/<N>과제/R-<seed>-v<VM>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
+//   VM 수 맞춤이 기본: --vms 없으면 기출 최대(package-core defaultVmTarget — 1·2과제 전체 장비, 3과제 서버·PC) + 같은 역할끼리만 합침.
+//   --vms N = 그 대수로, --any-role = 라우터·방화벽·ISP를 역할 구분 없이 합침(폴더 -any), --no-vm-fit = 맞춤 끔(예전 기본 동작, 폴더 R-<seed>). 4과제는 맞춤 없음
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const G = require('./gen-core');
 const P = require('./package-core');
+const mergeGrading = require('./grading-merge');
 const ROOT = path.resolve(__dirname, '..');
 const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : undefined; };
 const has = k => process.argv.includes('--' + k);
@@ -21,41 +26,99 @@ function pkgData() {
   const topoImages = {};
   const td = path.join(ROOT, 'data/topo');
   if (fs.existsSync(td)) for (const f of fs.readdirSync(td)) if (/\.jpe?g$/i.test(f)) topoImages[f.replace(/\.\w+$/, '')] = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(td, f)).toString('base64');
-  return { grading: rd('grading.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages };
+  return { grading: mergeGrading(rd('grading.json')), links: rd('module_grading.json').links, ungradable: rd('module_grading.json').ungradable, exact: rd('module_grading.json').exact, addr: rd('module_grading.json').addr, graders: rd('module_grading.json').graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages };
 }
 
 if (has('build')) {
   const services = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/services.json'), 'utf8'));
   const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
   const data = { modules: G.prepare(modules), services, sections: cat.sections, pkg: pkgData(), built: new Date().toISOString().slice(0, 10) };
+  // 화면의 VM 수 맞춤 뽑기(hostsOf)가 CLI와 같은 기준을 쓰게: 모듈 → 장비(package-core moduleRefs)를 원본 grading.json으로 미리 계산해 넣음
+  //   (화면엔 보강된 채점 데이터(pkg.grading)만 있어 직접 계산하면 CLI와 다른 모듈을 고름 — 1과제 seed 7: 화면 15→13대·항목 18, CLI 13→13대·항목 21)
+  //   refs[과제][모듈 id] = [채점 항목 연결 여부 1/0, '기출|장비', …]
+  const rawGrading = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/grading.json'), 'utf8'));
+  data.refs = {};
+  for (const sec of [1, 2, 3]) {
+    const f = P.moduleRefs({ grading: rawGrading, hosts: data.pkg.hosts }, sec); data.refs[sec] = {};
+    for (const m of data.modules.filter(x => x.section === sec)) { const o = f(m); data.refs[sec][m.id] = [o.graded ? 1 : 0, ...o]; }
+  }
   fs.mkdirSync(path.join(__dirname, 'generator'), { recursive: true });
   fs.writeFileSync(path.join(__dirname, 'generator/data.js'), 'window.WSC_DATA = ' + JSON.stringify(data) + ';\n', 'utf8');
   fs.copyFileSync(path.join(__dirname, 'gen-core.js'), path.join(__dirname, 'generator/gen-core.js'));
   fs.copyFileSync(path.join(__dirname, 'package-core.js'), path.join(__dirname, 'generator/package-core.js'));
   fs.copyFileSync(path.join(__dirname, 'practice-core.js'), path.join(__dirname, 'generator/practice-core.js'));
+  fs.copyFileSync(path.join(__dirname, 'conflict-core.js'), path.join(__dirname, 'generator/conflict-core.js'));
+  // 서비스 블록 탭: blocks-core.js + tools/blocks/*.js 묶음(blocks.js)
+  fs.copyFileSync(path.join(__dirname, 'blocks-core.js'), path.join(__dirname, 'generator/blocks-core.js'));
+  const blockBundle = fs.readdirSync(path.join(__dirname, 'blocks')).filter(f => f.endsWith('.js')).sort().map(f => `// ── tools/blocks/${f} ──\n` + fs.readFileSync(path.join(__dirname, 'blocks', f), 'utf8')).join('\n');
+  fs.writeFileSync(path.join(__dirname, 'generator/blocks.js'), blockBundle, 'utf8');
+  fs.copyFileSync(path.join(__dirname, 'compose.js'), path.join(__dirname, 'generator/compose.js')); // 복합 과제(서비스 블록 탭)
   // 더블클릭 한 번으로 열리도록 데이터·로직을 한 파일에 인라인한 배포본
   const tpl = fs.readFileSync(path.join(__dirname, 'generator/index.html'), 'utf8');
   const inline = tpl
     .replace('<script src="data.js"></script>', () => '<script>window.WSC_DATA = ' + JSON.stringify(data).replace(/<\/script/gi, '<\\/script') + ';</script>')
     .replace('<script src="gen-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'gen-core.js'), 'utf8') + '</script>')
     .replace('<script src="package-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'package-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
-    .replace('<script src="practice-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'practice-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>');
+    .replace('<script src="practice-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'practice-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="conflict-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'conflict-core.js'), 'utf8') + '</script>')
+    .replace('<script src="blocks-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'blocks-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="blocks.js"></script>', () => '<script>' + blockBundle.replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="compose.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'compose.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>');
   fs.writeFileSync(path.join(ROOT, '랜덤과제생성기.html'), inline, 'utf8');
   console.log(`화면 데이터 생성: 모듈 ${data.modules.length}개 → tools/generator/data.js, 단일 파일 → 랜덤과제생성기.html`);
   process.exit(0);
 }
 
+// 서비스×난이도 블록: tools/blocks.js와 같은 함수(blocks-core render)로 같은 폴더·파일을 만든다
+if (arg('block')) {
+  const B = require('./blocks'), svc = arg('block').toLowerCase(), level = arg('level') || '중', seed = +(arg('seed') || Math.floor(Math.random() * 1e6));
+  if (!B.services().includes(svc)) { console.error(`블록 없는 서비스: ${svc} (있는 것: ${B.services().join(', ')})`); process.exit(1); }
+  const { dir, r } = B.write(svc, level, seed, arg('out'));
+  console.log(`생성: ${path.relative(ROOT, dir)} (${r.block.name} 블록, 난이도 ${level}, seed ${seed}, ${r.total}점, 예상 ${r.minutes}분)`);
+  process.exit(0);
+}
+
+// 복합 과제: tools/compose.js render(화면과 같은 코드·rng) → tasks/1과제/C-L<1~3>-<seed>/
+if (process.argv.includes('--compose')) {
+  const C = require('./compose'), level = arg('level') || '중', seed = +(arg('seed') || Math.floor(Math.random() * 1e6));
+  if (!['하', '중', '상'].includes(level)) { console.error('--level 은 하, 중, 상 중 하나'); process.exit(1); }
+  if (!Number.isInteger(seed) || seed < 0) { console.error('--seed 는 0 이상의 정수'); process.exit(1); }
+  const r = C.render(level, seed, undefined, G.rng);
+  const dir = arg('out') || path.join(ROOT, 'tasks', '1과제', C.slug(level, seed));
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [n, c] of Object.entries(r.files)) fs.writeFileSync(path.join(dir, n), c, 'utf8');
+  const items = r.block.sections.reduce((a, x) => a + x.checks.length, 0);
+  console.log(`생성: ${path.relative(ROOT, dir)} (복합 과제 DNS → 인증기관 → 웹, 난이도 ${level}, seed ${seed}, 채점 ${items}항목, ${r.total}점, 예상 ${r.minutes}분 — Debian 13.2 단일 장비 시험만, 5대 VM 실검증 전)`);
+  process.exit(0);
+}
+
 const section = +(arg('section') || 1);
 const years = (arg('years') || '2020,2021,2022,2023,2024,2025').split(',').map(Number);
-// --vms N: VM(장비) 수. 안 주면 기출 중앙값(G.DEFAULT_VMS), --vms 0 = 맞추지 않음. 4과제는 해당 없음
-const vms = section === 4 ? 0 : G.vmsOf(section, arg('vms'));
-const gopts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), vmCount: vms, hosts: vms ? JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) : null, hostsOf: vms ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8')) }, section) : null };
-// 요구사항 수(--count)를 안 주면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(P.generateBalanced, 같은 seed)
-const res = P.generateBalanced(modules, gopts, pkgData(), { vmCount: vms, fixedIp: !has('random-ip') }).res;
+// VM 수 맞춤(기본 켬): --vms N = 장비(VM) 수 지정(없으면 기출 최대 = P.defaultVmTarget), 덜 쓰인 장비를 같은 역할끼리 합침(목표에 못 미치면 멈춤)
+//   --any-role = 라우터·방화벽·ISP는 역할 구분 없이 합침, --no-vm-fit 또는 --vms 0 = 맞춤 끔(예전 기본). --same-role은 예전 플래그(이제 기본이라 아무 일도 안 함)
+//   --vms median = 기출 중앙값(G.DEFAULT_VMS — upstream이 기본값으로 쓰던 값, 여기서는 옵션으로만). 4과제는 해당 없음
+// --random-ip: 고정 대역 대신 seed 난수 대역
+const hostsDb = JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'hosts.json'), 'utf8'));
+const vmArg = arg('vms');
+const vmFit = section === 4 || has('no-vm-fit') ? 0 : vmArg === 'median' ? G.vmsOf(section) : vmArg != null && vmArg !== '' ? G.vmsOf(section, vmArg) : P.defaultVmTarget(hostsDb, section);
+const popts = { vmCount: vmFit, fixedIp: !has('random-ip') };
+if (vmFit && !has('any-role')) popts.sameRoleOnly = true;
+const CC = require('./conflict-core');
+const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb }, section) : null };
+// 요구사항 수(--count)를 안 주면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(P.generateBalanced, 같은 seed) → 그 수·seed로 충돌 검사
+const bal = P.generateBalanced(modules, genOpts, pkgData(), popts);
+const gopts = Object.assign({}, genOpts, { count: bal.count, seed: bal.res.seed });
+let res, safe = null;
+if (has('no-gate')) res = bal.res;
+else { // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음
+  safe = CC.generateSafe(G, P, modules, gopts, pkgData(), 0, popts);
+  res = safe.res;
+  if (!safe.ok) { console.error(`충돌 없는 과제를 ${safe.tries}번 시도해도 못 찾았습니다. 마지막 문제:`); safe.issues.forEach(x => console.error(`  - ${x.k}: ${x.msg}`)); console.error('--no-gate 로 검사 없이 만들 수 있지만 충돌이 있는 과제입니다.'); process.exit(2); }
+  if (safe.tries > 1) console.log(`충돌 검사: seed ${res.requestedSeed}은 충돌이 있어 seed ${res.seed}로 대체했습니다 (${safe.tries}번째 시도). 이 seed를 그대로 넣으면 같은 과제가 나옵니다.`);
+}
 const md = G.toRecipe(res);
-// --vms N: 장비(VM) 수 지정(덜 쓰인 서버·클라이언트를 합침), --random-ip: 고정 대역 대신 seed 난수 대역
-const popts = { vmCount: vms, fixedIp: !has('random-ip') };
-const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (arg('vms') && popts.vmCount ? `-v${popts.vmCount}` : ''));
+const outDir = () => path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` + (popts.sameRoleOnly ? '' : '-any') : ''));
+if (vmFit) console.log(`VM 수 맞춤: ${vmFit}대${vmArg ? (vmArg === 'median' ? '(기출 중앙값)' : '') : '(기본 = 기출 최대' + (section === 3 ? ', 서버·PC만' : '') + ')'}, ${popts.sameRoleOnly ? '같은 역할끼리만 합침' : '역할 구분 없이 합침(--any-role)'} — 끄려면 --no-vm-fit`);
 function topoJson(pk) { // vmlab(tools/vmlab/plan.js)가 읽는 장비·구간 정보
   const t = pk.topo; if (!t) return null;
   return JSON.stringify({ hosts: t.hosts.map(h => ({ name: h.name, role: h.role, dhcp: !!h.dhcp, via: h.via || '', l2: !!h.l2, ifs: (h.ifs || []).map(f => ({ ip: f.ip, len: f.len, net: f.net })) })), segs: t.segs.map(x => ({ net: x.net, members: x.members, backbone: !!x.backbone })), backbone: t.backbone || null }, null, 1);
@@ -67,7 +130,7 @@ if (has('topo-json')) { // 기존 출제안 폴더에 토폴로지.json만 쓴�
   process.exit(0);
 }
 if (has('package')) {
-  const pk = P.buildPackage(res, pkgData(), popts);
+  const pk = safe && safe.pk ? safe.pk : P.buildPackage(res, pkgData(), popts);
   const dir = outDir();
   fs.mkdirSync(dir, { recursive: true });
   const w = (n, c) => fs.writeFileSync(path.join(dir, n), c, 'utf8');

@@ -83,6 +83,7 @@ for (const t of cat.tasks) {
     });
   });
 }
+require('./module_hosts').apply(all); // 장비 머리 줄을 못 읽은 모듈의 host 수동 지정(data/module_hosts.json)
 fs.writeFileSync(path.join(ROOT, 'data/modules.json'), JSON.stringify(all, null, 1), 'utf8');
 if (process.argv.includes('--titles')) {
   for (const t of cat.tasks) {

@@ -77,12 +77,12 @@
   const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
   function shuffle(r, arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-  // opts: { section, years:[..], count, seed, core:true, exclude:[cat...] }
+  // opts: { section, years:[..], count, seed, core:true, exclude:[cat...], skip:[모듈 id...] }
   function generate(allModules, opts) {
     const section = +opts.section;
     const seed = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
     const r = rng(seed);
-    const pool = prepare(allModules).filter(m => m.section === section && opts.years.map(Number).includes(m.year) && !(opts.exclude || []).includes(m.cat));
+    const pool = prepare(allModules).filter(m => m.section === section && opts.years.map(Number).includes(m.year) && !(opts.exclude || []).includes(m.cat) && !(opts.skip || []).includes(m.id));
     const byCat = {};
     for (const m of pool) (byCat[m.cat] = byCat[m.cat] || []).push(m);
     const count = +opts.count || DEFAULT_COUNT[section];

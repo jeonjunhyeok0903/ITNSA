@@ -139,6 +139,7 @@ function build() {
   T.nodes.push(ext, sw); T.links.push({ n1: ext.id, n2: sw.id, i1: 'i0', i2: 'i0' });
   add.forEach((n, i) => { const f = ensureIf(n, mgmtIf(n.def)); T.links.push({ n1: n.id, n2: sw.id, i1: f.id, i2: `i${i + 1}` }); });
   T.title = opt('title') || `${T.title} (풀이 랩)`;
+  fs.mkdirSync(path.dirname(path.resolve(opt('out'))), { recursive: true });
   fs.writeFileSync(outF, emit(T), 'utf8');
   fs.writeFileSync(path.join(labDir, 'cml-mgmt.json'), JSON.stringify(mgmt, null, 1), 'utf8');
   console.log(`CML yaml: ${outF}`);

@@ -103,6 +103,22 @@ function guessHost(lines) {
   }
   return '';
 }
+// 채점스크립트 블록 → 명령. [ 장비 ] 줄: 첫 장비는 it.host가 맡고, 명령이 나온 뒤 바뀌는 장비는 '# 장비: X'로 남긴다
+// (예전에는 모두 버려서 두 번째 장비 명령까지 첫 장비에서 실행됐음. '# 장비:'는 패키지·vmlab/grade.ps1이 읽는 형식)
+function scriptCmds(lines) {
+  const out = [];
+  for (const raw of lines) {
+    const s = raw.replace(/\s+$/, '');
+    if (!s.trim() || /^={5,}/.test(s)) continue;
+    const m = s.match(/^\s*\[\s*(.*?)\s*\]\s*$/);
+    if (!m) { out.push(s); continue; }
+    const dev = `# 장비: ${m[1].replace(/\s*\]\s*(?:and|,)\s*\[\s*/g, ', ')}`;
+    if (!out.length) continue;
+    if (out[out.length - 1].startsWith('# 장비:')) out[out.length - 1] = dev; else out.push(dev);
+  }
+  while (out.length && out[out.length - 1].startsWith('# 장비:')) out.pop();
+  return out;
+}
 const cmdLines = (lines) => lines.map(s => s.trim()).filter(s => s && ((CMD.test(s) && !/^(“|")[^|]*$/.test(s)) || (/\|\s*\S/.test(s) && !/[가-힣]/.test(s))));
 
 // ---------- 2022 역설계 ----------
@@ -136,7 +152,7 @@ for (const t of cat.tasks) {
     const d = detail[it.no] || [];
     if (it.detail == null) it.detail = clean(d);
     if (!it.host) it.host = guessHost(d) || (script && script[it.no] ? guessHost(script[it.no]) : '');
-    if (!it.cmds || !it.cmds.length) it.cmds = script && script[it.no] ? script[it.no].map(s => s.replace(/\s+$/, '')).filter(s => s.trim() && !/^\s*\[.*\]\s*$/.test(s) && !/^={5,}/.test(s)) : cmdLines(d);
+    if (!it.cmds || !it.cmds.length) it.cmds = script && script[it.no] ? scriptCmds(script[it.no]) : cmdLines(d);
   }
   const total = Math.round(items.reduce((s, i) => s + (i.pts || 0), 0) * 100) / 100;
   out[t.id] = { id: t.id, section: t.section, year: t.year, source: src, script: !!script, total, items };

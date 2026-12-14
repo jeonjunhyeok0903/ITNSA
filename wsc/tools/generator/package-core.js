@@ -53,12 +53,17 @@
   const STOPW = new Set('서비스 구성 확인 테스트 설정 검증 동작 항목 채점 기본 and the 및 구축 관리 인증 네트워크 내부 외부'.split(' '));
   const toks = s => ((s || '').toLowerCase().match(/[a-z][a-z0-9.+-]{1,}|[가-힣]{2,}/g) || []).filter(w => !STOPW.has(w));
 
-  function mapGrading(picks, grading, hostsDB) {
+  function mapGrading(picks, grading, hostsDB, links, shared, exact) {
     const res = picks.map(() => []);
     const byTask = {};
     picks.forEach((p, i) => (byTask[p.task] = byTask[p.task] || []).push(i));
-    for (const [task, idxs] of Object.entries(byTask)) {
-      const g = grading[task]; if (!g) continue;
+    for (const [task, all] of Object.entries(byTask)) {
+      const g0 = grading[task]; if (!g0) continue;
+      // 수동 고정(data/module_grading.json exact): 그 모듈은 적힌 번호만 갖고, 적힌 번호는 같은 기출의 다른 모듈에 자동 연결하지 않는다
+      const fixed = new Set(Object.entries(exact || {}).filter(([id]) => id.startsWith(task + '-')).flatMap(([, ns]) => ns));
+      const idxs = all.filter(i => !(exact || {})[picks[i].id]);
+      for (const i of all) if ((exact || {})[picks[i].id]) res[i].push(...exact[picks[i].id].map(n => g0.items.find(x => x.no === n)).filter(Boolean));
+      const g = Object.assign({}, g0, { items: g0.items.filter(it => !fixed.has(it.no)) });
       const gItems = (g.items || []).filter(it => !it.extra); // 추가 작성 항목(grading_fill.js)은 수동 연결로만
       // 연결 조건: 분류가 같거나, 채점 항목 제목 단어가 모듈 제목에 있음. 본문 언급(영문 기술명)은 동점 깨기용
       for (const it of gItems) {
@@ -150,6 +155,15 @@
         res[i].push(Object.assign({}, best, { cmds, pts: (best.pts || 1) / 2, title: `${p.title} (원본 ${best.no}번 '${best.title}' 일부)`, part: 'shared' }));
       }
     }
+    // 그래도 비어 있으면 수동 연결표(data/module_grading.json). 이미 다른 모듈이 가진 항목이면 '함께 채점'으로 표시
+    picks.forEach((p, i) => {
+      if (res[i].length || !(links || {})[p.id]) return;
+      const items = links[p.id].map(n => ((grading[p.task] || {}).items || []).find(x => x.no === n)).filter(Boolean);
+      const owner = it => picks.findIndex((q, j) => q.task === p.task && res[j].some(x => x.no === it.no));
+      const free = items.filter(it => owner(it) < 0);
+      if (free.length) res[i].push(...free);
+      else if (items.length && shared) shared[i] = items.map(it => ({ pick: owner(it), no: it.no }));
+    });
     return res.map(list => list.sort((a, b) => a.no - b.no));
   }
 
@@ -255,6 +269,11 @@
   }
   const nameRe = n => new RegExp(`(^|[^A-Za-z0-9-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'i');
 
+  // 경계 후보 동률(라우터·방화벽이 원래 구성에서 같은 바깥 경계)일 때 라우터를 고를지
+  const FLIP_TIE = true;
+  // 원래 구성에서 라우터가 방화벽보다 인터넷 쪽에 있으면(router-outer, 예: 2022-3 PUBLIC-R·2024-3 PUB-R1) 그 라우터에 백본을 붙인다
+  //  — 방화벽(안쪽 장비)에 붙이면 기출 구조와 달라짐
+  const OUTER_ROUTER = true;
   function buildTopology(picks, mapped, hostsDB, tx, r, only, fixed) {
     const tasks = [...new Set(picks.map(p => p.task))];
     const all = [];
@@ -266,7 +285,7 @@
         const infra = /router|firewall|isp/.test(h.role);
         const l2 = !!(h.uplink && h.uplink.length); // IP 구간 없이 다른 장비에 매달린 L2 스위치(hosts.manual uplink)
         if (!ref && !infra && !l2) continue;
-        all.push({ task, ref, name: h.name, role: h.role, note: h.note || '',
+        all.push({ task, ref, name: h.name, role: h.role, note: h.note || '', os: h.os || '',
           ip4: l2 ? [] : (h.ip4 || []).map(x => tx(task, x)), ip6: (h.ip6 || []).map(x => tx(task, x)),
           mgmt: (h.mgmt || []).map(x => tx(task, x)), uplink: h.uplink || [], via: h.via || '', l2,
           dhcp: !!h.dhcp, lan: h.lan ? tx(task, h.lan) : '', merged: !!h.merged, nested: h.nested || '' });
@@ -335,24 +354,52 @@
     const comps = {};
     for (const h of hosts) if (h.ifs.length) (comps[find('h:' + h.name)] = comps[find('h:' + h.name)] || []).push(h);
     const groups = Object.values(comps);
-    let backbone = null;
+    let backbone = null; const gwInfo = []; // gwInfo: 방화벽이 경계로 뽑힌 구역의 분류(측정·출처용)
     if (groups.length > 1) {
       const [a, b, c] = fixed ? FIX_BACKBONE : [PUB_A[Math.floor(r() * PUB_A.length)], 1 + Math.floor(r() * 250), Math.floor(r() * 250)];
       backbone = `${a}.${b}.${c}.0/24`;
       const bs = seg(backbone); bs.backbone = true;
       let k = 1;
+      // 기출 원래 구성에서 인터넷 쪽 기준점(ISP 역할 장비, 없으면 공인 주소 장비)까지 장비 hop 수 — 경계 후보 비교용
+      const distMemo = {};
+      const isPriv = ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip);
+      const edgeDist = (task) => {
+        if (distMemo[task]) return distMemo[task];
+        const H = (hostsDB[task] || []).filter(h => (h.ip4 || []).length), netsOf = h => h.ip4.map(x => netOf(x).net);
+        // 기준점: ISP 역할 → 없으면 사설 주소(IPv4 사설·IPv6 ULA)가 전혀 없는 공인 장비(인터넷 쪽 라우터) → 그래도 없으면 공인 주소가 있는 장비
+        const pureOuter = h => h.ip4.every(x => !isPriv(x)) && !(h.ip6 || []).some(x => /^f[cd]/i.test(x));
+        let cur = H.filter(h => h.role === 'isp'); if (!cur.length) cur = H.filter(pureOuter); if (!cur.length) cur = H.filter(h => h.ip4.some(x => !isPriv(x)));
+        const d = {}; cur.forEach(h => d[h.name] = 0);
+        for (let lv = 0; cur.length; lv++) {
+          const nets = new Set(cur.flatMap(netsOf));
+          cur = H.filter(h => d[h.name] == null && netsOf(h).some(n => nets.has(n))); cur.forEach(h => d[h.name] = lv + 1);
+        }
+        return (distMemo[task] = d);
+      };
+      const distOf = h => { const v = edgeDist(h.task)[h.name]; return v == null ? Infinity : v; };
       for (const gr of groups) {
         const pr = { isp: 0, firewall: 1, router: 2 };
         // 투명(L2) 방화벽은 경로를 못 가지므로 경계 장비로 고르지 않는다
         const prOf = h => /투명|transparent/i.test(h.note || '') ? 5 : (pr[h.role] ?? 5);
-        const gw = gr.slice().sort((x, y) => prOf(x) - prOf(y) || y.ifs.length - x.ifs.length)[0];
+        let gw = gr.slice().sort((x, y) => prOf(x) - prOf(y) || y.ifs.length - x.ifs.length)[0];
+        // 방화벽이 뽑혔고 구역에 ISP가 없을 때: 원래 구성에서 라우터와 방화벽이 인터넷 쪽 기준점에서 같은 거리(둘 다 바깥 경계)면
+        //  어느 쪽에 백본을 붙여도 기출 구조가 같으므로 라우터(일반 템플릿)로. 그 밖(방화벽만 경계·한쪽이 안쪽)은 그대로
+        if (gw.role === 'firewall') {
+          const rts = gr.filter(h => h.role === 'router'), fws = gr.filter(h => h.role === 'firewall' && prOf(h) !== 5);
+          const dF = Math.min(...fws.map(distOf)), dR = rts.length ? Math.min(...rts.map(distOf)) : Infinity;
+          const cls = !rts.length ? 'firewall-only' : !isFinite(dF) || !isFinite(dR) ? 'unknown' : dR === dF ? 'tie' : dR < dF ? 'router-outer' : 'firewall-outer';
+          let pick = null;
+          if ((cls === 'tie' && FLIP_TIE) || (cls === 'router-outer' && OUTER_ROUTER)) { pick = rts.filter(h => distOf(h) === dR).sort((x, y) => y.ifs.length - x.ifs.length)[0]; gw = pick; }
+          gwInfo.push({ cls, firewall: fws.find(h => distOf(h) === dF) && fws.find(h => distOf(h) === dF).name, router: rts.length ? rts.sort((x, y) => distOf(x) - distOf(y))[0].name : '', dF, dR, picked: gw.name });
+        }
         // 라우터·방화벽이 없는 섬(서버·PC만)은 주소를 새로 만들지 않고 그 구간을 INTERNET 구름 아래에 붙인다
         if (!(gw.role in pr)) { for (const h of gr) for (const f of h.ifs) { const s = segs.get(f.net); if (s) s.uplink = backbone; } continue; }
         const ip = `${a}.${b}.${c}.${k++}`;
-        gw.ifs.push({ ip, len: 24, net: backbone, extra: true }); bs.members.push(gw.name);
+        // zone = 이 경계 장비 뒤의 구역 대역(모범답안 구역 연결 절에서 다른 구역 장비가 이 대역으로 가는 경로를 만든다)
+        gw.ifs.push({ ip, len: 24, net: backbone, extra: true, zone: [...new Set(gr.flatMap(h => h.ifs.map(f => f.net)))].filter(n => n && n !== backbone) }); bs.members.push(gw.name);
       }
     }
-    return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links };
+    return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links, gwInfo };
   }
 
   // 기출 구역 연결: 경계 장비(INTERNET 구간 ★ 주소가 있는 장비)마다 자기 구역 내부망과 다른 구역으로 가는 경로
@@ -793,7 +840,11 @@
     const lbl = d => d.split('.').slice(-2)[0];
     if (canon.main && !canon.internal) canon.internal = /\.local$/.test(canon.main) ? canon.main : lbl(canon.main) + '.local';
     if (canon.internal && !canon.main) canon.main = /\.local$/.test(canon.internal) ? lbl(canon.internal) + '.com' : canon.internal;
-    for (const role of ROLES) if (!canon[role]) for (const t of order) { const d = ((T[t] || {}).domains || {})[role]; if (d) { canon[role] = d; break; } }
+    // 다른 역할의 정규 도메인으로 이미 쓰인 값은 건너뛴다(2025-1 기준 + 2020-1: other=worldskills.org를 쓰면 skill39.net→worldskills.org와 겹쳐 fw 2대가 한 이름이 됨)
+    const usedDom = d => Object.values(canon).some(v => v.toLowerCase() === d.toLowerCase());
+    //  섞은 기출에서 못 채우면 identity.json의 나머지 기출(이름 순)에서 채운다 — 비워 두면 원래 도메인이 그대로 남아 같은 충돌이 생김
+    const rest = Object.keys(T).filter(t => !order.includes(t)).sort();
+    for (const role of ROLES) if (!canon[role]) for (const t of [...order, ...rest]) { const d = ((T[t] || {}).domains || {})[role]; if (d && !usedDom(d)) { canon[role] = d; break; } }
     const keep = new Set((ID.keep || []).map(s => s.toLowerCase()));
     const per = {}, log = [];
     for (const t of order) {
@@ -856,7 +907,7 @@
     }).join('\n');
   }
   function buildSolution(c) {
-    const { sec, res, picks, mapped, flat, rm, topo, SOL, hostsTx, extend, baseTask } = c;
+    const { sec, res, picks, mapped, flat, rm, topo, SOL, hostsTx, extend, baseTask, backbone: BB } = c;
     const newNo = {}; flat.forEach(f => { if (!f.src.placeholder) (newNo[`${f.task}|${f.src.no}`] = newNo[`${f.task}|${f.src.no}`] || []).push(f.no); }); // 나눈 항목은 새 번호가 여럿
     const nosOf = i => flat.filter(f => f.pick === i).map(f => f.no);
     const head = task => s => {
@@ -999,7 +1050,14 @@
     const r = G.rng(seedNum * 7919 + 13);
     // 분류는 제목 공백을 정리해 다시 매긴다("L1  및 L2 네트워킹"처럼 공백이 겹치면 L2 스위칭 대신 라우팅이 됐음). 뽑기 결과는 그대로
     const picks = res.picks.map(p => Object.assign({}, p, { cat: G.categorize({ title: String(p.title).replace(/\s+/g, ' '), host: p.host }) }));
-    const mapped = mapGrading(picks, data.grading, data.hosts);
+    const shared = {};
+    const mapped = mapGrading(picks, data.grading, data.hosts, data.links, shared, data.exact);
+    // 과제지에 없는데 원본 채점이 쓰는 주소(data/module_grading.json addr): 모듈 본문 끝에 원본 주소로 붙인다 → 아래 IP 대역 변환이 과제지·채점에 똑같이 적용
+    //  채점 연결(mapGrading)이 끝난 뒤에 붙여서 연결 결과에는 영향이 없다
+    //  unless = 그 값을 정의하는 모듈 id(tools/module_defs.js 자동 항목) — 정의 모듈이 같이 뽑혔으면 본문에 이미 있으므로 붙이지 않음
+    const addrNotes = [], pickedIds = new Set(picks.map(p => p.id));
+    picks.forEach((p, i) => { for (const a of (data.addr || {})[p.id] || []) { if ((a.unless || []).some(id => pickedIds.has(id))) continue; p.text = `${p.text || ''}
+${a.text}`; addrNotes.push({ i, a }); } });
     const counts = {}; picks.forEach(p => counts[p.task] = (counts[p.task] || 0) + 1);
     const baseTask = Object.entries(counts).sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0][0];
 
@@ -1043,7 +1101,9 @@
     const U = sec === 4 ? null : makeUnify(data.identity, Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || (a === baseTask ? -1 : b === baseTask ? 1 : a.localeCompare(b))));
     const rm = (task, s) => sec === 4 || s == null ? s : remapText(R, task, U.fn(task, renameText(task, String(s))));
     const hostsTx = {};
-    const fillHostsTx = () => { for (const [t, list] of Object.entries(data.hosts)) hostsTx[t] = list.map(h => Object.assign({}, h, { name: renameText(t, h.name), fqdn: h.fqdn && U ? U.fn(t, renameText(t, h.fqdn)) : h.fqdn,
+    // 구성도의 장비 이름(FQDN 이름은 도메인 통일까지 — 2020-1 fw.skill39.net 등). 합침 계획에서 원본 장비를 찾을 때도 이 이름으로 맞춘다
+    const hostName = (t, n) => /\./.test(n) && U ? U.fn(t, renameText(t, n)) : renameText(t, n);
+    const fillHostsTx = () => { for (const [t, list] of Object.entries(data.hosts)) hostsTx[t] = list.map(h => Object.assign({}, h, { name: hostName(t, h.name), fqdn: /* 이름이 FQDN이면(2020-1 fw 2대) 본문과 같게 도메인 통일 */ h.fqdn && U ? U.fn(t, renameText(t, h.fqdn)) : h.fqdn,
       ...(h.uplink ? { uplink: h.uplink.map(n => renameText(t, n)) } : {}), ...(h.via ? { via: renameText(t, h.via) } : {}),
       ...((RENAME[t] || []).some(x => x[3] && x[0].toLowerCase() === h.name.toLowerCase()) ? { merged: true } : {}) })); };
     fillHostsTx();
@@ -1051,6 +1111,7 @@
     // 채점 항목 목록(최종 번호·배점)
     const flat = [];
     picks.forEach((p, i) => {
+      if (shared[i]) return; // 다른 모듈의 채점 항목에서 함께 확인
       const its = mapped[i].length ? mapped[i] : [{ no: 0, title: `${p.title} 확인`, pts: 1, host: p.host || '', detail: '', cmds: [], placeholder: true }];
       its.forEach(it => flat.push({ pick: i, src: it, task: p.task }));
     });
@@ -1079,10 +1140,12 @@
     const KIND = h => h.nested ? 'nested' : h.l2 || h.role === 'switch' ? 'infra' : /^(router|firewall|isp)$/.test(h.role) ? (sec === 3 ? 'infra' : 'router') : h.role === 'client' ? 'client' : 'server';
     // 중첩 VM(hosts.manual nested = 다른 VM 안의 Hyper-V VM)은 VMware VM이 아니라 세지 않고 합치지도 않는다
     const vmCountOf = tp => tp.hosts.filter(h => KIND(h) !== 'nested' && (sec !== 3 || KIND(h) !== 'infra')).length;
+    // opts.sameRoleOnly: 라우터·방화벽·ISP도 같은 역할끼리만 합친다(방화벽을 ISP에 합치는 일 없음). 목표에 못 미치면 거기서 멈춤
+    const sameRole = !!opts.sameRoleOnly;
     function planMerge(tp, want) {
       const hs = tp.hosts, score = {};
       // 뽑기 단계(VM 수 맞춤)가 요구사항용으로 잡아 둔 장비(예: S2S VPN의 라우터 2대)는 합치지 않는다
-      const keep = new Set(((res.vmFit || {}).hosts || []).map(k => { const [t, n] = k.split('|'); return renameText(t, n).toLowerCase(); }));
+      const keep = new Set(((res.vmFit || {}).hosts || []).map(k => { const [t, n] = k.split('|'); return hostName(t, n).toLowerCase(); }));
       for (const h of hs) {
         score[h.name] = keep.has(h.name.toLowerCase()) ? 1000 : 0;
         picks.forEach(p => {
@@ -1093,25 +1156,78 @@
       }
       const by = k => hs.filter(h => KIND(h) === k).sort((a, b) => score[b.name] - score[a.name] || a.name.localeCompare(b.name));
       const infra = by('infra'), rt = by('router'), srv = by('server'), cli = by('client');
-      const min = (sec === 3 ? 0 : infra.length) + (rt.length ? 1 : 0) + (srv.length ? 1 : 0) + (cli.length ? 1 : 0);
+      // sameRole이면 라우터 묶음을 역할(router·firewall·isp)별로 나눠 역할마다 1대씩 남긴다. 아니면 한 묶음
+      const rtGroups = sameRole ? [...new Set(rt.map(h => h.role))].map(role => rt.filter(h => h.role === role)) : [rt];
+      const min = (sec === 3 ? 0 : infra.length) + rtGroups.filter(g => g.length).length + (srv.length ? 1 : 0) + (cli.length ? 1 : 0);
       let n = vmCountOf(tp) - Math.max(want, min);
       // 맨 앞(가장 많이 쓰인 것) 하나씩은 남기고, 점수 낮은 것부터 뺀다
-      const cand = [...rt.slice(1), ...srv.slice(1), ...cli.slice(1)].sort((a, b) => score[a.name] - score[b.name] || b.name.localeCompare(a.name));
-      const drop = new Set(cand.slice(0, Math.max(0, n)).map(h => h.name));
+      const cand = [...rtGroups.flatMap(g => g.slice(1)), ...srv.slice(1), ...cli.slice(1)].sort((a, b) => score[a.name] - score[b.name] || b.name.localeCompare(a.name));
       const nets = h => new Set((h.ifs || []).map(f => f.net));
-      const keptNets = new Set(hs.filter(h => !drop.has(h.name) && KIND(h) !== 'router').flatMap(h => [...nets(h)]));
+      // 합쳐지는 라우터의 주소를 합친 대상이 이어받는 구간 = 남는 서버·클라이언트, 또는 남는 방화벽·ISP가 있는 구간(경계 장비가 이웃 라우터를 잃지 않게)
+      const keeps = h => KIND(h) !== 'router' || /^(firewall|isp)$/.test(h.role);
+      const drop = new Set();
+      const target = d => {
+        const pool = ({ client: cli, router: sameRole ? rt.filter(h => h.role === d.role) : rt, server: srv })[KIND(d)].filter(h => !drop.has(h.name));
+        const dn = nets(d);
+        return pool.slice().sort((a, b) => ([...nets(b)].some(x => dn.has(x)) - [...nets(a)].some(x => dn.has(x))) || score[b.name] - score[a.name])[0];
+      };
+      // 경계 장비 연쇄 탈락 막기: 합친 장비는 주소가 합친 대상 것으로 바뀌어 원래 구간에서 빠진다. 그 구간의 유일한 이웃을 잃은 방화벽·ISP는
+      // buildTopology 규칙(참조 장비와 같은 구간 / 구성원 2개 이상인 구간)에 걸려 구성도에서 사라지고 VM 수도 목표 아래로 내려간다(1과제 seed 106: 11 → 9).
+      // 합치기 전에 그 규칙을 미리 따져 보고, 경계 장비를 떨어뜨리는 후보는 건너뛰고 다음 후보를 합친다
+      const ipNets = h => (h.ifs || []).filter(f => f.ip !== 'DHCP' && !f.extra).map(f => f.net); // DHCP 클라이언트·기출 구역 잇는 INTERNET(extra)은 구간 구성원으로 안 침(buildTopology 규칙은 그 둘을 보기 전에 정해짐)
+      // 참조 안 된 라우터·방화벽·ISP(경계 장비) — 라우터가 빠지면 그 뒤의 방화벽·ISP도 같이 빠지므로 셋 다 지킨다
+      const edge = hs.filter(h => !h.ref && /^(router|firewall|isp)$/.test(h.role));
+      // 합친 뒤 상태로 buildTopology의 두 규칙을 그대로 따져 빠지는 경계 장비 이름
+      //   ① 참조 장비이거나 ISP이거나 참조 장비와 같은 구간이 있음  ② (①을 통과한 장비끼리) 구성원 2개 이상인 구간이 있음
+      const stranded = () => {
+        const live = hs.filter(h => !drop.has(h.name));
+        const kept = new Set(live.filter(keeps).flatMap(h => [...nets(h)]));
+        const ifn = new Map(live.map(h => [h, new Set(ipNets(h))])), refd = new Set(live.filter(h => h.ref));
+        for (const h of hs) if (drop.has(h.name)) {
+          const to = target(h); if (!to) continue;
+          if (h.ref) refd.add(to); // 합친 장비 이름으로 바뀐 요구사항이 합친 대상을 가리킴
+          // 합쳐지는 라우터의 주소는 남는 장비가 있는 구간이면 합친 대상의 게이트웨이로 남는다(applyMerge의 keptNets)
+          if (KIND(h) === 'router') ipNets(h).filter(x => kept.has(x)).forEach(x => ifn.get(to).add(x));
+        }
+        const refNets = new Set(live.filter(h => refd.has(h)).flatMap(h => [...ifn.get(h)]));
+        const f1 = live.filter(h => refd.has(h) || h.role === 'isp' || h.l2 || [...ifn.get(h)].some(x => refNets.has(x)));
+        const c = {}; f1.forEach(h => ifn.get(h).forEach(x => { c[x] = (c[x] || 0) + 1; }));
+        const fin = new Set(f1.filter(h => refd.has(h) || h.l2 || [...ifn.get(h)].some(x => c[x] > 1)));
+        return edge.filter(e => !drop.has(e.name) && !fin.has(e)).map(e => e.name);
+      };
+      // 한 요구사항이 함께 가리키는 두 장비를 하나로 합치는 후보도 건너뛴다(합친 뒤 vmInfo.conflicts로 경고하던 경우 — 건너뛴 자리를 다른 후보가 채울 때 생김)
+      const bodies = picks.map(p => rm(p.task, `${p.host || ''}\n${p.title}\n${p.text || ''}\n${tableText(p)}`));
+      const clash = (a, b) => bodies.some(t => nameRe(a.name).test(t) && nameRe(b.name).test(t));
+      const was = new Set(stranded()), skipped = [];
+      for (const d of cand) {
+        if (drop.size >= n) break;
+        drop.add(d.name);
+        const lost = stranded().filter(x => !was.has(x));
+        if (lost.length) { drop.delete(d.name); skipped.push({ d, why: lost.join('·') }); continue; }
+        const to = target(d);
+        if (to && clash(d, to)) { drop.delete(d.name); skipped.push({ d, why: `${to.name}와 한 요구사항`, clash: true }); }
+      }
+      // 그래도 목표보다 많으면: 요구사항 충돌은 끝까지 피하고, 경계 장비가 빠지는 후보는 원래 순서대로 합친다(VM 수를 기출 범위 안으로 — 예전 동작)
+      for (const x of skipped) {
+        if (drop.size >= n) break;
+        if (x.clash) continue;
+        drop.add(x.d.name);
+        const to = target(x.d);
+        if (to && clash(x.d, to)) drop.delete(x.d.name); else x.used = true;
+      }
+      // 목표에 못 미쳤을 때만 남긴 이유를 알림(괄호 = 합쳤으면 빠졌을 경계 장비, 또는 같은 요구사항에 함께 나오는 장비)
+      const spared = drop.size < n ? skipped.filter(x => !x.used).map(x => `${x.d.name}(${x.why})`) : [];
+      const keptNets = new Set(hs.filter(h => !drop.has(h.name) && keeps(h)).flatMap(h => [...nets(h)]));
       const list = [];
       for (const d of hs.filter(h => drop.has(h.name))) {
-        const pool = ({ client: cli, router: rt, server: srv })[KIND(d)].filter(h => !drop.has(h.name));
-        const dn = nets(d);
-        const to = pool.slice().sort((a, b) => ([...nets(b)].some(x => dn.has(x)) - [...nets(a)].some(x => dn.has(x))) || score[b.name] - score[a.name])[0];
+        const to = target(d);
         if (to) list.push({ from: d, to, keptNets });
       }
-      return { list, min };
+      return { list, min, spared };
     }
     function applyMerge({ from, to, keptNets }) {
       for (const t of from.src || []) {
-        const orig = (data.hosts[t] || []).find(h => renameText(t, h.name).toLowerCase() === from.name.toLowerCase());
+        const orig = (data.hosts[t] || []).find(h => hostName(t, h.name).toLowerCase() === from.name.toLowerCase());
         if (!orig) continue;
         RENAME[t] = (RENAME[t] || []).filter(x => x[0].toLowerCase() !== orig.name.toLowerCase());
         RENAME[t].push([orig.name, to.name, false, true]); // 4번째 = 대소문자 그대로 합친 장비 이름
@@ -1143,12 +1259,19 @@
         vmInfo.want = vmWant; vmInfo.before = vmCountOf(topo);
         for (let round = 0; round < 4 && vmCountOf(topo) > vmWant; round++) {
           const plan = planMerge(topo, vmWant);
-          if (!plan.list.length) break;
+          if (!plan.list.length) { if (sameRole) vmInfo.min = plan.min; if (plan.spared.length) vmInfo.spared = [...new Set([...(vmInfo.spared || []), ...plan.spared])]; break; }
           vmInfo.min = plan.min;
+          if (plan.spared.length) vmInfo.spared = [...new Set([...(vmInfo.spared || []), ...plan.spared])]; // 경계 장비(괄호)가 빠지지 않게 남긴 장비
           for (const m of plan.list) applyMerge(m);
           fillHostsTx(); topo = topoOf();
         }
         vmInfo.after = vmCountOf(topo);
+        if (sameRole) { // 목표에 못 미친 이유를 남긴다(옵션을 안 쓰면 vmInfo 모양 그대로)
+          vmInfo.sameRole = true;
+          if (vmInfo.after > vmWant) vmInfo.stop = vmInfo.min > vmWant
+            ? `같은 역할끼리만 합침(--same-role): 라우터·방화벽·ISP는 역할별로, 서버·클라이언트는 종류별로 1대씩 남기면 최소 ${vmInfo.min}대`
+            : `같은 역할끼리만 합침(--same-role): 더 합칠 같은 역할 장비가 없어 ${vmInfo.after}대에서 멈춤` + (vmInfo.spared ? ` — 합치지 않고 남긴 장비(괄호 = 합쳤으면 구성도에서 빠졌을 경계 장비, 또는 같은 요구사항에 함께 나오는 장비): ${vmInfo.spared.join(', ')}` : '');
+        }
         // 안전장치: 한 요구사항이 가리키던 서로 다른 장비가 같은 장비로 합쳐졌으면(예: 두 라우터 간 VPN → 자기 자신) 경고
         const to = {}; merges.forEach(([t, a, b]) => to[t + '|' + a.toLowerCase()] = b);
         vmInfo.conflicts = [];
@@ -1197,7 +1320,8 @@
         grp[k].forEach((i, j) => { T.push({ h3: `${KOR[j] || j + 1}. ${picks[i].title}`, lv: 1 }, ...modBlocks(picks[i], 1)); });
       });
     } else {
-      picks.forEach((p, i) => { T.push({ h3: `${KOR[i] || i + 1}. ${p.title}` }, ...modBlocks(p, 0)); });
+      // 장비별로 묶지 못해도 담당 장비(host)가 있는 모듈은 제목 옆에 장비 이름(장비별 묶음 제목과 같은 값) — 요구사항이 어느 장비 것인지 보이게 (2026-12-11)
+      picks.forEach((p, i) => { const h = p.host ? rm(p.task, p.host) : ''; T.push({ h3: `${KOR[i] || i + 1}. ${p.title}${h ? ` (${h})` : ''}` }, ...modBlocks(p, 0)); });
     }
     T.push({ pb: 1 }, { h2: '3. 부록' }, { h3: '가. 네트워크 구성도' });
     if (topoImg) T.push({ raw: `<div class="topo"><img src="${topoImg}"></div>` });
@@ -1263,22 +1387,27 @@
 
     // ── 모범답안 초안 ──
     const r2 = G.rng(seedNum * 104729 + 71);
-    const sol = data.solutions ? buildSolution({ sec, res, picks, mapped, flat, rm, topo, SOL: data.solutions, hostsTx, baseTask, extend: R ? (t, x) => extendRemap(R, r2, t, x) : null }) : null;
+    const sol = data.solutions ? buildSolution({ sec, res, picks, mapped, flat, rm, topo, SOL: data.solutions, hostsTx, baseTask, backbone: data.backbone, extend: R ? (t, x) => extendRemap(R, r2, t, x) : null }) : null;
 
     // ── 출처 ──
     const O = [`# 출처 — 랜덤 조합 제${sec}과제 (seed ${res.seed})`, '', `- 기준 기출: ${baseTask} · 선택 연도: ${res.years.join(', ')}`, `- 변경 범위: 요구사항·채점 명령은 원문 그대로${sec === 4 ? ', 4과제는 원본 토폴로지·주소 그대로' : ', IP 대역만 새로 할당(아래 표), 토폴로지는 여러 기출 호스트를 합쳐 새로 구성'}`, '', '| # | 분류 | 출처 | 모듈 | 채점 항목(원본 번호 → 새 번호) |', '|---|---|---|---|---|'];
-    picks.forEach((p, i) => O.push(`| ${i + 1} | ${p.cat} | ${p.task} | ${p.host ? p.host + ' › ' : ''}${p.title} | ${flat.filter(f => f.pick === i).map(f => (f.src.placeholder ? '없음' : f.src.no) + '→' + f.no).join(', ')} |`));
+    picks.forEach((p, i) => O.push(`| ${i + 1} | ${p.cat} | ${p.task} | ${p.host ? p.host + ' › ' : ''}${p.title} | ${shared[i] ? shared[i].map(s => { const f = flat.find(x => x.pick === s.pick && x.src.no === s.no); return `${s.no}→${f ? f.no : '?'}(함께 채점)`; }).join(', ') : flat.filter(f => f.pick === i).map(f => (f.src.placeholder ? '없음' : f.src.no) + '→' + f.no).join(', ')} |`));
     if (R) {
       O.push('', '## IP 대역 변경', '', '| 기출 | 원래 대역 | 새 대역 |', '|---|---|---|');
       for (const [k, v] of Object.entries(R.map)) { const [t, g] = k.split('|'); O.push(`| ${t} | ${g}.x.x | ${v}.x.x |`); }
       for (const [k, v] of Object.entries(R.v6)) { const [t, g] = k.split('|'); O.push(`| ${t} | ${g}:: | ${v}:: |`); }
     }
+    if (addrNotes.length) {
+      O.push('', '## 주소·값 지정 문장 (과제지에 안 나오는 주소·이름·경로·계정을 채점이 써서 붙임 — data/module_grading.json addr, 자동 항목은 tools/module_defs.js)', '', '| # | 모듈 | 붙인 문장 | 근거 |', '|---|---|---|---|');
+      addrNotes.forEach(({ i, a }) => O.push(`| ${i + 1} | ${picks[i].task} ${picks[i].title} | ${rm(picks[i].task, a.text)} | ${String(a.src).replace(/\|/g, '\\|')} |`));
+    }
     if (R) O.push('', fixedIp ? '- IP 대역: 고정 목록 사용(사설 10.10 → 10.20 → …, 공인 211.100 → 211.110 → …, 구역 연결 200.200.200.0/24)' : '- IP 대역: seed 난수로 새 대역');
     if (vmWant) {
       O.push('', `## VM 수 지정: ${vmWant}대${sec === 3 ? ' (서버·PC만 — 라우터·스위치는 그대로)' : ''}`, '', `- 합치기 전 ${vmInfo.before}대 → 합친 뒤 ${vmInfo.after}대` + (vmInfo.min > vmWant ? ` (종류별로 1대씩은 남겨 최소 ${vmInfo.min}대)` : ''));
+      if (vmInfo.stop) O.push(`- 목표 ${vmWant}대에 못 미침: ${vmInfo.stop}`);
       if (res.vmFit) O.push(`- 뽑기 단계에서 ${vmWant}대 안의 장비만 가리키는 요구사항을 골랐음: 요구사항 ${res.picks.length}개(목표 ${res.vmFit.wanted}개), 쓰는 장비 ${res.vmFit.hosts.map(k => k.replace('|', ' ')).join(', ') || '(기반 라우터만)'}`);
       if ((vmInfo.conflicts || []).length) { O.push('', '⚠ 한 요구사항이 가리키던 서로 다른 장비가 한 장비로 합쳐짐 — 이 요구사항은 손보거나 빼야 함', '', '| 기출 | 요구사항 | 원래 장비 | 합친 장비 |', '|---|---|---|---|'); vmInfo.conflicts.forEach(c => O.push(`| ${c.task} | ${c.title} | ${c.names.join(', ')} | ${c.to} |`)); }
-      if (merges.length) { O.push('- 덜 쓰인 장비를 같은 종류(라우터·방화벽·ISP / 서버 / 클라이언트) 장비로 합침(이름·주소를 합친 장비 것으로 바꿈) → 같은 서비스가 겹치거나 역방향 레코드·포트가 부딪히는지 확인 필요', '', '| 기출 | 원래 장비 | 합친 장비 |', '|---|---|---|'); merges.forEach(([t, a, b]) => O.push(`| ${t} | ${a} | ${b} |`)); }
+      if (merges.length) { O.push((vmInfo.sameRole ? '- 덜 쓰인 장비를 같은 역할(라우터 / 방화벽 / ISP / 서버 / 클라이언트) 장비로 합침' : '- 덜 쓰인 장비를 같은 종류(라우터·방화벽·ISP / 서버 / 클라이언트) 장비로 합침') + '(이름·주소를 합친 장비 것으로 바꿈) → 같은 서비스가 겹치거나 역방향 레코드·포트가 부딪히는지 확인 필요', '', '| 기출 | 원래 장비 | 합친 장비 |', '|---|---|---|'); merges.forEach(([t, a, b]) => O.push(`| ${t} | ${a} | ${b} |`)); }
     }
     O.push('', '## 시간·배점 균형 (추정)', '', `- 채점 항목 ${balance.items}개, 예상 소요 ${balance.estMin}분(경기시간의 ${Math.round(balance.ratio * 100)}%), 항목당 ${balance.perItem}점 (${sec}과제 기출 평균 ${balance.avgPerItem}점)`, ...balance.warn.map(w => '- ⚠ ' + w));
     const mergedSet = new Set(merges.map(m => m[0] + '|' + m[1].toLowerCase()));
@@ -1296,10 +1425,13 @@
     if (sol) O.push('', '## 모범답안 초안', '', `- 모범답안.md: 요구사항 ${picks.length}개 중 ${sol.linked}개에 기출솔루션 절을 연결, "(연결 구간 — 작성 필요)" ${sol.todo}곳`, '- 솔루션에만 나오는 주소 대역도 위 표에 함께 넣어 같은 규칙으로 바꿈');
     O.push('', '## 확인 필요', '','- NetBIOS 이름·인증서 주체(O=, OU=) 등 도메인에서 파생된 다른 이름은 자동으로 바꾸지 않음 → 출제 확정 전 확인','- 채점 항목 연결은 분류·키워드 기반 자동 연결 → 채점기준표에서 누락·중복 확인', '- 2022(채점지 없음)·2023(채점 명령이 그림) 항목은 채점 명령을 직접 보완해야 함');
 
+    // 채점용 장비(data/module_grading.json graders): 과제지 구성에 없어도 되는 장비 — 채점스크립트 장비 줄 아래에 메모
+    const graders = {}; for (const t of Object.keys(counts)) for (const [n, note] of Object.entries((data.graders || {})[t] || {})) graders[n.toLowerCase()] = note;
+    const scriptOut = []; for (const l of L.join('\n').split('\n')) { scriptOut.push(l); const m = l.match(/^# 장비:\s*(.+?)\s*$/); if (m && graders[m[1].toLowerCase()]) scriptOut.push(`# (${graders[m[1].toLowerCase()]})`); }
     const title = `제${sec}과제_${res.seed}`;
     return {
-      title, baseTask, flat, topo, merges, vmInfo, fixedIp, balance,
-      taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: L.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg,
+      title, baseTask, flat, topo, merges, vmInfo, fixedIp, balance, graders: Object.keys(graders),
+      taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: scriptOut.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg,
       taskHtml: page('과제지_' + title, toHtml(T)), gradeHtml: page('채점기준표_' + title, toHtml(S)),
     };
   }
@@ -1360,6 +1492,17 @@ table.grade .cmd { font-weight: bold; }
       cache.set(m.id, out); return out;
     };
   }
+  // 기본 목표 VM 수 = 같은 과제 기출(data/hosts.json)의 VM 수 맞춤 기준 장비 수 중 최대. 하드코딩하지 않고 hosts.json에서 계산
+  //   1·2과제 = 전체 장비 수, 3과제 = 서버·PC 수(라우터·방화벽·ISP·스위치 제외), 중첩 VM(nested)은 모든 과제에서 제외 — buildPackage의 vmCountOf와 같은 기준, 4과제 = 0(맞춤 없음)
+  //   random_task.js·화면 생성기·quality_report.js가 이 함수 하나를 쓴다
+  function vmCountable(h, sec) { return !h.nested && (+sec !== 3 || !(h.l2 || h.role === 'switch' || /^(router|firewall|isp)$/.test(h.role))); }
+  function defaultVmTarget(hosts, sec) {
+    sec = +sec;
+    if (!(sec >= 1 && sec <= 3)) return 0;
+    const v = Object.keys(hosts || {}).filter(t => t.endsWith('-' + sec)).map(t => (hosts[t] || []).filter(h => vmCountable(h, sec)).length);
+    return v.length ? Math.max(...v) : 0;
+  }
+
   // 시간 균형 맞춰 뽑기: 요구사항 수를 정하지 않았으면(1~3과제) 기본 수에서 시작해 예상 소요가 경기시간의 80~95%에 들 때까지
   //   수를 바꿔 다시 뽑는다(같은 seed). 못 맞추면 가장 가까운 것. 반환 { res, count(요청한 수), ratio }
   function generateBalanced(mods, gopts, data, popts) {
@@ -1377,5 +1520,5 @@ table.grade .cmd { font-weight: bold; }
     }
     return { res: best.res, count: best.c, ratio: best.r };
   }
-  return { buildPackage, generateBalanced, moduleRefs, mapGrading, allocate, remapText, itemCat, CSS, fromMd, mdToHtml, docs };
+  return { buildPackage, generateBalanced, moduleRefs, defaultVmTarget, vmCountable, mapGrading, allocate, remapText, itemCat, CSS, fromMd, mdToHtml, docs };
 });

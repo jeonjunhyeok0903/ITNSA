@@ -74,7 +74,8 @@ function ShowMenu {
     Write-Host ("VM   : {0}  (메모리 약 {1}GB){2}" -f (($vmHosts | ForEach-Object { $_.name }) -join ', '), $mem, $(if (VmExists) { '  — 만들어져 있음' } else { '' }))
   }
   if ($netHosts.Count) { Write-Host ("장비 : {0}  ({1})" -f (($netHosts | ForEach-Object { $_.name }) -join ', '), $(if ($sec -eq 3) { 'CML' } else { 'Packet Tracer' })) }
-  if (@($info.extra).Count) { Write-Host ("⚠ 과제지 요구사항과 짝이 안 맞는 모범답안 절: {0}" -f ((@($info.extra) | ForEach-Object { $_.title }) -join ', ')) -ForegroundColor Yellow }
+  $miss = @($info.extra).Count
+  if ($miss) { Write-Host ("⚠ 모범답안 절 {0}개를 못 읽음(과제지 요구사항과 짝이 안 맞아 적용되지 않음): {1}" -f $miss, ((@($info.extra) | ForEach-Object { $_.title }) -join ', ')) -ForegroundColor Yellow }
   Write-Host ''
   Write-Host '준비' -ForegroundColor Cyan
   if ($vmHosts.Count) { Write-Host ("  [V] VM 복제 · VMnet(LAN 세그먼트 {0}개) 연결 · 부팅만" -f @($P.segments).Count) }
@@ -88,8 +89,9 @@ function ShowMenu {
     if ($t -match '^(.*\S)\s*\(([^()]+)\)\s*$') { $t = $Matches[1]; $g = $Matches[2] }
     if ($g -and $g -ne $grp) { Write-Host ("  ── {0} ──" -f $g) -ForegroundColor DarkCyan }; $grp = $g
     $n = @($it.steps).Count; $man = @($it.steps | Where-Object type -eq 'manual').Count
-    $mark = if ($st.applied -contains [int]$it.n) { '  ✓ 적용됨' } else { '' }
-    $c = if ($mark) { 'Green' } elseif ($n -eq 0) { 'DarkGray' } else { 'Gray' }
+    # 못 읽은 모범답안 절이 하나라도 있으면 "적용됨"이라고 하지 않는다(일부만 적용됐을 수 있음) — 복합 과제 "## 가-1." 헤딩 버그(2026-12-13)로 넣음
+    $mark = if ($st.applied -contains [int]$it.n) { if ($miss) { "  △ 적용 시도 — 모범답안 절 $miss개 빠짐" } else { '  ✓ 적용됨' } } else { '' }
+    $c = if ($mark -and $miss) { 'Yellow' } elseif ($mark) { 'Green' } elseif ($n -eq 0) { 'DarkGray' } else { 'Gray' }
     Write-Host ("  [{0}] {1}  (단계 {2}{3}){4}" -f $it.n, $t, $n, $(if ($man) { ", 수동 $man" } else { '' }), $mark) -ForegroundColor $c
   }
   Write-Host ''
@@ -156,6 +158,7 @@ function Build([int[]]$sel) {
     Head ("확인 채점 (채점 번호 {0})" -f (($g | Sort-Object { [int]$_ } -Unique) -join ','))
     Ps1 'grade.ps1' @('-Plan', $planF, '-TaskDir', $Dir, '-Items', (($g | Sort-Object -Unique) -join ','), '-Out', (Join-Path $lab ('확인-' + (Get-Date -Format 'MMdd-HHmm')))) | Out-Null
   }
+  if (@($info.extra).Count) { Write-Host ("⚠ 모범답안 절 {0}개는 못 읽어서 적용하지 않았습니다: {1}" -f @($info.extra).Count, ((@($info.extra) | ForEach-Object { $_.title }) -join ', ')) -ForegroundColor Yellow }
   Write-Host ''; Write-Host '구성 끝. VM에서 이어서 풀고, 다 풀면 G(채점).' -ForegroundColor Green
 }
 

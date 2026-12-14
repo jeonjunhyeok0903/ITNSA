@@ -5,7 +5,7 @@
 <title>2027 WSC — 랜덤 과제 생성기</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#667085; --line:#e3e6eb; --acc:#2f5bea; --acc-soft:#e8eefd; --warn:#b54708; }
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1d2330; --muted:#535b6b; --line:#e3e6eb; --acc:#2f5bea; --acc-soft:#e8eefd; --warn:#b54708; }
   * { box-sizing: border-box; }
   body { margin:0; font-family:'Malgun Gothic','맑은 고딕',system-ui,sans-serif; background:var(--bg); color:var(--ink); font-size:14px; }
   header { background:#fff; border-bottom:1px solid var(--line); padding:14px 24px; display:flex; align-items:center; gap:20px; position:sticky; top:0; z-index:5; }
@@ -20,7 +20,7 @@
   .field { display:flex; flex-direction:column; gap:6px; }
   .field > label { font-weight:bold; font-size:12px; color:var(--muted); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; }
-  .chip { border:1px solid var(--line); border-radius:999px; padding:5px 11px; cursor:pointer; user-select:none; background:#fff; }
+  .chip { border:1px solid #cfd4dc; border-radius:999px; padding:5px 11px; cursor:pointer; user-select:none; background:#fff; font:inherit; color:inherit; }
   .chip.on { background:var(--acc-soft); border-color:var(--acc); color:var(--acc); font-weight:bold; }
   .chip.off { text-decoration:line-through; color:#98a2b3; }
   input[type=number], input[type=text] { border:1px solid var(--line); border-radius:8px; padding:6px 8px; font:inherit; width:110px; }
@@ -33,7 +33,7 @@
   .tag { display:inline-block; font-size:11px; padding:2px 7px; border-radius:6px; background:#eef1f5; color:#344054; white-space:nowrap; }
   .yr { font-variant-numeric:tabular-nums; font-weight:bold; }
   details pre { white-space:pre-wrap; background:#f8f9fb; border:1px solid var(--line); border-radius:8px; padding:10px; font-family:Consolas,monospace; font-size:12px; margin:6px 0 0; max-height:320px; overflow:auto; }
-  .meta { color:var(--muted); font-size:12px; margin:6px 0 10px; }
+  .meta { color:var(--muted); font-size:13px; margin:6px 0 10px; line-height:1.55; }
   .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
   .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:#1d2330; color:#fff; padding:9px 16px; border-radius:8px; opacity:0; transition:opacity .2s; }
   .toast.show { opacity:1; }
@@ -47,38 +47,115 @@
   .hidden { display:none; }
   .warn { color:var(--warn); font-size:12px; }
   .pkg h3 { margin:0 0 6px; font-size:15px; }
-  .pkg iframe { width:100%; height:760px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
+  .pkg iframe { width:100%; height:420px; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
   .pkg .grp { font-size:12px; color:#666; align-self:center; margin-left:6px; }
+  /* 처음 쓰는 사람용 안내·흐름 */
+  :root { --hdr:62px; }
+  header { flex-wrap:wrap; row-gap:8px; }
+  nav button { white-space:nowrap; }
+  .guide { background:#eef4ff; border:1px solid #c9d8fb; border-radius:10px; padding:10px 14px; margin-bottom:14px; font-size:13px; line-height:1.6; }
+  .guide b { color:var(--acc); }
+  .guide .steps { display:flex; flex-wrap:wrap; gap:4px 14px; }
+  details.help { margin-top:10px; font-size:12px; color:var(--muted); max-width:860px; }
+  details.help summary { cursor:pointer; color:var(--acc); font-size:12px; }
+  details.help div { margin-top:6px; line-height:1.6; }
+  .actions.stick { position:sticky; bottom:0; background:var(--card); padding:10px 0 4px; margin-bottom:-4px; z-index:3; border-top:1px solid var(--line); }
+  .pkg .bar { position:sticky; top:var(--hdr); background:var(--card); z-index:3; padding:8px 0; border-bottom:1px solid var(--line); }
+  .panel h3.ttl { margin:0 0 6px; font-size:15px; }
+  /* 서비스 블록 카드 */
+  .opts { display:grid; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)); gap:10px; }
+  .opts.lv { grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); }
+  .opt { text-align:left; border:1px solid var(--line); border-radius:10px; background:#fff; padding:10px 12px; cursor:pointer; font:inherit; color:var(--ink); }
+  .opt:hover { border-color:#9fb4f5; }
+  .opt[aria-pressed="true"] { border:2px solid var(--acc); background:var(--acc-soft); padding:9px 11px; }
+  .opt .t { font-weight:bold; font-size:14px; }
+  .opt .d { color:var(--muted); font-size:12px; margin-top:4px; line-height:1.5; }
+  .opt .n { font-size:12px; margin-top:6px; font-variant-numeric:tabular-nums; }
+  .opt.wide { grid-column:1 / -1; }
+  .opt .flow { font-weight:bold; color:var(--acc); }
+  .badge { display:inline-block; font-size:11px; font-weight:normal; padding:2px 8px; border-radius:999px; vertical-align:middle; white-space:nowrap; }
+  .badge.unv { background:#fff4e5; color:#93370d; border:1px solid #fbd4a5; }
+  /* 결과: 내려받기 묶음 · 미리보기 탭 · 경고 */
+  .actions.bar { gap:8px 20px; }
+  .actions .g { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .pkg .actions .g .grp { margin-left:0; min-width:56px; }
+  .vtabs, .vbar { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:10px; }
+  .vtabs .btn[aria-pressed="true"] { background:var(--acc); color:#fff; }
+  .vbar .vt { font-weight:bold; margin-right:auto; }
+  .alerts { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
+  .alerts:empty { display:none; }
+  .alert { padding:7px 10px; border-radius:8px; font-size:13px; line-height:1.5; }
+  .alert.warn { background:#fff4e5; border:1px solid #fbd4a5; color:#7a2e0e; }
+  .alert.info { background:#f2f4f7; border:1px solid var(--line); color:#344054; }
+  .alert.ok { background:#ecfdf3; border:1px solid #abefc6; color:#05603a; }
+  /* 접근성: 키보드 초점이 잘 보이게, 좁은 폭 */
+  :focus-visible { outline:3px solid #f79009; outline-offset:2px; border-radius:6px; }
+  .hint { color:var(--muted); font-size:13px; }
+  @media (max-width:640px) { main { padding:14px 12px 50px; } header { padding:10px 12px; } .panel { padding:12px; } nav { margin-left:0; flex-wrap:wrap; } th:nth-child(3), td:nth-child(3) { display:none; } }
+  .pick { margin-top:12px; padding:8px 12px; border-radius:8px; background:#f8f9fb; border:1px solid var(--line); font-size:13px; }
 </style>
 </head>
 <body>
 <header>
   <div><h1>2027 WSC — 랜덤 과제 생성기</h1><div class="sub" id="built"></div></div>
-  <nav><button data-tab="gen" class="on">대회 과제 (기출 섞기)</button><button data-tab="prac">학습용 실습</button><button data-tab="sum">과제별 요약</button></nav>
+  <nav><button data-tab="gen" class="on">대회 과제 (기출 섞기)</button><button data-tab="prac">학습용 실습</button><button data-tab="blk">서비스 블록</button><button data-tab="sum">과제별 요약</button></nav>
 </header>
 <main>
   <section id="tab-gen">
+    <div class="guide"><b>대회 과제(기출 섞기)</b> — 기출 2020~2025의 요구사항을 섞어 4시간짜리 대회 과제 한 벌(과제지·채점기준표·채점스크립트·모범답안 초안)을 만듭니다.
+      <div class="steps"><span>① 과제(섹션)를 고릅니다</span><span>② <b>랜덤 과제 생성</b>을 누릅니다 — 나머지는 기본값 그대로 두어도 됩니다</span><span>③ 아래 <b>출제 패키지</b>에서 미리보고 내려받습니다</span></div></div>
     <div class="panel">
       <div class="row">
         <div class="field"><label>과제(섹션)</label><div class="chips" id="sections"></div></div>
         <div class="field"><label>연도 (여러 개 선택)</label><div class="chips" id="years"></div></div>
       </div>
       <div class="row" style="margin-top:14px">
-        <div class="field"><label>모듈 수</label><input type="number" id="count" min="3" max="20"></div>
-        <div class="field"><label>섞을 기출 수(최대)</label><input type="number" id="maxTasks" min="1" max="6"></div>
-        <div class="field"><label>seed (비우면 랜덤)</label><input type="text" id="seed" placeholder="예: 2027"></div>
-        <div class="field"><label>핵심 서비스 포함</label><div class="chips"><span class="chip on" id="core">매년 나온 핵심 분류 반드시 포함</span></div></div>
+        <div class="field"><label for="count">모듈 수</label><input type="number" id="count" min="3" max="20"></div>
+        <div class="field"><label for="maxTasks">섞을 기출 수(최대)</label><input type="number" id="maxTasks" min="1" max="6"></div>
+        <div class="field"><label for="seed">seed (비우면 랜덤)</label><input type="text" id="seed" placeholder="예: 2027"></div>
+        <div class="field"><label>핵심 서비스 포함</label><div class="chips"><button type="button" class="chip on" id="core" aria-pressed="true">매년 나온 핵심 분류 반드시 포함</button></div></div>
       </div>
       <div class="row" style="margin-top:14px">
-        <div class="field"><label>VM(장비) 수 (비우면 기출 중앙값, 0 = 맞추지 않음)</label><input type="number" id="vms" min="0" max="30" placeholder="기출 중앙값"></div>
-        <div class="field"><label>IP 대역</label><div class="chips"><span class="chip on" id="fixIp">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</span></div></div>
-        <div class="field" style="max-width:520px"><label>&nbsp;</label><div class="meta" style="margin:0">VM 수를 정하면 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 라우터는 하나로 합침, 3과제는 서버·PC만 셈). 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></div>
+        <div class="field"><label for="vms">VM(장비) 수 (비우면 기출 최대)</label><input type="number" id="vms" min="1" max="30" placeholder="자동"></div>
+        <div class="field"><label>VM 수 맞춤</label><div class="chips"><button type="button" class="chip on" id="vmFit" aria-pressed="true">켬 (같은 역할끼리만 합침)</button></div></div>
+        <div class="field"><label>IP 대역</label><div class="chips"><button type="button" class="chip on" id="fixIp" aria-pressed="true">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</button></div></div>
       </div>
-      <div class="field" style="margin-top:14px"><label>제외할 분류 (클릭해서 끄기)</label><div class="chips" id="cats"></div></div>
-      <div class="actions"><button class="btn" id="go">랜덤 과제 생성</button></div>
+      <details class="help"><summary>VM 수 맞춤·IP 대역이 뭔가요?</summary><div>기본으로 VM 수를 기출 최대 대수(1·2과제 전체 장비, 3과제 서버·PC)에 맞춰, 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 장비는 같은 역할끼리만 합침, 4과제는 맞춤 없음). 칩을 끄면 맞춤 없이 뽑습니다. 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></details>
+      <div class="field" style="margin-top:14px"><label>포함할 분류 (파란색 = 포함, 클릭하면 회색 취소선 = 제외)</label><div class="chips" id="cats"></div></div>
+      <div class="actions stick"><button class="btn" id="go">랜덤 과제 생성</button><span class="meta" style="margin:0;align-self:center">같은 seed = 같은 과제. seed를 비우면 매번 다른 과제가 나옵니다.</span></div>
+      <div class="alerts" id="genMsg" role="alert"></div>
+    </div>
+    <div class="panel pkg hidden" id="pkg">
+      <h3>출제 패키지 — 과제지 · 채점기준표 · 채점스크립트 · 모범답안(초안)</h3>
+      <div class="meta" id="pkgMeta"></div>
+      <div class="alerts" id="pkgAlerts"></div>
+      <div class="actions bar">
+        <div class="g"><span class="grp">내려받기</span>
+          <button class="btn" id="pTask">과제지 PDF</button>
+          <button class="btn" id="pGrade">채점기준표 PDF</button>
+          <button class="btn" id="pScript">채점스크립트 .txt</button>
+          <button class="btn" id="pSol">모범답안(초안) .md</button>
+        </div>
+        <div class="g"><span class="grp">원본(md)</span>
+          <button class="btn ghost small" id="mTask">과제지.md</button>
+          <button class="btn ghost small" id="mGrade">채점기준표.md</button>
+          <button class="btn ghost small" id="mSrc">출처.md</button>
+          <button class="btn ghost small" id="mTopo">구성도 그림</button>
+        </div>
+      </div>
+      <div class="vtabs" role="group" aria-label="미리보기"><span class="grp">미리보기</span>
+        <button class="btn ghost small" id="vTask" aria-pressed="false">과제지</button>
+        <button class="btn ghost small" id="vGrade" aria-pressed="false">채점기준표</button>
+        <button class="btn ghost small" id="vScript" aria-pressed="false">채점스크립트</button>
+        <button class="btn ghost small" id="vSol" aria-pressed="false">모범답안</button>
+      </div>
+      <iframe id="pView" class="hidden"></iframe>
+      <details class="help"><summary>PDF 저장 방법 · 구성도 · 명령줄</summary><div>PDF 버튼 → 인쇄 창에서 대상 "PDF로 저장"을 고르세요(여백 기본값, 머리글/바닥글 끄기). 1~3과제 구성도는 섞은 기출의 장비·구간을 새 IP 대역으로 다시 그린 것이고, 4과제는 기준 기출의 원본 구성도입니다. 모범답안은 기출솔루션의 해당 절을 새 이름·도메인·암호·IP로 바꿔 모은 초안이라 "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증해야 합니다. 명령줄: <code>node tools/random_task.js --section N --seed S --package</code></div></details>
     </div>
     <div class="panel hidden" id="result">
+      <h3 class="ttl">뽑힌 기출 요구사항 (레시피)</h3>
       <div class="meta" id="resMeta"></div>
+      <div class="alerts" id="resAlerts"></div>
       <table><thead><tr><th>#</th><th>분류</th><th>출처</th><th>모듈 (클릭하면 원문)</th><th></th></tr></thead><tbody id="resBody"></tbody></table>
       <div class="actions">
         <button class="btn" id="copyReq">Claude 요청문 복사</button>
@@ -87,66 +164,87 @@
       </div>
       <p class="meta">요청문을 Claude Code에 붙여넣으면 이 조합으로 과제지·채점기준표(PDF)·채점스크립트(txt)·모범답안을 만듭니다. 원문 문구는 유지하고 토폴로지·IP만 새로 설계합니다.</p>
     </div>
-    <div class="panel pkg hidden" id="pkg">
-      <h3>출제 패키지 — 과제지 · 채점기준표 · 채점스크립트 · 모범답안(초안)</h3>
-      <div class="meta" id="pkgMeta"></div>
-      <div class="actions">
-        <button class="btn" id="pTask">과제지 PDF</button>
-        <button class="btn" id="pGrade">채점기준표 PDF</button>
-        <button class="btn" id="pScript">채점스크립트 .txt</button>
-        <button class="btn" id="pSol">모범답안(초안) .md</button>
-        <span class="grp">원본(md)</span>
-        <button class="btn ghost small" id="mTask">과제지.md</button>
-        <button class="btn ghost small" id="mGrade">채점기준표.md</button>
-        <button class="btn ghost small" id="mSrc">출처.md</button>
-        <button class="btn ghost small" id="mTopo">구성도 그림</button>
-        <span class="grp">미리보기</span>
-        <button class="btn ghost small" id="vTask">과제지</button>
-        <button class="btn ghost small" id="vGrade">채점기준표</button>
-        <button class="btn ghost small" id="vScript">스크립트</button>
-        <button class="btn ghost small" id="vSol">모범답안</button>
-      </div>
-      <p class="meta">PDF 버튼 → 인쇄 창에서 대상 "PDF로 저장"을 고르세요(여백 기본값, 머리글/바닥글 끄기). 1~3과제 구성도는 섞은 기출의 장비·구간을 새 IP 대역으로 다시 그린 것이고, 4과제는 기준 기출의 원본 구성도입니다. 모범답안은 기출솔루션의 해당 절을 새 이름·도메인·암호·IP로 바꿔 모은 초안이라 "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증해야 합니다. 명령줄: <code>node tools/random_task.js --section N --seed S --package</code></p>
-      <iframe id="pView" class="hidden"></iframe>
-    </div>
   </section>
 
   <section id="tab-prac" class="hidden">
+    <div class="guide"><b>학습용 실습</b> — 기출을 섞지 않고 주제별로 직접 만든 짧은 연습 과제입니다.
+      <div class="steps"><span>① 과제(섹션)를 고릅니다</span><span>② 실습 주제를 하나 이상 켭니다(먼저 필요한 주제는 자동 포함)</span><span>③ <b>실습 과제 만들기</b> → 아래에서 미리보고 내려받습니다</span></div></div>
     <div class="panel">
       <div class="row">
         <div class="field"><label>과제(섹션)</label><div class="chips" id="prSec"></div></div>
-        <div class="field"><label>VM(장비) 수 (비우면 자동)</label><input type="number" id="prVms" min="1" max="8" placeholder="자동"></div>
+        <div class="field"><label for="prVms">VM(장비) 수 (비우면 자동)</label><input type="number" id="prVms" min="1" max="8" placeholder="자동"></div>
       </div>
       <div class="field" style="margin-top:14px"><label>실습 주제 (여러 개 선택 — 먼저 필요한 주제는 자동으로 같이 들어감)</label><div class="chips" id="prTopics"></div></div>
-      <div class="actions"><button class="btn" id="prGo">실습 과제 만들기</button><button class="btn ghost" id="prAll">전체 선택</button><button class="btn ghost" id="prNone">선택 해제</button></div>
-      <p class="meta">기출을 섞지 않고 주제별로 직접 만든 짧은 연습 과제입니다(예: NAT 설정, AD 구성). 대회 과제와 같은 양식(과제지·채점기준표·채점스크립트·모범답안)이고 IP 대역은 고정입니다 — 1과제 10.10.10.0/24 + 외부 211.100.10.0/24, 2과제 10.20.10.0/24, 3과제 10.30.x.0 + 211.100.30.0/30. 명령줄: <code>node tools/practice.js --section 1 --topics nat,dns [--vms 3]</code> → <code>tasks/&lt;N&gt;과제/P-…/</code> (과제풀이 run.ps1로 랩 구성·채점)</p>
+      <div class="actions stick"><button class="btn" id="prGo">실습 과제 만들기</button><button class="btn ghost" id="prAll">전체 선택</button><button class="btn ghost" id="prNone">선택 해제</button></div>
+      <div class="alerts" id="prMsg" role="alert"></div>
+      <details class="help"><summary>IP 대역 · 명령줄로 만들기</summary><div>기출을 섞지 않고 주제별로 직접 만든 짧은 연습 과제입니다(예: NAT 설정, AD 구성). 대회 과제와 같은 양식(과제지·채점기준표·채점스크립트·모범답안)이고 IP 대역은 고정입니다 — 1과제 10.10.10.0/24 + 외부 211.100.10.0/24, 2과제 10.20.10.0/24, 3과제 10.30.x.0 + 211.100.30.0/30. 명령줄: <code>node tools/practice.js --section 1 --topics nat,dns [--vms 3]</code> → <code>tasks/&lt;N&gt;과제/P-…/</code> (과제풀이 run.ps1로 랩 구성·채점)</div></details>
     </div>
     <div class="panel pkg hidden" id="prPkg">
       <h3 id="prTitle">학습용 실습 과제</h3>
       <div class="meta" id="prMeta"></div>
-      <div class="actions">
-        <button class="btn" id="qTask">과제지 PDF</button>
-        <button class="btn" id="qGrade">채점기준표 PDF</button>
-        <button class="btn" id="qScript">채점스크립트 .txt</button>
-        <button class="btn" id="qSol">모범답안 .md</button>
-        <span class="grp">원본</span>
-        <button class="btn ghost small" id="qmTask">과제지.md</button>
-        <button class="btn ghost small" id="qmGrade">채점기준표.md</button>
-        <button class="btn ghost small" id="qmSrc">출처.md</button>
-        <button class="btn ghost small" id="qmTopo">구성도 그림</button>
-        <button class="btn ghost small" id="qmJson">토폴로지.json</button>
-        <button class="btn ghost small hidden" id="qmYaml">토폴로지.yaml (CML)</button>
-        <span class="grp">미리보기</span>
-        <button class="btn ghost small" id="qvTask">과제지</button>
-        <button class="btn ghost small" id="qvGrade">채점기준표</button>
-        <button class="btn ghost small" id="qvScript">스크립트</button>
-        <button class="btn ghost small" id="qvSol">모범답안</button>
+      <div class="actions bar">
+        <div class="g"><span class="grp">내려받기</span>
+          <button class="btn" id="qTask">과제지 PDF</button>
+          <button class="btn" id="qGrade">채점기준표 PDF</button>
+          <button class="btn" id="qScript">채점스크립트 .txt</button>
+          <button class="btn" id="qSol">모범답안 .md</button>
+        </div>
+        <div class="g"><span class="grp">원본</span>
+          <button class="btn ghost small" id="qmTask">과제지.md</button>
+          <button class="btn ghost small" id="qmGrade">채점기준표.md</button>
+          <button class="btn ghost small" id="qmSrc">출처.md</button>
+          <button class="btn ghost small" id="qmTopo">구성도 그림</button>
+          <button class="btn ghost small" id="qmJson">토폴로지.json</button>
+          <button class="btn ghost small hidden" id="qmYaml">토폴로지.yaml (CML)</button>
+        </div>
+      </div>
+      <div class="vtabs" role="group" aria-label="미리보기"><span class="grp">미리보기</span>
+        <button class="btn ghost small" id="qvTask" aria-pressed="false">과제지</button>
+        <button class="btn ghost small" id="qvGrade" aria-pressed="false">채점기준표</button>
+        <button class="btn ghost small" id="qvScript" aria-pressed="false">채점스크립트</button>
+        <button class="btn ghost small" id="qvSol" aria-pressed="false">모범답안</button>
       </div>
       <iframe id="qView" class="hidden"></iframe>
     </div>
   </section>
 
+  <section id="tab-blk" class="hidden">
+    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <b>복합 과제</b>를 고르면 세 서비스를 한 네트워크로 묶은 과제(웹은 DNS로 이름을 풀고, HTTPS 인증서는 CA가 발급)가 나옵니다. <span class="badge unv" title="2026-12-13 Debian 13.2 VM 한 대에서 tools/blocks_test.js로 정답 O·답안 없음 X·오답 시험: dns 13/13, web 15/15, pki 15/15, 복합 13/14(실패 1건은 시험 결함 — 고쳤고 다시 돌리지 않음). 장비 여러 대를 루프백 주소로 흉내 낸 시험이며 scp는 cp로 대신했습니다. 실제 여러 대 VM 랩·Docker·scp 단계는 확인하지 않았습니다.">단일 장비 시험(Debian 13.2) · VM 랩 실검증 전</span>
+      <div class="steps"><span>① 서비스를 고릅니다</span><span>② 난이도를 고릅니다</span><span>③ <b>블록 과제 만들기</b> → 아래에서 미리보고 내려받습니다</span></div></div>
+    <div class="panel">
+      <div class="field"><label>서비스</label><div class="opts" id="bkSvc" role="group" aria-label="서비스"></div></div>
+      <div class="field" style="margin-top:14px"><label>난이도 (누적: 중 = 하 + 중, 상 = 하 + 중 + 상)</label><div class="opts lv" id="bkLv" role="group" aria-label="난이도"></div></div>
+      <div class="row" style="margin-top:14px">
+        <div class="field"><label for="bkSeed">seed (비우면 무작위)</label><input type="number" id="bkSeed" min="0" placeholder="무작위"></div>
+      </div>
+      <div class="pick" id="bkPick" aria-live="polite"></div>
+      <div class="actions stick"><button class="btn" id="bkGo">블록 과제 만들기</button></div>
+      <div class="alerts" id="bkMsg" role="alert"></div>
+      <details class="help"><summary>명령줄로 같은 과제 만들기 · 점검 상태</summary><div>seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js) 통과. 실제 서비스 시험(tools/blocks_test.js)은 2026-12-13 Debian 13.2 VM 한 대에서 장비를 루프백 주소로 흉내 내어 돌렸습니다 — dns 13/13, web 15/15, pki 15/15, 복합 13/14(실패 1건은 시험 결함으로 고쳤고 다시 돌리지 않음). 실제 여러 대 VM 랩, Docker, 복합 과제의 scp(CA → WEB·CLI) 단계는 확인하지 않았습니다.</div></details>
+    </div>
+    <div class="panel pkg hidden" id="bkPkg">
+      <h3><span id="bkTitle">서비스 블록 과제</span> <span class="badge unv" id="bkBadge">단일 장비 시험 통과(Debian 13.2) · VM 랩 실검증 전</span></h3>
+      <div class="meta" id="bkMeta"></div>
+      <div class="actions bar">
+        <div class="g"><span class="grp">내려받기</span>
+          <button class="btn" id="bkTask">과제지.md</button>
+          <button class="btn" id="bkGrade">채점기준표.md</button>
+          <button class="btn" id="bkScript">채점스크립트.txt</button>
+          <button class="btn" id="bkSol">모범답안.md</button>
+        </div>
+      </div>
+      <div class="vtabs" role="group" aria-label="미리보기"><span class="grp">미리보기</span>
+        <button class="btn ghost small" id="bkvTask" aria-pressed="false">과제지</button>
+        <button class="btn ghost small" id="bkvGrade" aria-pressed="false">채점기준표</button>
+        <button class="btn ghost small" id="bkvScript" aria-pressed="false">채점스크립트</button>
+        <button class="btn ghost small" id="bkvSol" aria-pressed="false">모범답안</button>
+      </div>
+      <iframe id="bkView" class="hidden"></iframe>
+    </div>
+  </section>
+
   <section id="tab-sum" class="hidden">
+    <div class="guide"><b>과제별 요약</b> — 기출 23개 과제의 환경·호스트·주요 서비스를 카드로 봅니다. 과제·연도 칩으로 거릅니다.</div>
     <div class="panel"><div class="row">
       <div class="field"><label>과제</label><div class="chips" id="fSec"></div></div>
       <div class="field"><label>연도</label><div class="chips" id="fYear"></div></div>
@@ -160,6 +258,10 @@
 <script src="gen-core.js"></script>
 <script src="package-core.js"></script>
 <script src="practice-core.js"></script>
+<script src="blocks-core.js"></script>
+<script src="blocks.js"></script>
+<script src="compose.js"></script>
+<script src="conflict-core.js"></script>
 <script>
 (function () {
   const D = window.WSC_DATA, G = window.WSCGen;
@@ -168,24 +270,90 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 ${D.built}`;
-  const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 1600); };
+  const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500); };
+  // 탭 안에 남는 안내(토스트는 금방 사라져 놓치기 쉬움). kind: warn(주황)·info(회색)·ok(초록), 빈 글 = 지움
+  const say = (box, text, kind) => { $(box).innerHTML = text ? '<div class="alert ' + (kind || 'warn') + '">' + (kind === 'ok' || kind === 'info' ? '' : '⚠ ') + esc(text) + '</div>' : ''; };
+  const failMsg = (what, e) => what + '을(를) 만들지 못했습니다. 설정(연도·분류·VM 수·주제 등)을 바꿔 다시 해 보세요. 계속되면 F12 → 콘솔(Console)의 빨간 줄을 알려 주세요. (자세한 내용: ' + (e && e.message || e) + ')';
+  // 미리보기(공용): 문서 탭(aria-pressed) + 내용 복사·전체 펼치기·닫기, 높이는 내용에 맞춤(긴 것은 화면 70%에서 접힘)
+  function viewer(frameId, tabs, get) {
+    const f = $(frameId); f.title = '미리보기';
+    const bar = document.createElement('div'); bar.className = 'vbar hidden';
+    bar.innerHTML = '<span class="vt"></span><button type="button" class="btn ghost small" data-a="copy">내용 복사</button><button type="button" class="btn ghost small" data-a="exp">전체 펼치기</button><button type="button" class="btn ghost small" data-a="close">미리보기 닫기</button>';
+    f.parentNode.insertBefore(bar, f);
+    let kind = null, exp = false;
+    const fit = () => {
+      let h = 0; try { h = f.contentDocument.documentElement.scrollHeight + 4; } catch (e) { return; }
+      const cap = Math.max(360, Math.round(window.innerHeight * 0.7));
+      f.style.height = (exp ? h : Math.min(h, cap)) + 'px';
+      bar.querySelector('[data-a=exp]').classList.toggle('hidden', h <= cap);
+    };
+    f.addEventListener('load', fit);
+    const mark = () => { for (const [k, id] of Object.entries(tabs)) $(id).setAttribute('aria-pressed', k === kind ? 'true' : 'false'); };
+    const show = k => { kind = k; const d = get(k); bar.querySelector('.vt').textContent = d.name + ' 미리보기'; f.classList.remove('hidden'); bar.classList.remove('hidden'); f.srcdoc = d.html; mark(); };
+    const close = () => { kind = null; f.classList.add('hidden'); bar.classList.add('hidden'); mark(); };
+    bar.onclick = e => {
+      const a = e.target.dataset && e.target.dataset.a; if (!a || !kind) return;
+      if (a === 'copy') copy(get(kind).text);
+      else if (a === 'exp') { exp = !exp; e.target.textContent = exp ? '접기' : '전체 펼치기'; fit(); }
+      else close();
+    };
+    return { toggle: k => kind === k ? close() : show(k), refresh: () => { if (kind) show(kind); } };
+  }
+  // 메타 줄 안의 경고(.warn)를 색 상자로 따로 모은다(글은 그대로). notes = 늘 보일 안내(회색)
+  function liftWarn(meta, box, notes) {
+    const ws = [...meta.querySelectorAll('.warn')].map(w => {
+      let t = w.textContent.replace(/^\s*·\s*/, '').trim(); w.remove();
+      if (/^\(.*\)$/.test(t)) t = 'VM 수를 더 줄이지 못함: ' + t.slice(1, -1);
+      return t;
+    });
+    meta.innerHTML = meta.innerHTML.replace(/(\s*·\s*)+(<br>|$)/g, '$2');
+    box.innerHTML = ws.map(t => '<div class="alert warn" role="status">⚠ ' + esc(t) + '</div>').join('') + (notes || []).map(t => '<div class="alert ' + (t[0] || 'info') + '">' + t[1] + '</div>').join('');
+  }
   const copy = s => navigator.clipboard.writeText(s).then(() => toast('복사했습니다'), () => { prompt('복사해서 쓰세요', s); });
 
+  // 머리(header) 높이 → 패키지 버튼 줄이 머리 밑에 붙어 있도록(--hdr)
+  const hdr = () => document.documentElement.style.setProperty('--hdr', document.querySelector('header').offsetHeight + 'px');
+  window.addEventListener('resize', hdr); hdr();
+  const reveal = el => { if (el && !el.classList.contains('hidden')) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   // 탭
-  document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
-    document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
-    for (const t of ['gen', 'prac', 'sum']) $('tab-' + t).classList.toggle('hidden', b.dataset.tab !== t);
-  });
+  const TABS = ['gen', 'prac', 'blk', 'sum'];
+  const showTab = t => {
+    document.querySelectorAll('nav button').forEach(x => { x.classList.toggle('on', x.dataset.tab === t); x.setAttribute('aria-current', x.dataset.tab === t ? 'page' : 'false'); });
+    for (const k of TABS) $('tab-' + k).classList.toggle('hidden', k !== t);
+    if (history.replaceState) history.replaceState(null, '', '#' + t); // 새로고침해도 같은 탭
+    hdr();
+  };
+  document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+  if (TABS.includes(location.hash.slice(1))) showTab(location.hash.slice(1));
 
   // 상태
-  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null, fixIp: true };
-  function chip(parent, label, on, onclick, cls) { const c = document.createElement('span'); c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.onclick = onclick; parent.appendChild(c); return c; }
-  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = G.DEFAULT_COUNT[s]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; drawSections(); drawCats(); }); }
+  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null, fixIp: true, vmFit: true };
+  // VM 수 맞춤 목표: 끄면 0, 칸이 비면 기출 최대(package-core defaultVmTarget — random_task.js 기본값과 같음)
+  const vmDefault = () => window.WSCPkg.defaultVmTarget(D.pkg.hosts, st.section);
+  const vmWant = () => st.vmFit ? (+$('vms').value || vmDefault()) : 0;
+  // VM 수 맞춤 뽑기의 모듈 → 장비: random_task.js --build가 CLI와 같은 기준(원본 grading.json)으로 미리 계산한 D.refs. 없으면(예전 data.js) 직접 계산
+  const refsOf = sec => {
+    const R = (D.refs || {})[sec];
+    if (!R) return window.WSCPkg.moduleRefs(D.pkg, sec);
+    return m => { const r = R[m.id] || [0]; const o = new Set(r.slice(1)); o.graded = !!r[0]; return o; };
+  };
+  const vmOpts = () => { const vm = vmWant(); return vm ? { vmCount: vm, fixedIp: st.fixIp, sameRoleOnly: true } : { vmCount: 0, fixedIp: st.fixIp }; };
+  const vmHint = () => { $('vms').placeholder = !st.vmFit ? '끔' : vmDefault() ? '기본 ' + vmDefault() + '대' : '맞춤 없음'; $('vms').disabled = !st.vmFit; };
+  // 칩 = 버튼(키보드 Tab·Enter·Space), 켜짐은 aria-pressed로도 알림
+  function chip(parent, label, on, onclick, cls) {
+    const c = document.createElement('button'); c.type = 'button'; c.className = 'chip' + (on ? ' on' : '') + (cls ? ' ' + cls : ''); c.textContent = label; c.setAttribute('aria-pressed', on ? 'true' : 'false');
+    c.onclick = () => { const k = label, p = parent; onclick(); const again = [...p.children].find(x => x.textContent === k); if (again && document.activeElement === document.body) again.focus(); };
+    parent.appendChild(c); return c;
+  }
+  // 고정 칩(#core·#vmFit·#fixIp)은 클래스만 바뀌므로 누를 때마다 aria-pressed를 맞춤
+  document.addEventListener('click', () => setTimeout(() => document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c.classList.contains('on') ? 'true' : 'false'))));
+  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = G.DEFAULT_COUNT[s]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; vmHint(); drawSections(); drawCats(); }); }
   function drawYears() { $('years').innerHTML = ''; for (const y of YEARS) chip($('years'), y + (y === 2022 ? ' (채점지X)' : ''), st.years.has(y), () => { st.years.has(y) ? st.years.delete(y) : st.years.add(y); drawYears(); drawCats(); }); }
   function pool() { return D.modules.filter(m => m.section === st.section && st.years.has(m.year)); }
   function drawCats() {
     const cats = [...new Set(pool().map(m => m.cat))].filter(c => c !== '기타').sort();
-    $('cats').innerHTML = '';
+    $('cats').innerHTML = cats.length ? '' : '<span class="hint">연도를 하나 이상 켜면 고를 수 있는 분류가 여기에 나옵니다.</span>';
+    if (cats.length && $('genMsg')) say('genMsg', '');
     for (const c of cats) {
       const n = pool().filter(m => m.cat === c).length;
       chip($('cats'), `${c} ${n}`, !st.excl.has(c), () => { st.excl.has(c) ? st.excl.delete(c) : st.excl.add(c); drawCats(); }, st.excl.has(c) ? 'off' : '');
@@ -194,8 +362,9 @@
   $('core').onclick = () => { st.core = !st.core; $('core').classList.toggle('on', st.core); $('core').textContent = st.core ? '매년 나온 핵심 분류 반드시 포함' : '핵심 분류 강제 안 함'; };
   $('fixIp').onclick = () => { st.fixIp = !st.fixIp; $('fixIp').classList.toggle('on', st.fixIp); $('fixIp').textContent = st.fixIp ? '고정 (사설 10.10→10.20…, 공인 211.100→211.110…)' : 'seed마다 랜덤 대역'; if (st.res) buildPkg(); };
   $('vms').onchange = () => { if (st.res) gen(String(st.res.seed).replace('*', '')); };
+  $('vmFit').onclick = () => { st.vmFit = !st.vmFit; $('vmFit').classList.toggle('on', st.vmFit); $('vmFit').textContent = st.vmFit ? '켬 (같은 역할끼리만 합침)' : '끔 (맞춤 없음)'; vmHint(); if (st.res) gen(String(st.res.seed).replace('*', '')); };
   $('count').value = G.DEFAULT_COUNT[1]; $('maxTasks').value = G.DEFAULT_MAX_TASKS[1];
-  drawSections(); drawYears(); drawCats();
+  drawSections(); drawYears(); drawCats(); vmHint();
 
   function render() {
     const r = st.res;
@@ -205,6 +374,7 @@
       + (r.vmFit ? ` · <b>VM ${r.vmFit.want}대 맞춤</b>: 요구사항이 쓰는 장비 ${r.vmFit.hosts.length ? r.vmFit.hosts.map(k => esc(k.split('|')[1])).join(', ') : '(기반 라우터만)'} (기출 ${r.vmFit.tasks.map(esc).join(', ')})`
         + (r.picks.length < r.vmFit.wanted ? ` <span class="warn">· ${r.vmFit.want}대 안에서 쓸 수 있는 요구사항이 ${r.picks.length}개뿐(목표 ${r.vmFit.wanted}개) — VM 수를 늘리면 더 담김</span>` : '') : '')
       + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '');
+    liftWarn($('resMeta'), $('resAlerts'));
     $('resBody').innerHTML = '';
     r.picks.forEach((p, i) => {
       const tr = document.createElement('tr');
@@ -214,7 +384,7 @@
       tr.querySelector('button').onclick = () => {
         let alt = D.modules.filter(m => m.section === r.section && st.years.has(m.year) && m.cat === p.cat && m.id !== p.id);
         if (r.vmFit) { // VM 수를 정했으면 지금 장비·기출 안에서만 바꾼다
-          const refs = window.WSCPkg.moduleRefs(D.pkg, r.section), K = new Set(r.vmFit.hosts), T = new Set(r.vmFit.tasks);
+          const refs = refsOf(r.section), K = new Set(r.vmFit.hosts), T = new Set(r.vmFit.tasks);
           alt = alt.filter(m => T.has(m.task) && [...refs(m)].every(k => K.has(k)));
         }
         if (!alt.length) return toast('같은 분류의 다른 모듈이 없습니다');
@@ -228,33 +398,33 @@
   // 출제 패키지 (package-core.js)
   let pk = null;
   function buildPkg() {
-    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg, { vmCount: vmWant(), fixedIp: st.fixIp }); }
-    catch (e) { pk = null; $('pkg').classList.add('hidden'); console.error(e); return toast('패키지 생성 오류: ' + e.message); }
+    try { pk = window.WSCPkg.buildPackage(st.res, D.pkg, vmOpts()); }
+    catch (e) { pk = null; $('pkg').classList.add('hidden'); console.error(e); say('genMsg', failMsg('출제 패키지', e)); return toast('출제 패키지를 만들지 못했습니다 — 위 안내를 보세요'); }
     $('pkg').classList.remove('hidden');
     const ph = pk.flat.filter(f => f.src.placeholder).length;
     $('pkgMeta').innerHTML = `기준 기출 <b>${esc(pk.baseTask)}</b> · 채점 항목 ${pk.flat.length}개` + (pk.topo ? ` · 장비 ${pk.topo.hosts.length}대 / 구간 ${pk.topo.segs.length}개` : ' · 4과제 원본 구성도')
-      + (pk.vmInfo && pk.vmInfo.want ? ` · VM ${pk.vmInfo.want}대 지정: ${pk.vmInfo.before}대 → ${pk.vmInfo.after}대` + (pk.vmInfo.after > pk.vmInfo.want ? ` <span class="warn">(라우터·방화벽·스위치는 합치지 않아 더 줄일 수 없음)</span>` : '') + (pk.merges.length ? ` — 합친 장비: ${pk.merges.map(m => esc(m[0] + ' ' + m[1] + '→' + m[2])).join(', ')}` : '')
+      + (pk.vmInfo && pk.vmInfo.want ? ` · VM ${pk.vmInfo.want}대 지정: ${pk.vmInfo.before}대 → ${pk.vmInfo.after}대` + (pk.vmInfo.after > pk.vmInfo.want ? ` <span class="warn">(${esc(pk.vmInfo.stop || '라우터·방화벽·스위치는 합치지 않아 더 줄일 수 없음')})</span>` : '') + (pk.merges.length ? ` — 합친 장비: ${pk.merges.map(m => esc(m[0] + ' ' + m[1] + '→' + m[2])).join(', ')}` : '')
         + ((pk.vmInfo.conflicts || []).length ? ` <span class="warn">· 한 요구사항 안의 서로 다른 장비가 합쳐짐 ${pk.vmInfo.conflicts.length}건(${pk.vmInfo.conflicts.map(c => esc(c.names.join('+') + '→' + c.to)).join(', ')}) — 출처.md 확인</span>` : '') : '')
       + (ph ? ` <span class="warn">· 채점 항목을 못 찾은 모듈 ${ph}개 → 채점기준표에서 직접 보완</span>` : '')
       + (pk.balance ? `<br>예상 소요 약 ${pk.balance.estMin}분(경기시간의 ${Math.round(pk.balance.ratio * 100)}%) · 항목당 ${pk.balance.perItem}점(기출 평균 ${pk.balance.avgPerItem}점)` + pk.balance.warn.map(w => ` <span class="warn">· ${esc(w)}</span>`).join('') : '');
-    if (!$('pView').classList.contains('hidden')) $('pView').srcdoc = viewHtml($('pView').dataset.kind);
+    const anyWarn = $('pkgMeta').querySelector('.warn');
+    liftWarn($('pkgMeta'), $('pkgAlerts'), [anyWarn ? null : ['ok', '표시할 경고 없음 (채점 항목 연결·장비 합침·예상 시간)'],
+      ['info', '모범답안은 초안입니다 — "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증한 뒤 쓰세요.']].filter(Boolean));
+    pv.refresh();
   }
   const fname = (n, ext) => `${n}_${st.res.section}과제_${String(st.res.seed).replace('*', 'm')}.${ext}`;
   const download = (name, content, type) => { const a = document.createElement('a'); a.href = URL.createObjectURL(content instanceof Blob ? content : new Blob([content], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); };
   function printDoc(html) {
     const w = window.open('', '_blank');
-    if (!w) return toast('팝업이 막혔습니다 — 이 파일의 팝업을 허용하세요');
+    if (!w) return toast('인쇄 창(팝업)이 막혔습니다 — 주소창 오른쪽의 팝업 차단 아이콘에서 이 파일의 팝업을 허용한 뒤 다시 누르세요');
     w.document.open(); w.document.write(html.replace('</body>', '<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script></body>')); w.document.close();
   }
   const scriptHtml = () => `<pre style="font:12px Consolas,monospace;white-space:pre-wrap;margin:16px">${esc(pk.scriptTxt)}</pre>`;
   const solHtml = () => `<pre style="font:12px Consolas,'GulimChe',monospace;white-space:pre-wrap;margin:16px">${esc(pk.solutionMd || '(data/solutions.json 없음 — node tools/solutions.js 후 다시 빌드)')}</pre>`;
-  const viewHtml = k => k === 'grade' ? pk.gradeHtml : k === 'script' ? scriptHtml() : k === 'sol' ? solHtml() : pk.taskHtml;
-  function view(kind) {
-    const f = $('pView');
-    if (!f.classList.contains('hidden') && f.dataset.kind === kind) { f.classList.add('hidden'); return; }
-    f.dataset.kind = kind; f.classList.remove('hidden');
-    f.srcdoc = viewHtml(kind);
-  }
+  const pv = viewer('pView', { task: 'vTask', grade: 'vGrade', script: 'vScript', sol: 'vSol' }, k => ({
+    task: { name: '과제지', html: pk.taskHtml, text: pk.taskMd }, grade: { name: '채점기준표', html: pk.gradeHtml, text: pk.gradeMd },
+    script: { name: '채점스크립트', html: scriptHtml(), text: pk.scriptTxt }, sol: { name: '모범답안(초안)', html: solHtml(), text: pk.solutionMd || '' } })[k]);
+  const view = k => pv.toggle(k);
   $('pTask').onclick = () => pk && printDoc(pk.taskHtml);
   $('pGrade').onclick = () => pk && printDoc(pk.gradeHtml);
   $('pScript').onclick = () => pk && download(fname('채점스크립트', 'txt'), pk.scriptTxt, 'text/plain;charset=utf-8');
@@ -268,18 +438,24 @@
   $('vSol').onclick = () => pk && view('sol');
   $('pSol').onclick = () => pk && download(fname('모범답안', 'md'), pk.solutionMd, 'text/markdown;charset=utf-8');
   // VM 수를 정하면 뽑기 단계에서 그 대수 안의 장비만 가리키는 요구사항을 고른다(gen-core fitVm + package-core moduleRefs)
-  // 비우면 기출 중앙값(1과제 12, 2과제 11, 3과제 6대), 0 = 맞추지 않음, 4과제는 해당 없음
-  function vmWant() { return +st.section === 4 ? 0 : G.vmsOf(st.section, $('vms').value); }
   function gen(seed) {
     const vm = vmWant();
-    // 모듈 수를 비우면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(package-core generateBalanced)
-    st.res = window.WSCPkg.generateBalanced(D.modules, { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl],
-      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? window.WSCPkg.moduleRefs(D.pkg, st.section) : null }, D.pkg, { vmCount: vm, fixedIp: st.fixIp }).res;
+    // 모듈 수를 비우면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑고(package-core generateBalanced, 같은 seed),
+    // 그 수·seed로 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음 — random_task.js와 같은 순서
+    const gopts = { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable,
+      vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? refsOf(st.section) : null };
+    const bal = window.WSCPkg.generateBalanced(D.modules, gopts, D.pkg, vmOpts());
+    const safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, Object.assign({}, gopts, { count: bal.count, seed: bal.res.seed }), D.pkg, 0, vmOpts());
+    st.res = safe.res;
+    say('genMsg', '');
+    if (!safe.ok) { const m = '값이 서로 어긋나지 않는(충돌 없는) 과제를 ' + safe.tries + '번 뽑아도 못 찾았습니다(' + safe.issues.map(x => x.k).join(', ') + '). 연도를 더 켜거나 제외한 분류를 다시 켜 보세요. 아래 결과는 충돌이 남아 있는 마지막 시도입니다.'; say('genMsg', m); toast('충돌 없는 과제를 못 찾았습니다'); }
+    else if (safe.tries > 1) { const m = 'seed ' + safe.res.requestedSeed + '은 충돌이 있어 seed ' + safe.res.seed + '로 대체했습니다 — 같은 과제를 다시 만들려면 seed에 ' + safe.res.seed + '을 넣으세요.'; say('genMsg', m, 'info'); toast(m); }
     render();
   }
   $('go').onclick = () => {
-    if (!st.years.size) return toast('연도를 하나 이상 선택하세요');
+    if (!st.years.size) { say('genMsg', '연도를 하나도 고르지 않았습니다 — 위 "연도"에서 하나 이상 눌러 켜 주세요.'); return toast('연도를 하나 이상 선택하세요'); }
     gen($('seed').value.trim());
+    reveal($('pkg'));
   };
   const recipe = () => G.toRecipe(st.res);
   $('copyMd').onclick = () => copy(recipe());
@@ -299,24 +475,66 @@
     }
   }
   function buildPrac() {
-    if (!ps.sel.size) return toast('주제를 하나 이상 고르세요');
+    if (!ps.sel.size) { say('prMsg', '실습 주제를 하나도 고르지 않았습니다 — 위 "실습 주제"에서 하나 이상 눌러 켜 주세요.'); return toast('주제를 하나 이상 고르세요'); }
     try { ps.pk = PR.build({ section: ps.sec, topics: [...ps.sel], vmCount: +$('prVms').value || 0 }); }
-    catch (e) { console.error(e); return toast('실습 과제 생성 오류: ' + e.message); }
+    catch (e) { console.error(e); say('prMsg', failMsg('실습 과제', e)); return toast('실습 과제를 만들지 못했습니다 — 위 안내를 보세요'); }
+    say('prMsg', '');
     const q = ps.pk;
     $('prPkg').classList.remove('hidden');
     $('prTitle').textContent = q.title.replace(/_/g, ' ');
     $('prMeta').innerHTML = `폴더 이름 <b>${esc(q.slug)}</b> · 주제 ${q.topics.map(t => esc(PR.T[t].title)).join(', ')} · 장비 ${q.hosts.length}대 (${esc(q.hosts.join(', '))}) · ${q.total}점 · 예상 ${q.minutes}분 / 경기시간 ${esc(q.time)}`;
     $('qmYaml').classList.toggle('hidden', !q.yaml);
-    if (!$('qView').classList.contains('hidden')) $('qView').srcdoc = qViewHtml($('qView').dataset.kind);
+    qv.refresh();
   }
   const qf = (n, ext) => `${n}_${ps.pk.slug}.${ext}`;
   const pre = t => `<pre style="font:12px Consolas,'GulimChe',monospace;white-space:pre-wrap;margin:16px">${esc(t)}</pre>`;
-  const qViewHtml = k => k === 'grade' ? ps.pk.gradeHtml : k === 'script' ? pre(ps.pk.scriptTxt) : k === 'sol' ? pre(ps.pk.answerMd) : ps.pk.taskHtml;
-  function qView(kind) {
-    const f = $('qView');
-    if (!f.classList.contains('hidden') && f.dataset.kind === kind) { f.classList.add('hidden'); return; }
-    f.dataset.kind = kind; f.classList.remove('hidden'); f.srcdoc = qViewHtml(kind);
+  // 블록 미리보기용 작은 마크다운 렌더러(외부 라이브러리 없음). 안전: 모든 글자를 먼저 이스케이프하고, 정해진 모양(제목·목록·표·코드 블록·인용·굵게·코드)만 태그로 바꾼다.
+  // 원문의 HTML 표(<table>…)는 태그를 그대로 쓰지 않고 칸 글자만 뽑아 다시 만든다. 내려받기·내용 복사는 원문 md 그대로
+  const mdEsc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function mdInline(t) {
+    // 코드 조각(백틱)은 그대로 두고, 나머지에서 백슬래시 이스케이프·**굵게**만 처리
+    return String(t).split(/(`[^`]*`)/).map((p, i) => {
+      if (i % 2) return '<code>' + mdEsc(p.slice(1, -1)) + '</code>';
+      return mdEsc(p.replace(/\\([\\`*_{}\[\]()#+\-.!|>])/g, '$1')).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+    }).join('');
   }
+  const mdCells = l => l.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
+  function mdHtmlTable(src) { // 원문 HTML 표 → 칸 글자만(태그 제거 + 이스케이프)
+    const strip = x => x.replace(/<[^>]*>/g, '').replace(/&nbsp;/g, ' ').trim();
+    const rows = [...src.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => [...m[1].matchAll(/<(t[hd])[^>]*>([\s\S]*?)<\/t[hd]>/gi)].map(c => ({ h: c[1].toLowerCase() === 'th', t: strip(c[2]) })));
+    return '<table>' + rows.map(r => '<tr>' + r.map(c => (c.h ? '<th>' : '<td>') + mdEsc(c.t) + (c.h ? '</th>' : '</td>')).join('') + '</tr>').join('') + '</table>';
+  }
+  function mdRender(md) {
+    const L = String(md).replace(/\r/g, '').split('\n'), out = [];
+    for (let i = 0; i < L.length; i++) {
+      const l = L[i];
+      let m;
+      if ((m = l.match(/^```\s*([\w-]*)\s*$/))) { // 코드 블록
+        const body = []; for (i++; i < L.length && !/^```\s*$/.test(L[i]); i++) body.push(L[i]);
+        out.push('<pre class="code">' + (m[1] ? '<span class="lang">' + mdEsc(m[1]) + '</span>' : '') + mdEsc(body.join('\n')) + '</pre>'); continue;
+      }
+      if (/^\s*<table/i.test(l)) { const buf = [l]; while (!/<\/table>/i.test(L[i]) && i + 1 < L.length) buf.push(L[++i]); out.push(mdHtmlTable(buf.join('\n'))); continue; }
+      if ((m = l.match(/^(#{1,6})\s+(.*)$/))) { const n = m[1].length; out.push('<h' + n + '>' + mdInline(m[2]) + '</h' + n + '>'); continue; }
+      if (/^\s*\|.*\|\s*$/.test(l) && i + 1 < L.length && /^\s*\|[\s:|-]+\|\s*$/.test(L[i + 1])) { // 마크다운 표
+        const head = mdCells(l); i++; const rows = [];
+        while (i + 1 < L.length && /^\s*\|.*\|\s*$/.test(L[i + 1])) rows.push(mdCells(L[++i]));
+        out.push('<table><tr>' + head.map(c => '<th>' + mdInline(c) + '</th>').join('') + '</tr>' + rows.map(r => '<tr>' + r.map(c => '<td>' + mdInline(c) + '</td>').join('') + '</tr>').join('') + '</table>'); continue;
+      }
+      if (/^\s*[-*]\s+/.test(l)) { const items = []; i--; while (i + 1 < L.length && /^\s*[-*]\s+/.test(L[i + 1])) items.push(L[++i].replace(/^\s*[-*]\s+/, '')); out.push('<ul>' + items.map(x => '<li>' + mdInline(x) + '</li>').join('') + '</ul>'); continue; }
+      if (/^>\s?/.test(l)) { const q = []; i--; while (i + 1 < L.length && /^>\s?/.test(L[i + 1])) q.push(L[++i].replace(/^>\s?/, '')); out.push('<blockquote>' + q.map(mdInline).join('<br>') + '</blockquote>'); continue; }
+      if (!l.trim()) continue;
+      const p = [l]; while (i + 1 < L.length && L[i + 1].trim() && !/^(#{1,6}\s|```|\s*[-*]\s|>|\s*\||\s*<table)/.test(L[i + 1])) p.push(L[++i]);
+      out.push('<p>' + p.map(mdInline).join('<br>') + '</p>');
+    }
+    return '<style>body{font:13px/1.6 "Malgun Gothic",system-ui,sans-serif;color:#1d2330;margin:16px 20px}h1{font-size:18px}h2{font-size:16px;border-bottom:1px solid #e3e6eb;padding-bottom:4px;margin-top:22px}h3{font-size:15px}h4{font-size:14px}'
+      + 'table{border-collapse:collapse;margin:8px 0;font-size:12px}th,td{border:1px solid #d0d5dd;padding:4px 7px;vertical-align:top;text-align:left}th{background:#f2f4f7}'
+      + 'code{font:12px Consolas,monospace;background:#f2f4f7;padding:1px 4px;border-radius:4px;word-break:break-all}pre.code{font:12px Consolas,"GulimChe",monospace;background:#f8f9fb;border:1px solid #e3e6eb;border-radius:6px;padding:10px;white-space:pre-wrap;position:relative}'
+      + 'pre.code .lang{position:absolute;top:2px;right:8px;color:#98a2b3;font-size:11px}blockquote{margin:8px 0;padding:6px 10px;border-left:3px solid #f79009;background:#fff8ef;color:#7a2e0e}ul{padding-left:22px}</style>' + out.join('\n');
+  }
+  const qv = viewer('qView', { task: 'qvTask', grade: 'qvGrade', script: 'qvScript', sol: 'qvSol' }, k => { const q = ps.pk; return ({
+    task: { name: '과제지', html: q.taskHtml, text: q.taskMd }, grade: { name: '채점기준표', html: q.gradeHtml, text: q.gradeMd },
+    script: { name: '채점스크립트', html: pre(q.scriptTxt), text: q.scriptTxt }, sol: { name: '모범답안', html: pre(q.answerMd), text: q.answerMd } })[k]; });
+  const qView = k => qv.toggle(k);
   const Q = (id, fn) => $(id).onclick = () => ps.pk && fn(ps.pk);
   Q('qTask', q => printDoc(q.taskHtml)); Q('qGrade', q => printDoc(q.gradeHtml));
   Q('qScript', q => download(qf('채점스크립트', 'txt'), q.scriptTxt, 'text/plain;charset=utf-8'));
@@ -328,11 +546,81 @@
   Q('qmJson', q => download(qf('토폴로지', 'json'), q.topoJson, 'application/json'));
   Q('qmYaml', q => q.yaml && download(qf('토폴로지', 'yaml'), q.yaml, 'text/yaml;charset=utf-8'));
   Q('qvTask', () => qView('task')); Q('qvGrade', () => qView('grade')); Q('qvScript', () => qView('script')); Q('qvSol', () => qView('sol'));
-  $('prGo').onclick = buildPrac;
+  $('prGo').onclick = () => { buildPrac(); reveal($('prPkg')); };
   $('prAll').onclick = () => { ps.sel = new Set(PR.list(ps.sec).map(t => t.id)); drawPrac(); };
   $('prNone').onclick = () => { ps.sel.clear(); drawPrac(); };
   $('prVms').onchange = () => { if (ps.pk) buildPrac(); };
   if (PR) drawPrac(); else $('tab-prac').innerHTML = '<div class="panel warn">practice-core.js를 못 읽었습니다 — node tools/random_task.js --build 로 다시 만드세요</div>';
+
+  // 서비스 블록 탭 (blocks-core.js + blocks.js = tools/blocks/*.js 묶음, random_task.js --build가 만듦) — CLI tools/blocks.js와 같은 render·rng
+  const BK = window.WSCBlocks, BCORE = window.WSCBlocksCore, CMP = window.WSCCompose;
+  // 단일 블록과 복합 과제(tools/compose.js — CLI random_task.js --compose와 같은 render·rng)를 같은 모양으로
+  const rend = (svc, lv, seed) => (svc === 'compose' ? CMP.render(lv, seed, undefined, G.rng) : BCORE.render(BK[svc], lv, seed, undefined, G.rng));
+  const slugOf = (svc, lv, seed) => (svc === 'compose' ? CMP.slug(lv, seed) : BCORE.slug(svc, lv, seed));
+  const cliOf = (svc, lv, seed) => (svc === 'compose' ? `node tools/random_task.js --compose --level ${lv} --seed ${seed}` : `node tools/random_task.js --block ${svc} --level ${lv} --seed ${seed}`);
+  const bs = { svc: 'dns', lv: '중', r: null, seed: null };
+  // 카드에 보이는 수(요구사항·채점 항목·배점·분·장비)는 seed와 무관 → seed 1로 미리 계산(블록 코드에서 바로, 하드코딩 없음)
+  const bkStat = {};
+  const bkInfo = (svc, lv) => {
+    const k = svc + lv;
+    if (!bkStat[k]) {
+      const rr = rend(svc, lv, 1), b = rr.block;
+      bkStat[k] = { name: svc === 'compose' ? '복합 과제' : b.name, deps: Object.keys(rr.deps || {}).length, req: b.sections.reduce((a, x) => a + x.req.length, 0), items: b.sections.reduce((a, x) => a + x.checks.length, 0),
+        pts: b.sections.reduce((a, x) => a + x.checks.reduce((p, c) => p + c.pts, 0), 0), min: b.sections.reduce((a, x) => a + x.minutes, 0),
+        dev: b.devices.map(d => d.name), parts: b.sections.map(x => x.title) };
+    }
+    return bkStat[k];
+  };
+  const LVN = { 하: '하 (가)', 중: '중 (가 + 나)', 상: '상 (가 + 나 + 다)' };
+  function opt(parent, on, html, onclick) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'opt'; b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    b.innerHTML = html; b.onclick = onclick; parent.appendChild(b); return b;
+  }
+  function drawBlk() {
+    const keep = document.activeElement && document.activeElement.closest && document.activeElement.closest('#bkSvc, #bkLv') ? document.activeElement.dataset.k : null;
+    $('bkSvc').innerHTML = ''; $('bkLv').innerHTML = '';
+    for (const s of Object.keys(BK).sort()) {
+      const full = bkInfo(s, '상');
+      opt($('bkSvc'), bs.svc === s, `<div class="t">${esc(full.name)}</div><div class="d">${full.parts.map((p, i) => '가나다'[i] + '. ' + esc(p)).join('<br>')}</div><div class="n">장비 ${esc(full.dev.join(' · '))}</div>`, () => { bs.svc = s; drawBlk(); }).dataset.k = 's' + s;
+    }
+    if (CMP) {
+      const full = bkInfo('compose', '상');
+      const c = opt($('bkSvc'), bs.svc === 'compose', `<div class="t">복합 과제 — DNS · 인증기관 · 웹을 한 네트워크로 <span class="badge unv" title="Debian 13.2 VM 한 대에서 장비 5대를 루프백 주소로 흉내 낸 시험 13/14(2026-12-13) — 실패 1건은 시험 결함으로 고쳤고 다시 돌리지 않음. scp는 cp로 대신해 확인 안 함, 실제 5대 VM 랩 실검증 전">단일 장비 시험 13/14(Debian 13.2) · 5대 VM 실검증 전</span></div><div class="d"><span class="flow">가. DNS → 나. 인증기관(PKI) → 다. 웹</span> 순서로 구성 · 같은 도메인·대역·장비를 쓰고, 웹은 DNS로 이름을 풀며 HTTPS 인증서는 CA의 루트 인증기관이 발급합니다(앞 서비스가 틀리면 뒤 항목도 틀릴 수 있음).</div><div class="n">장비 ${esc(full.dev.join(' · '))}</div>`, () => { bs.svc = 'compose'; drawBlk(); });
+      c.classList.add('wide'); c.dataset.k = 'scompose';
+    }
+    for (const l of ['하', '중', '상']) {
+      const i = bkInfo(bs.svc, l);
+      opt($('bkLv'), bs.lv === l, `<div class="t">${LVN[l]}</div><div class="n">요구사항 ${i.req} · 채점 ${i.items}항목<br>${i.pts}점 · 약 ${i.min}분</div>`, () => { bs.lv = l; drawBlk(); }).dataset.k = 'l' + l;
+    }
+    const i = bkInfo(bs.svc, bs.lv);
+    $('bkPick').innerHTML = `선택: <b>${esc(i.name)} · 난이도 ${bs.lv}</b> — 요구사항 ${i.req}개 · 채점 ${i.items}항목 · <b>${i.pts}점</b> · 예상 <b>${i.min}분</b> · 장비 ${i.dev.length}대(${esc(i.dev.join(', '))})`
+      + (bs.svc === 'compose' ? ` · 서비스 순서 <b>가. DNS → 나. 인증기관 → 다. 웹</b> · 다른 서비스에 기대는 채점 ${i.deps}항목` : '') + ' <span class="meta">(이 수는 seed와 상관없이 같습니다)</span>';
+    if (keep) { const b = document.querySelector(`#bkSvc [data-k="${keep}"], #bkLv [data-k="${keep}"]`); if (b) b.focus(); }
+  }
+  function buildBlk() {
+    const v = $('bkSeed').value.trim(), seed = v === '' ? Math.floor(Math.random() * 1e6) : +v;
+    if (v !== '' && !(Number.isInteger(seed) && seed >= 0)) { say('bkMsg', 'seed는 0 이상의 정수로 넣어 주세요(비우면 무작위).'); return; }
+    try { bs.r = rend(bs.svc, bs.lv, seed); bs.seed = seed; }
+    catch (e) { console.error(e); say('bkMsg', failMsg('블록 과제', e)); return toast('블록 과제를 만들지 못했습니다 — 위 안내를 보세요'); }
+    say('bkMsg', '');
+    const r = bs.r;
+    $('bkPkg').classList.remove('hidden');
+    // 검증 수준 배지: 단일 블록 = Debian 13.2 단일 장비 시험 통과, 복합 = 13/14(시험 결함 고침, 재실행 전) — 둘 다 여러 대 VM 랩은 아님
+    $('bkBadge').textContent = bs.svc === 'compose' ? '단일 장비 시험 13/14(Debian 13.2) · 5대 VM 실검증 전' : '단일 장비 시험 통과(Debian 13.2) · VM 랩 실검증 전';
+    $('bkTitle').textContent = bs.svc === 'compose' ? `복합 과제 DNS → 인증기관 → 웹 (난이도 ${bs.lv}, seed ${seed})` : `${r.block.name} 연습 과제 (난이도 ${bs.lv}, seed ${seed})`;
+    $('bkMeta').innerHTML = `폴더 이름 <b>${esc(slugOf(bs.svc, bs.lv, seed))}</b>`
+      + (bs.svc === 'compose' ? ` · 도메인 <b>${esc(r.shared.domain)}</b> · 대역 ${esc(r.shared.net)}.0/24 · 의존 채점 ${Object.keys(r.deps).length}항목(채점기준표 "의존" 칸)` : '') + ` · 장비 ${r.block.devices.length}대 (${esc(r.block.devices.map(d => d.name + ' ' + d.ip).join(', '))}) · 요구사항 ${r.block.sections.reduce((a, s) => a + s.req.length, 0)}개 · 채점 ${r.block.sections.reduce((a, s) => a + s.checks.length, 0)}항목 · ${r.total}점 · 예상 ${r.minutes}분 · 같은 과제 명령줄: <code>${esc(cliOf(bs.svc, bs.lv, seed))}</code>`;
+    bv.refresh();
+  }
+  const bv = viewer('bkView', { '과제지.md': 'bkvTask', '채점기준표.md': 'bkvGrade', '채점스크립트.txt': 'bkvScript', '모범답안.md': 'bkvSol' },
+    k => ({ name: k.replace(/\.(md|txt)$/, ''), html: /\.md$/.test(k) ? mdRender(bs.r.files[k]) : pre(bs.r.files[k]), text: bs.r.files[k] })); // md는 렌더해서 보여 주고, 복사·내려받기는 원문
+  const bkView = k => bv.toggle(k);
+  const bkf = n => { const [b, e] = n.split('.'); return `${b}_${slugOf(bs.svc, bs.lv, bs.seed)}.${e}`; };
+  const BKB = (id, fn) => $(id).onclick = () => bs.r && fn(bs.r);
+  for (const [id, n, t] of [['bkTask', '과제지.md', 'text/markdown'], ['bkGrade', '채점기준표.md', 'text/markdown'], ['bkScript', '채점스크립트.txt', 'text/plain'], ['bkSol', '모범답안.md', 'text/markdown']]) BKB(id, r => download(bkf(n), r.files[n], t + ';charset=utf-8'));
+  BKB('bkvTask', () => bkView('과제지.md')); BKB('bkvGrade', () => bkView('채점기준표.md')); BKB('bkvScript', () => bkView('채점스크립트.txt')); BKB('bkvSol', () => bkView('모범답안.md'));
+  $('bkGo').onclick = () => { buildBlk(); reveal($('bkPkg')); };
+  if (BK && BCORE) drawBlk(); else $('tab-blk').innerHTML = '<div class="panel warn">blocks-core.js·blocks.js를 못 읽었습니다 — node tools/random_task.js --build 로 다시 만드세요</div>';
 
   // 요약 탭
   const fs = { sec: new Set([1, 2, 3, 4]), year: new Set(YEARS) };

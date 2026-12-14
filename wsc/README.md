@@ -10,6 +10,12 @@
 | 내 풀이 채점 | `/wsc-grade 2024-1` + 채점 출력/설정 붙여넣기 (또는 solutions/2024-1/시도-01/ 에 파일 넣기) |
 | 기출 찾아보기 | "3과제에서 BGP 나온 해 보여줘" → analysis/topic_matrix.md, analysis/cards/ |
 
+## 서비스 × 난이도 과제 (현재 DNS만)
+```
+node tools/blocks.js --service dns --level 중
+```
+난이도 `하`·`중`·`상`. 만들어진 폴더에 `tools/vmlab/과제풀이.bat`을 넣고 실행하면 풀이 랩 형식으로 읽힙니다.
+
 ## 폴더
 - `analysis/` 기출 분석 (기술 매트릭스, 과제 카드 23개(2020-4 제외), 섹션별 경향)
 - `corpus/` 기출 원문 텍스트 추출본
