@@ -1,0 +1,6 @@
+tools/node_modules/
+.claude/settings.local.json
+# 풀이 랩 실행 상태·게스트 로그(run.ps1이 다시 만듦)
+tasks/**/랩/
+# 풀이 랩 PC별 설정(tools/vmlab/config.local.example.json 참고)
+tools/vmlab/config.local.json

@@ -1,0 +1,327 @@
+﻿# vmlab 실행: 계획.json → VMware 연결 복제 · LAN 세그먼트 · 부팅 · 게스트 기본 설정 · 스냅샷
+#   powershell -ExecutionPolicy Bypass -File tools\vmlab\lab.ps1 -Plan <계획.json> [-Level 1|2|3] [-Only A,B] [-NoGui]
+#   -Level 1 : 호스트명 + IP(게이트웨이)            (직접 풀이용)
+#   -Level 2 : 1 + 공통 기본 설정 (시간대, Win IPv6 끄기·ICMP 허용, Linux vimrc 등)
+#   -Level 3 : 2 + <계획 폴더>\apply\<장비>.sh|.ps1 실행 (모범답안 일부 적용)
+#   -NoSnapshot : 스냅샷 생략   -SnapshotOnly : '풀이 시작' 스냅샷만 새로 찍기(있으면 지우고)
+#   -Stop    : 이 과제 VM 모두 끄기      -Destroy : 이 과제 VM 모두 삭제(복제본만, 템플릿은 그대로)
+param(
+  [Parameter(Mandatory = $true)][string]$Plan,
+  [ValidateSet(0, 1, 2, 3)][int]$Level = 1,
+  [string[]]$Only,
+  [switch]$NoGui,
+  [switch]$Stop,
+  [switch]$Destroy,
+  [switch]$Revert,
+  [switch]$Reconnect,
+  [switch]$NoSnapshot,
+  [switch]$SnapshotOnly,
+  [int]$BootTimeout = 1200
+)
+$ErrorActionPreference = 'Continue'
+$here = $PSScriptRoot
+. (Join-Path $here 'cfg.ps1'); $cfg = Get-WscConfig $here   # config.json + 이 PC의 config.local.json
+$planPath = (Resolve-Path $Plan).Path
+$P = Get-Content -Raw -Encoding UTF8 $planPath | ConvertFrom-Json
+$planDir = Split-Path $planPath
+$vmrun = $cfg.vmrun
+$root = Join-Path $cfg.vmRoot $P.task
+$log = Join-Path $planDir 'lab.log'
+$utf8 = New-Object Text.UTF8Encoding $false
+
+function Log($m) { $l = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath $log -Value $l -Encoding UTF8 }
+function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
+function Hash([string]$s) { [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s)) }
+function PvnId([string]$name) { $x = (Hash ("WSC:" + $name)) | ForEach-Object { $_.ToString('x2') }; ($x[0..7] -join ' ') + '-' + ($x[8..15] -join ' ') }
+function MacOf([string]$hostName, [int]$i) { $h = Hash ("$($P.task)|$hostName|$i"); '00:50:56:{0:x2}:{1:x2}:{2:x2}' -f ($h[0] -band 0x3f), $h[1], $h[2] }
+function VmxOf($h) { Join-Path (Join-Path $root $h.name) ("{0}.vmx" -f $h.name) }
+function Acct($h) {
+  $t = $cfg.templates.($h.template)
+  $k = if ($t.account) { $t.account } else { $t.os }
+  return $cfg.accounts.$k
+}
+function GuestOp($h, [string[]]$a) {
+  $ac = Acct $h; $pw = if ($ac.password) { $ac.password } else { '""' }
+  # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
+  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us += ,@($ac.user, $pw)
+  foreach ($u in $us) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
+  return (($r | ForEach-Object { "$_" }) -join "`n")
+}
+function UnattendXml($h) {
+  $pw = $cfg.accounts.windows.password
+  $c = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
+  $name = ($h.name -replace '[^A-Za-z0-9-]', '-'); if ($name.Length -gt 15) { $name = $name.Substring(0, 15) }
+  @"
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend" xmlns:wcm="http://schemas.microsoft.com/WMIConfig/2002/State">
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup" $c>
+      <ComputerName>$name</ComputerName>
+      <TimeZone>Korea Standard Time</TimeZone>
+    </component>
+    <component name="Microsoft-Windows-Deployment" $c>
+      <RunSynchronous>
+        <RunSynchronousCommand wcm:action="add"><Order>1</Order><Path>net user Administrator $pw /active:yes</Path></RunSynchronousCommand>
+      </RunSynchronous>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" $c>
+      <InputLocale>0412:00000412</InputLocale><SystemLocale>ko-KR</SystemLocale><UILanguage>ko-KR</UILanguage><UserLocale>ko-KR</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Shell-Setup" $c>
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage><HideLocalAccountScreen>true</HideLocalAccountScreen><HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens><HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE><ProtectYourPC>3</ProtectYourPC>
+        <SkipMachineOOBE>true</SkipMachineOOBE>
+      </OOBE>
+      <UserAccounts><AdministratorPassword><Value>$pw</Value><PlainText>true</PlainText></AdministratorPassword></UserAccounts>
+      <TimeZone>Korea Standard Time</TimeZone>
+    </component>
+  </settings>
+</unattend>
+"@
+}
+# 전원 켤 때 LAN 세그먼트(pvn) 연결이 "can't open vmnet device (6)"로 실패하는 일이 잦다 → 켠 뒤 NIC를 다시 연결
+function ConnectNics($h) {
+  $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { return }
+  $bad = @()
+  for ($i = 0; $i -lt @($h.nics).Count; $i++) {
+    if (-not $h.nics[$i].segment) { continue }
+    $r = VR @('connectNamedDevice', $v, "ethernet$i"); if ($r -match 'Error') { $bad += "ethernet$i($r)" }
+  }
+  if ($bad.Count) { Log ("{0}: NIC reconnect failed {1}" -f $h.name, ($bad -join ', ')) }
+}
+
+$hosts = @($P.hosts | Where-Object { $cfg.templates.($_.template) })
+if ($Only) { $Only = @($Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }); $hosts = @($hosts | Where-Object { $Only -contains $_.name }) }
+if (-not $hosts.Count) { Log 'no VM to process (template cml/skip only?)'; exit 1 }
+
+# 켜진 VM 스냅샷은 메모리까지 저장해 한 대에 몇 분 걸린다 → 동시에 4대씩 (같은 이름이 있으면 지우고 새로)
+function Snap {
+  $jobs = @()
+  foreach ($h in $hosts) {
+    $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { continue }
+    while (@($jobs | Where-Object State -eq 'Running').Count -ge 4) { Start-Sleep 3 }
+    # 같은 이름 스냅샷이 있으면 먼저 지운다(없으면 오류 무시). listSnapshots 출력은 작업 안에서 한글이 깨져 비교 불가
+    $jobs += Start-Job -Name $h.name -ArgumentList $vmrun, $v -ScriptBlock { param($vr, $v) & $vr -T ws deleteSnapshot $v '풀이 시작' 2>&1 | Out-Null; $r = & $vr -T ws snapshot $v '풀이 시작' 2>&1; "$r" }
+  }
+  foreach ($j in $jobs) { $r = Receive-Job $j -Wait; Log ("{0}: snapshot '풀이 시작' {1}" -f $j.Name, $(if ("$r".Trim()) { $r } else { 'OK' })); Remove-Job $j }
+}
+
+# ── 중지 / 삭제 ──
+if ($Revert) {
+  foreach ($h in $hosts) {
+    $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { continue }
+    VR @('stop', $v, 'hard') | Out-Null
+    $r = VR @('revertToSnapshot', $v, '풀이 시작'); Log ("{0}: revert '풀이 시작' {1}" -f $h.name, $(if ($r) { $r } else { 'OK' }))
+    VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null
+  }
+  Start-Sleep 20; foreach ($h in $hosts) { ConnectNics $h }
+  exit 0
+}
+if ($Reconnect) { foreach ($h in $hosts) { ConnectNics $h }; exit 0 }
+if ($Stop -or $Destroy) {
+  foreach ($h in $hosts) {
+    $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { continue }
+    Log ("{0}: stop" -f $h.name); VR @('stop', $v, $(if ($Destroy) { 'hard' } else { 'soft' })) | Out-Null
+    if ($Destroy) {
+      $r = VR @('deleteVM', $v); Log ("{0}: deleteVM {1}" -f $h.name, $r)
+      if (-not (Test-Path -LiteralPath $v)) { Remove-Item -LiteralPath (Split-Path $v) -Recurse -Force -ErrorAction SilentlyContinue }  # unattend 등 남은 파일
+      else { Log ("{0}: still exists - close its tab in VMware Workstation and retry" -f $h.name) }
+    }
+  }
+  if ($Destroy -and -not $Only -and (Test-Path -LiteralPath $root) -and -not (Get-ChildItem -LiteralPath $root -Recurse -File)) { Remove-Item -LiteralPath $root -Recurse -Force }
+  exit 0
+}
+
+if ($SnapshotOnly) { Snap; exit 0 }
+Log ("=== {0} (section {1}) level {2}, VM {3} ===" -f $P.task, $P.section, $Level, $hosts.Count)
+$need = ($hosts | ForEach-Object { if ($_.hv) { $_.hv.memGB } else { $cfg.templates.($_.template).memGB } } | Measure-Object -Sum).Sum
+$free = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
+Log ("memory: need ~{0}GB, free {1}GB" -f $need, $free)
+if ($need -gt $free) { Log 'WARNING: not enough free RAM - use -Only to start a subset' }
+
+# LAN 세그먼트 이름을 Workstation 목록(preferences.ini)에 등록 (보기용 — 없어도 동작)
+try {
+  $pref = Join-Path $env:APPDATA 'VMware\preferences.ini'
+  if (Test-Path $pref) {
+    $pl = [IO.File]::ReadAllLines($pref, $utf8)
+    $cnt = 0; $m = $pl | Select-String '^pref\.namedPVNs\.count\s*=\s*"(\d+)"'; if ($m) { $cnt = [int]$m.Matches[0].Groups[1].Value }
+    $have = @($pl | Select-String '^pref\.namedPVNs\d+\.name' | ForEach-Object { ($_ -split '"')[1] })
+    $add = @(); foreach ($s in $P.segments) { if ($have -notcontains $s.name) { $add += "pref.namedPVNs$cnt.name = `"$($s.name)`""; $add += "pref.namedPVNs$cnt.pvnID = `"$(PvnId $s.name)`""; $cnt++ } }
+    if ($add.Count) { $pl = @($pl | Where-Object { $_ -notmatch '^pref\.namedPVNs\.count' }) + "pref.namedPVNs.count = `"$cnt`"" + $add; [IO.File]::WriteAllLines($pref, $pl, $utf8); Log ("LAN segments registered: {0}" -f ($add.Count / 2)) }
+  }
+} catch { Log "LAN segment registration skipped: $_" }
+
+# ── 1. 복제 + NIC ──
+foreach ($h in $hosts) {
+  $t = $cfg.templates.($h.template); $v = VmxOf $h
+  if (-not (Test-Path -LiteralPath $v)) {
+    New-Item -ItemType Directory -Force (Split-Path $v) | Out-Null
+    $r = VR @('clone', $t.vmx, $v, 'linked', "-snapshot=$($t.snapshot)", "-cloneName=$($h.name)")
+    if (-not (Test-Path -LiteralPath $v)) { Log ("{0}: clone FAILED {1}" -f $h.name, $r); continue }
+    $L = [IO.File]::ReadAllLines($v, $utf8) | Where-Object { $_ -notmatch '^ethernet\d+\.' }
+    $i = 0
+    foreach ($n in $h.nics) {
+      $L += "ethernet$i.present = `"TRUE`""; $L += "ethernet$i.virtualDev = `"$($t.nic)`""
+      $L += "ethernet$i.addressType = `"static`""; $L += "ethernet$i.address = `"$(MacOf $h.name $i)`""
+      if ($n.segment) { $L += "ethernet$i.connectionType = `"pvn`""; $L += "ethernet$i.pvnID = `"$(PvnId $n.segment)`""; $L += "ethernet$i.startConnected = `"TRUE`"" }
+      else { $L += "ethernet$i.connectionType = `"hostonly`""; $L += "ethernet$i.startConnected = `"FALSE`"" }
+      $i++
+    }
+    # 과제지에 "디스크를 디바이스에 추가"(백업 등)가 있는 장비 → 빈 디스크(4GB, scsi0:1~)
+    for ($k = 1; $k -le [int]$h.disks; $k++) {
+      $vd = Join-Path (Split-Path $v) ("disk$k.vmdk")
+      if (-not (Test-Path -LiteralPath $vd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s "$(if ($h.diskGB) { $h.diskGB } else { 4 })GB" -a lsilogic -t 0 $vd 2>&1 | Out-Null }
+      $L = @($L | Where-Object { $_ -notmatch "^scsi0:$k\." }); $L += "scsi0:$k.present = `"TRUE`""; $L += "scsi0:$k.fileName = `"disk$k.vmdk`""
+    }
+    # Hyper-V를 설치할 장비(hv): VT-x 전달 + 메모리 + 과제지의 추가 하드디스크 + 서버 ISO
+    # 주의: VBS가 켜진 호스트(VMware ULM 모드)에서는 VT-x를 켠 Windows가 CPU 2개 이상이면 부팅 때 0x1E로 멈춘다.
+    #       Hyper-V가 설치된 뒤에는 괜찮으므로 1개로 시작하고, apply.ps1이 설치 후 재부팅 때 hv.cpu개로 늘린다
+    if ($h.hv) {
+      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|scsi0:[1-9]\.|sata0:1\.)' })
+      $L += 'vhv.enable = "TRUE"'; $L += 'numvcpus = "1"'; $L += 'cpuid.coresPerSocket = "1"'; $L += "memsize = `"$([int]$h.hv.memGB * 1024)`""
+      for ($k = 1; $k -le [int]$h.disks; $k++) { $L += "nvme0:$k.present = `"TRUE`""; $L += "nvme0:$k.fileName = `"disk$k.vmdk`"" }
+      if ($cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) { $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"' }
+      else { Log ("{0}: Windows Server ISO 없음 (config.json iso.winsrv)" -f $h.name) }
+    }
+    if ($t.os -eq 'windows') {
+      # sysprep 템플릿은 첫 부팅에 OOBE에서 멈춘다 → unattend.xml 플로피(이동식 미디어 암시적 검색)로 자동 통과
+      $dir = Split-Path $v; $ux = Join-Path $dir 'unattend.xml'; $fl = Join-Path $dir 'unattend.flp'
+      $ax = Join-Path $dir 'Autounattend.xml'
+      [IO.File]::WriteAllText($ux, (UnattendXml $h), $utf8); [IO.File]::WriteAllText($ax, (UnattendXml $h), $utf8)
+      & node (Join-Path $here 'mkfloppy.js') $fl $ax $ux | Out-Null
+      # 템플릿의 vmx.onpoweron*.key = "floppy0.present"(켤 때 플로피 제거)도 지워야 붙는다
+      $L = @($L | Where-Object { $_ -notmatch '^floppy0\.' -and $_ -notmatch '^vmx\.onpoweron\d+\.' })
+      $L += 'floppy0.present = "TRUE"'; $L += 'floppy0.fileType = "file"'; $L += 'floppy0.fileName = "unattend.flp"'; $L += 'floppy0.startConnected = "TRUE"'
+    }
+    [IO.File]::WriteAllLines($v, $L, $utf8)
+    Log ("{0}: cloned from {1} (NIC {2}{3})" -f $h.name, $h.template, $h.nics.Count, $(if ([int]$h.disks) { ", disk +$($h.disks)" } else { '' }))
+  } else { Log ("{0}: already exists" -f $h.name) }
+}
+# ── 2. 부팅 ──
+$running = VR @('list')
+foreach ($h in $hosts) { $v = VmxOf $h; if ((Test-Path -LiteralPath $v) -and $running -notmatch [regex]::Escape($v)) { VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null; Log ("{0}: start" -f $h.name) } }
+Start-Sleep 15; foreach ($h in $hosts) { ConnectNics $h }
+if ($Level -eq 0) { Log 'level 0: cloned and started only'; exit 0 }
+
+# ── 3. 게스트 설정 스크립트 ──
+function LinuxScript($h) {
+  $s = @('#!/bin/bash', 'exec > /root/wsc-setup.log 2>&1', 'dev() { ip -o link | grep -i "link/ether $1" | awk -F'': '' ''{print $2}'' | cut -d@ -f1; }',
+    "hostnamectl set-hostname '$($h.name)'", "sed -i '/^127\.0\.1\.1/d' /etc/hosts", "echo '127.0.1.1 $($h.name)' >> /etc/hosts",
+    'F=/etc/network/interfaces.d/wsc; : > $F',
+    # GUI 템플릿은 NetworkManager가 'Wired connection 1'(DHCP)로 NIC를 다시 가져간다 → NM이 켜져 있으면 nmcli로 고정 주소
+    'NM=$(systemctl is-active NetworkManager 2>/dev/null)',
+    'if [ "$NM" = active ]; then nmcli -t -f NAME,TYPE con show | grep ":802-3-ethernet$" | cut -d: -f1 | while read -r c; do nmcli con delete "$c" >/dev/null; done; fi')
+  $i = 0
+  foreach ($n in $h.nics) {
+    $s += "D=`$(dev $(MacOf $h.name $i))"
+    # NetworkManager
+    $v4 = if ($n.ip4) { "ipv4.method manual ipv4.addresses '$(@($n.ip4) -join ',')'" + $(if ($n.gw4) { " ipv4.gateway $($n.gw4)" } else { '' }) } else { 'ipv4.method auto' }
+    $six = @($n.ip6 | Where-Object { $_ }); $v6 = if ($six.Count) { "ipv6.method manual ipv6.addresses '$($six -join ',')'" + $(if ($n.gw6) { " ipv6.gateway $($n.gw6)" } else { '' }) } else { 'ipv6.method disabled' }
+    $s += "if [ `"`$NM`" = active ]; then nmcli con add type ethernet ifname `"`$D`" con-name 'Wired connection $($i + 1)' $v4 $v6 >/dev/null; nmcli con up 'Wired connection $($i + 1)' >/dev/null; else"
+    # ifupdown
+    $s += '  echo "auto $D" >> $F'
+    if ($n.ip4) { $first = $true; foreach ($a in $n.ip4) { $s += "  printf 'iface %s inet static\n address $a\n' `"`$D`" >> `$F"; if ($first -and $n.gw4) { $s += "  echo ' gateway $($n.gw4)' >> `$F" }; $first = $false } }
+    else { $s += '  echo "iface $D inet dhcp" >> $F' }
+    $first6 = $true; foreach ($a in $six) { $s += "  printf 'iface %s inet6 static\n address $a\n' `"`$D`" >> `$F"; if ($first6 -and $n.gw6) { $s += "  echo ' gateway $($n.gw6)' >> `$F" }; $first6 = $false }
+    $s += 'fi'
+    $i++
+  }
+  $s += 'if [ "$NM" != active ]; then systemctl restart networking || { ifdown -a --exclude=lo; ifup -a; }; fi'
+  if ($Level -ge 2) {
+    $s += 'timedatectl set-timezone Asia/Seoul'
+    $s += 'grep -q "set si ic nu" /etc/vim/vimrc.local 2>/dev/null || echo "set si ic nu" >> /etc/vim/vimrc.local'
+    $s += "[ -f /etc/ssh/sshd_config ] && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin yes/' /etc/ssh/sshd_config && systemctl restart ssh"
+  }
+  $s += 'ip -br a; echo WSC-DONE'
+  return ($s -join "`n") + "`n"
+}
+function WinScript($h) {
+  $s = @('$ErrorActionPreference = "Continue"', 'Start-Transcript C:\Windows\Temp\wsc-setup.log -Force | Out-Null')
+  # Win11 템플릿은 15분 쉬면 절전(ACPI S1)으로 들어가고 VMware가 그때 VM을 꺼 버린다 → 절전·최대 절전·화면 끄기 해제
+  $s += 'powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0; powercfg /change monitor-timeout-ac 0; powercfg /hibernate off'
+  $i = 0; $has6 = $false
+  foreach ($n in $h.nics) {
+    $mac = (MacOf $h.name $i).ToUpper().Replace(':', '-')
+    $nm = if ($n.net) { $n.net.Replace('/', '_') } else { "NIC$i" }
+    $s += "`$a = Get-NetAdapter | Where-Object { `$_.MacAddress -eq '$mac' } | Select-Object -First 1"
+    $s += "if (`$a) { Rename-NetAdapter -Name `$a.Name -NewName '$nm' -ErrorAction SilentlyContinue; `$x = `$a.ifIndex"
+    if ($n.ip4) {
+      $s += "  Set-NetIPInterface -InterfaceIndex `$x -Dhcp Disabled; Get-NetIPAddress -InterfaceIndex `$x -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:`$false"
+      $first = $true
+      foreach ($a in $n.ip4) { $ip, $len = $a.Split('/'); $gw = if ($first -and $n.gw4) { " -DefaultGateway $($n.gw4)" } else { '' }; $s += "  New-NetIPAddress -InterfaceIndex `$x -IPAddress $ip -PrefixLength $len$gw | Out-Null"; $first = $false }
+    } else { $s += "  Set-NetIPInterface -InterfaceIndex `$x -Dhcp Enabled" }
+    foreach ($a in @($n.ip6)) { if ($a) { $has6 = $true; $ip, $len = $a.Split('/'); $s += "  New-NetIPAddress -InterfaceIndex `$x -IPAddress $ip -PrefixLength $len | Out-Null" } }
+    $s += '}'; $i++
+  }
+  if ($Level -ge 2) {
+    $s += "Set-TimeZone -Id 'Korea Standard Time'"
+    if (-not $has6) { $s += "Get-NetAdapter | ForEach-Object { Disable-NetAdapterBinding -Name `$_.Name -ComponentID ms_tcpip6 }" }
+    $s += "Get-NetFirewallRule -Name FPS-ICMP4-ERQ-In* -ErrorAction SilentlyContinue | Enable-NetFirewallRule"
+  }
+  $s += "if (`$env:COMPUTERNAME -ne '$($h.name)') { Rename-Computer -NewName '$($h.name)' -Force; 'WSC-REBOOT' }"
+  $s += 'Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias,IPAddress,PrefixLength | Out-String | Write-Output'
+  $s += 'Stop-Transcript | Out-Null'; $s += "'WSC-DONE' | Set-Content C:\Windows\Temp\wsc.done"; $s += "'WSC-DONE'"
+  return ($s -join "`r`n") + "`r`n"
+}
+function WaitGuest($h, [int]$timeout) {
+  $v = VmxOf $h; $t0 = Get-Date; $os = $cfg.templates.($h.template).os
+  $probe = if ($os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\System32\cmd.exe' }
+  while (((Get-Date) - $t0).TotalSeconds -lt $timeout) {
+    # checkToolsState는 'installed'로 한참 남아 있기도 해서 게스트 파일 확인을 바로 시도한다
+    if ((GuestOp $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }
+    Start-Sleep 10
+  }
+  return -1
+}
+
+$tmp = Join-Path $planDir 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
+$rebootWait = @()
+# Win11은 절전을 끄기 전까지 15분 쉬면 꺼진다 → 클라이언트부터 설정 (VM이 많은 과제)
+foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts | Where-Object template -ne 'win-client'))) {
+  $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { continue }
+  $os = $cfg.templates.($h.template).os; $ac = Acct $h
+  if ($os -eq 'windows' -and -not $ac.password) { Log ("{0}: SKIP guest setup - account '{1}' has empty password (vmrun refuses). NICs/segments are set; hostname stays default" -f $h.name, $ac.user); continue }
+  $w = WaitGuest $h $BootTimeout; ConnectNics $h
+  if ($w -lt 0) {
+    Log ("{0}: guest not ready after {1}s - skipped" -f $h.name, $BootTimeout)
+    if ($h.template -eq 'win-client') { Log ("{0}: WinCLIENT 템플릿이 sysprep 안 된 상태면 unattend가 안 먹어 Administrator 로그인이 안 된다 - 템플릿에서 Administrator 활성화(Skill39**) 후 스냅샷하거나 sysprep 필요" -f $h.name) }
+    continue
+  }
+  if ($os -eq 'linux') {
+    $f = Join-Path $tmp "$($h.name).sh"; [IO.File]::WriteAllText($f, (LinuxScript $h), $utf8)
+    GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-setup.sh') | Out-Null
+    GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-setup.sh') | Out-Null
+    GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-setup.log', (Join-Path $tmp "$($h.name).log")) | Out-Null
+    if ($Level -ge 3) { $ap = Join-Path $planDir "apply\$($h.name).sh"; if (Test-Path $ap) { GuestOp $h @('copyFileFromHostToGuest', $v, $ap, '/root/wsc-apply.sh') | Out-Null; GuestOp $h @('runScriptInGuest', $v, '/bin/bash', 'bash /root/wsc-apply.sh > /root/wsc-apply.log 2>&1') | Out-Null; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-apply.log', (Join-Path $tmp "$($h.name).apply.log")) | Out-Null; Log ("{0}: apply script done" -f $h.name) } }
+  } else {
+    $f = Join-Path $tmp "$($h.name).ps1"; [IO.File]::WriteAllText($f, (WinScript $h), (New-Object Text.UTF8Encoding $true))
+    GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-setup.ps1') | Out-Null
+    # 첫 로그온 직후엔 PowerShell이 바로 실패하기도 한다 → cmd로 감싸 출력 저장, 완료 파일 볼 때까지 3번
+    for ($try = 1; $try -le 3; $try++) {
+      GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-setup.ps1 > C:\Windows\Temp\wsc-setup.out 2>&1') | Out-Null
+      if ((GuestOp $h @('fileExistsInGuest', $v, 'C:\Windows\Temp\wsc.done')) -match 'exists') { break }
+      Start-Sleep 30
+    }
+    GuestOp $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-setup.out', (Join-Path $tmp "$($h.name).log")) | Out-Null
+    if ($Level -ge 3) { $ap = Join-Path $planDir "apply\$($h.name).ps1"; if (Test-Path $ap) { $wf = Join-Path $tmp "$($h.name).apply.ps1"; [IO.File]::WriteAllText($wf, "& {`r`n" + (Get-Content -Raw -Encoding UTF8 $ap) + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-apply.log`r`n", (New-Object Text.UTF8Encoding $true)); GuestOp $h @('copyFileFromHostToGuest', $v, $wf, 'C:\Windows\Temp\wsc-apply.ps1') | Out-Null; GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-apply.ps1') | Out-Null; GuestOp $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-apply.log', (Join-Path $tmp "$($h.name).apply.log")) | Out-Null; Log ("{0}: apply script done" -f $h.name) } }
+    # unattend가 컴퓨터 이름을 이미 정하므로 보통 재부팅 불필요. 이름을 바꿨을 때만(WSC-REBOOT) 재부팅
+    $lg = Join-Path $tmp "$($h.name).log"
+    # shutdown.exe를 게스트 작업으로 부르면 재부팅이 안 될 때가 있다 → VMware Tools 재시작(reset soft)
+    if ((Test-Path $lg) -and ((Get-Content -Raw $lg) -match 'WSC-REBOOT')) { $r = VR @('reset', $v, 'soft'); Log ("{0}: reboot for rename {1}" -f $h.name, $(if ($r) { $r } else { 'OK' })); $rebootWait += $h }
+  }
+  $ok = (Test-Path (Join-Path $tmp "$($h.name).log")) -and ((Get-Content -Raw (Join-Path $tmp "$($h.name).log")) -match 'WSC-DONE|IPAddress')
+  Log ("{0}: guest setup {1} (ready after {2}s)" -f $h.name, $(if ($ok) { 'OK' } else { 'CHECK guest\' + $h.name + '.log' }), $w)
+}
+# Windows 재부팅(이름 변경) 끝날 때까지 기다린 뒤 스냅샷
+if ($rebootWait.Count) { Start-Sleep 60 }
+foreach ($h in $rebootWait) {
+  $w = WaitGuest $h 900; ConnectNics $h
+  $cn = GuestOp $h @('readVariable', (VmxOf $h), 'guestEnv', 'COMPUTERNAME')
+  Log ("{0}: back after reboot ({1}s), COMPUTERNAME={2}" -f $h.name, $w, $cn)
+}
+if (-not $NoSnapshot) { Snap }
+Log '=== done ==='

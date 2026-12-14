@@ -1,0 +1,68 @@
+{
+  "_설명": "vmlab 설정. 템플릿·스냅샷·게스트 계정·복제 위치. 기본 계정은 사용자가 알려 준 값(2026-12-08)",
+  "vmrun": "C:/Program Files (x86)/VMware/VMware Workstation/vmrun.exe",
+  "vmRoot": "C:/Users/sysop/Documents/Virtual Machines/WSC",
+  "templates": {
+    "debian-cli": {
+      "vmx": "C:/Users/sysop/Documents/Template/Debian CLI/Debian CLI.vmx",
+      "snapshot": "template",
+      "os": "linux",
+      "nic": "e1000",
+      "memGB": 2
+    },
+    "debian-gui": {
+      "vmx": "C:/Users/sysop/Documents/Template/Debian GUI/Debian GUI.vmx",
+      "snapshot": "template",
+      "os": "linux",
+      "nic": "e1000",
+      "memGB": 2
+    },
+    "winsrv-gui": {
+      "vmx": "C:/Users/sysop/Documents/Template/WinSRV_GUI/WinSRV_GUI.vmx",
+      "snapshot": "Template",
+      "os": "windows",
+      "nic": "e1000e",
+      "memGB": 2
+    },
+    "winsrv-cli": {
+      "vmx": "C:/Users/sysop/Documents/Template/WinSRV_CLI/WinSRV_CLI.vmx",
+      "snapshot": "template",
+      "os": "windows",
+      "nic": "e1000e",
+      "memGB": 2
+    },
+    "win-client": {
+      "vmx": "C:/Users/sysop/Documents/Template/WinCLIENT/WinCLIENT.vmx",
+      "snapshot": "template3",
+      "os": "windows",
+      "nic": "e1000e",
+      "memGB": 4
+    }
+  },
+  "accounts": {
+    "linux": {
+      "user": "root",
+      "password": "Skill39**"
+    },
+    "windows": {
+      "user": "Administrator",
+      "password": "Skill39**"
+    },
+    "win-client": {
+      "user": "sysop",
+      "password": "",
+      "_메모": "사용자 계정(암호 없음, vmrun 불가). 게스트 작업은 Administrator/Skill39** — template3에서 활성화(2026-12-08)"
+    }
+  },
+  "cml": {
+    "url": "https://192.168.254.1",
+    "user": "admin",
+    "password": "Skill39**",
+    "_메모": "CML Networking(콘솔) sysadmin/Skill39** — 3과제 연동 때 사용"
+  },
+  "iso": {
+    "winsrv": "C:/Users/sysop/Documents/OS/Window Server/ko-kr_windows_server_2025_updated_nov_2025_x64_dvd_2cfcca22.iso",
+    "_메모": "Hyper-V 안에 서버를 설치하는 장비(계획.json의 hv)에 CD로 붙인다"
+  },
+  "segmentPrefix": "WSC"
+}

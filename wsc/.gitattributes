@@ -1,0 +1,31 @@
+# 줄 끝 규칙 — PC마다 core.autocrlf 설정이 달라도 저장소 안에는 텍스트를 LF로 둔다(협업 때 줄 끝만 다른 차이·충돌 막기, 2026-12-14)
+* text=auto
+
+# cmd는 LF 줄 끝에서 레이블·한 줄 명령이 깨질 수 있어 작업 폴더에서는 CRLF로
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 셸 스크립트는 Windows에서 받아 VM에 복사해도 bash가 읽게 작업 폴더에서도 LF로
+*.sh text eol=lf
+
+# 바이너리 — 줄 끝 변환·텍스트 비교 안 함
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.bmp binary
+*.wmf binary
+*.emf binary
+*.pdf binary
+*.hwp binary
+*.hwpx binary
+*.docx binary
+*.xlsx binary
+*.pptx binary
+*.pka binary
+*.pkt binary
+*.zip binary
+*.7z binary
+*.iso binary
+*.vhdx binary
+*.vmdk binary

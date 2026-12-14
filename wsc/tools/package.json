@@ -1,0 +1,26 @@
+{
+  "name": "tools",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test/run.js && node test/screen_cli.js",
+    "build": "node random_task.js --build",
+    "snapshot": "node test/snapshot.js",
+    "compare": "node test/compare.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "cfb": "^1.2.2",
+    "jszip": "^3.10.2",
+    "marked": "^18.4.0",
+    "mermaid": "^12.4.1",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^4.10.38",
+    "twofish": "^1.0.1"
+  }
+}

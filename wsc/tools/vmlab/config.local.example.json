@@ -1,0 +1,13 @@
+{
+  "_설명": "이 PC에서만 다른 값만 적는다. config.local.json으로 복사해 고쳐 쓰고(그 파일은 .gitignore라 커밋되지 않음), 적지 않은 값은 config.json 그대로. 계정·암호는 과제 공통 값(CLAUDE.md)만 쓴다",
+  "vmrun": "C:/Program Files (x86)/VMware/VMware Workstation/vmrun.exe",
+  "vmRoot": "C:/Users/<사용자>/Documents/Virtual Machines/WSC",
+  "templates": {
+    "debian-cli": {
+      "vmx": "C:/Users/<사용자>/Documents/Template/Debian CLI/Debian CLI.vmx"
+    },
+    "winsrv-gui": {
+      "vmx": "C:/Users/<사용자>/Documents/Template/WinSRV_GUI/WinSRV_GUI.vmx"
+    }
+  }
+}
