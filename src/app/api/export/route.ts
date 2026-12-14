@@ -27,7 +27,7 @@ export async function GET() {
     return new Response(JSON.stringify(backup, null, 2), {
       headers: {
         "Content-Type": "application/json; charset=utf-8",
-        "Content-Disposition": `attachment; filename="mysw-backup-${today()}.json"`,
+        "Content-Disposition": `attachment; filename="sit-backup-${today()}.json"`,
         "Cache-Control": "no-store",
       },
     });
