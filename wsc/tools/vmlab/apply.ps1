@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $here = $PSScriptRoot
-$cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $here 'config.json') | ConvertFrom-Json
+. (Join-Path $here 'cfg.ps1'); $cfg = Get-WscConfig $here   # config.json + 이 PC의 config.local.json
 $P = Get-Content -Raw -Encoding UTF8 $Plan | ConvertFrom-Json
 # PS 5.1의 ConvertFrom-Json은 JSON 배열을 한 덩어리로 넘긴다 → 풀어서 한 단계씩
 $all = @((Get-Content -Raw -Encoding UTF8 $Steps | ConvertFrom-Json) | ForEach-Object { $_ })

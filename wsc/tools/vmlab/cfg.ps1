@@ -1,0 +1,17 @@
+﻿# 풀이 랩 설정 읽기: config.json(저장소 공용) 위에 config.local.json(이 PC만, .gitignore)을 덮어씀 — 2026-12-14
+#   PC마다 다른 값(vmrun 경로·vmRoot·템플릿 vmx·ISO 경로 등)만 config.local.json에 적으면 됨. 형식은 config.local.example.json
+#   객체는 키별로 합치고(예: templates.debian-cli.vmx만 바꾸기), 값·배열은 통째로 바꿈
+function Merge-WscObject($base, $over) {
+  foreach ($p in $over.PSObject.Properties) {
+    $b = $base.PSObject.Properties[$p.Name]
+    if ($b -and ($b.Value -is [System.Management.Automation.PSCustomObject]) -and ($p.Value -is [System.Management.Automation.PSCustomObject])) { Merge-WscObject $b.Value $p.Value }
+    elseif ($b) { $base.($p.Name) = $p.Value }
+    else { $base | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value }
+  }
+}
+function Get-WscConfig([string]$dir) {
+  $cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $dir 'config.json') | ConvertFrom-Json
+  $lf = Join-Path $dir 'config.local.json'
+  if (Test-Path -LiteralPath $lf) { Merge-WscObject $cfg (Get-Content -Raw -Encoding UTF8 $lf | ConvertFrom-Json) }
+  return $cfg
+}
