@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "WSC — MySW" };
 
 const GENERATOR_URL = "/api/wsc/generator";
 
-/** 기능경기대회 과제 생성기 (허용된 사람만). 생성기는 2027_WSC 저장소의 HTML을 고치지 않고 그대로 보여 준다 */
+/** 기능경기대회 과제 생성기 (허용된 사람만). 생성기는 2027_WSC 저장소의 HTML을 그대로 보여 준다(글꼴만 API에서 붙임) */
 export default async function WscPage() {
   const [ctx, allowed] = await Promise.all([getCtx(), canUseWsc()]);
   if (!ctx) redirect("/login");
@@ -26,7 +26,7 @@ export default async function WscPage() {
           새 창으로 크게 보기
         </a>
       </header>
-      <iframe src={GENERATOR_URL} title="WSC 과제 생성기" className="min-h-0 w-full flex-1 bg-white" />
+      <iframe src={GENERATOR_URL} title="WSC 과제 생성기" className="min-h-0 w-full flex-1 bg-bg" />
     </main>
   );
 }
