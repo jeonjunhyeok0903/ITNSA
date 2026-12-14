@@ -9,6 +9,8 @@
 // 127.0.0.2(NS1)·127.0.0.3(NS2)에 띄운다. 확인하지 않는 것: apt 설치·systemctl, Debian 13.2(BIND 9.20)와 VM 환경
 // 실행 기록: 2026-12-13 임시 Debian 13.2 VM 한 대(커밋 2af6773, seed 3개) dns 13/13, web 15/15, pki 15/15, compose 13/14 — 실패 1건은 시험 결함(8174568에서 고침).
 //   병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고).
+//   2026-12-14 학교 서버 KVM Debian 13.2 VM(클라우드 이미지에서 systemd-resolved·libnss-resolve를 뺀 스냅샷 clean-13.2-noresolved, 커밋 fe9d346) 57/57.
+//   systemd-resolved가 켜진 클라우드 이미지 그대로면 compose 11건 실패 — curl(NSS)이 /etc/resolv.conf(→ NS1)를 안 따름. netinst 표준 설치엔 resolved가 없음.
 //   그때 방법: WSC_BLOCKS_TEST_FORCE=1, TMPDIR=/var/cache/bind/wsc, 패키지 설치 직후 서비스 자동 시작 끔. Docker에서는 아직 안 돌림(명령은 tools/blocks_docker_README.md)
 //   웹 = apache2·curl·openssl, WEB 127.0.0.2·CLI 127.0.0.4(curl --interface로 출발 주소 지정), systemctl 대신 apache2ctl.
 //   /etc/apache2·/etc/ssl/web·Document root를 지우고 다시 쓰므로 컨테이너(/.dockerenv) 안에서만 돈다(WSC_BLOCKS_TEST_FORCE=1이면 강제)
