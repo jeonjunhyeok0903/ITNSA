@@ -2,8 +2,8 @@
 //   render(난이도 이름, seed, override, rng) → { block, total, minutes, files: { 과제지.md, 모범답안.md, 채점스크립트.txt, 채점기준표.md }, deps, shared }
 //   seed 하나로 모든 값을 정한다: rng 순서 = dns params → web params → pki params (블록 파일의 params를 그대로 부르고 공유 값만 덮음)
 //   서비스 순서 가 DNS → 나 인증기관(PKI) → 다 웹, 채점 번호는 1부터 이어 붙임, 같은 이름 장비는 구성표에 한 번
-//   검증 수준: 자동 점검(tools/blocks_check.js) 통과 + Debian 13.2 VM 한 대에서 tools/blocks_test.js(장비를 루프백 주소로 흉내, scp는 cp로 대신) 13/14(2026-12-13, 실패 1건 = 시험 결함, 고친 뒤 재실행 전).
-//   실제 5대 VM 랩·Docker·scp 단계는 확인 안 함
+//   검증 수준: 자동 점검(tools/blocks_check.js) 통과 + Debian 13.2 VM 한 대 단일 장비 시험 tools/blocks_test.js compose 14/14(병합 뒤 57/57, 팀 보고).
+//   PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 다른 난이도·seed는 VM 랩 기록 없음, Docker 미실행
 // 브라우저(생성기 화면)와 Node 둘 다에서 읽히는 모양(UMD): Node = module.exports, 화면 = window.WSCCompose
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./blocks-core'), { dns: require('./blocks/dns'), pki: require('./blocks/pki'), web: require('./blocks/web') });
@@ -83,14 +83,14 @@ function render(levelName, seed, override, rng) {
   const minutes = sections.reduce((a, s) => a + s.minutes, 0);
   const title = `복합 과제 — DNS · 인증기관(PKI) · 웹 (난이도 ${levelName}, seed ${seed})`;
   const cover = '<table class="cover keep"><tbody><tr><td>직 종 명</td><td>IT네트워크시스템</td><td>과 제 명</td><td>Linux Environments</td><td>과제번호</td><td>제1과제</td></tr></tbody></table>';
-  const unverified = '> 검증 수준: Debian 13.2 VM 한 대에서 장비 5대를 루프백 주소로 흉내 낸 시험(tools/blocks_test.js, scp는 cp로 대신)만 함 — 실제 5대 VM 랩 실검증 전';
+  const unverified = '> 검증 수준: 상 seed 1 모범답안은 VMware VM 5대에서 37/37(PR #1 병합 뒤 팀 보고). 다른 난이도·seed는 Debian 13.2 VM 한 대에서 장비를 루프백 주소로 흉내 낸 시험(tools/blocks_test.js)만 함 — 여러 대 VM 랩 기록 없음';
   const depText = n => (deps[n] || []).join(', ');
 
   const task = [`# ${title}`, '', cover, '', `- 예상 소요: ${minutes}분 · 배점: ${total}점 · Debian 13.2`, '- 관리자 "root", 기본 사용자 "sysop", 암호 "Skill39\\*\\*"',
     `- 모든 장비는 ${S.net}.0/24 대역, 도메인 "${S.domain}"을 함께 씁니다.`, '', '## 2. 과제 요구사항', ''];
   if (Object.keys(deps).length) task.push(...dependencyText(S, sections, deps, level), '');
   const answer = [`# ${title} — 모범답안`, '', unverified, ''];
-  const script = [`# ${title} 채점 스크립트`, '# 검증 수준: Debian 13.2 단일 장비 시험만 · 5대 VM 실검증 전', ''];
+  const script = [`# ${title} 채점 스크립트`, '# 검증 수준: 상 seed 1은 VM 5대 37/37(팀 보고) · 다른 난이도·seed는 단일 장비 시험만', ''];
   const grade = [`# ${title} — 채점기준표`, '', unverified, '', '| 번호 | 서비스 | 항목 | 장비 | 명령 | 기대 출력(정규식) | 의존 | 배점 |', '|---|---|---|---|---|---|---|---|'];
   const cell = x => x.replace(/\|/g, '\\|');
   let cur = null;
