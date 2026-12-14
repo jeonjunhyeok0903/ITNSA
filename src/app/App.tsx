@@ -8,7 +8,8 @@ import ProblemPage from "./pages/Problem";
 import TrackPage from "./pages/Track";
 import { useNotes, useProblems, useRoute } from "./store";
 
-export default function App() {
+/** embedded: 다른 앱 안에 넣을 때. 왼쪽 메뉴가 겹치지 않게 메뉴를 위쪽 한 줄로 둔다 */
+export default function App({ embedded = false }: { embedded?: boolean }) {
   const route = useRoute();
   const problems = useProblems();
   const [page, arg, sub] = route;
@@ -24,14 +25,22 @@ export default function App() {
   else body = <Home problems={problems} />;
 
   return (
-    <div className="flex h-full max-md:flex-col">
-      <Sidebar section={section} />
+    <div className={`cm flex h-full ${embedded ? "flex-col" : "max-md:flex-col"}`}>
+      <Sidebar section={section} embedded={embedded} />
       <main className="min-h-0 min-w-0 flex-1 overflow-y-auto">{body}</main>
     </div>
   );
 }
 
-function Sidebar({ section }: { section: string }) {
+const SIDE = {
+  aside: "w-52 flex-col gap-5 border-r px-3 py-5 max-md:w-full max-md:flex-row max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:py-2",
+  sub: "max-md:hidden",
+  nav: "flex-col max-md:flex-row",
+};
+const TOP = { aside: "w-full items-center gap-2 overflow-x-auto border-b px-3 py-2", sub: "hidden", nav: "flex-row" };
+
+function Sidebar({ section, embedded }: { section: string; embedded: boolean }) {
+  const cls = embedded ? TOP : SIDE;
   const notes = useNotes();
   const nav: { id: string; href: string; label: string; icon: IconName; badge?: string }[] = [
     { id: "home", href: "#/", label: "홈", icon: "home" },
@@ -40,12 +49,12 @@ function Sidebar({ section }: { section: string }) {
     { id: "manage", href: "#/manage", label: "문제 관리", icon: "file" },
   ];
   return (
-    <aside className="flex w-52 shrink-0 flex-col gap-5 border-r border-line bg-surface px-3 py-5 max-md:w-full max-md:flex-row max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:border-r-0 max-md:border-b max-md:py-2">
+    <aside className={`flex shrink-0 border-line bg-surface ${cls.aside}`}>
       <a href="#/" className="flex items-baseline gap-2 px-2.5">
         <span className="text-lg font-extrabold tracking-tight text-accent">CM</span>
-        <span className="text-xs text-muted max-md:hidden">명령어 암기 훈련</span>
+        <span className={`text-xs text-muted ${cls.sub}`}>명령어 암기 훈련</span>
       </a>
-      <nav className="flex flex-col gap-0.5 max-md:flex-row">
+      <nav className={`flex gap-0.5 ${cls.nav}`}>
         {nav.map((n) => {
           const on = section === n.id;
           return (

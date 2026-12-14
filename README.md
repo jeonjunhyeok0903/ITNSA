@@ -92,12 +92,16 @@ tests         vitest
 
 각 시뮬레이터는 `src/core/types.ts`의 `Simulator`만 구현하며 React를 쓰지 않는다. Windows cmdlet은 `src/modules/windows/cmdlets.ts`에 한 줄을 더하면 늘어난다.
 
-## MySW와 통합하기
+## MySW와 통합
 
-React 19, TypeScript, Tailwind 4, `@/*` 경로를 MySW와 똑같이 맞췄다. 아직 통합은 하지 않았고, 방법은 두 가지다.
+MySW의 `/cm` 화면이 이 저장소의 코드를 그대로 쓴다. **고치는 곳은 항상 여기(CM)**이고, MySW의 `src/cm`은 복사본이다.
 
-1. **파일 그대로**: 2027_WSC를 넣은 방식(`scripts/sync-wsc.mjs`)처럼 `dist/index.html`을 복사해서 보여 준다. 가장 간단하다.
-2. **코드로**: `src/core`, `src/modules`, `src/data`를 옮기고 화면은 클라이언트 컴포넌트로 불러온다.
+1. 여기서 고치고 `main`에 커밋한다.
+2. MySW 폴더에서 `npm run sync:cm`을 실행하면 커밋된 `src`가 `src/cm`으로 복사된다 (`@/` 경로는 `@/cm/`으로 바뀐다).
+
+- `<App embedded />`는 메뉴를 위쪽 한 줄로 보여 준다. 화면 이동은 `setNavigator`로 바꿔 끼운다.
+- MySW에는 `src/app/train.css`만 들어간다. 색과 버튼 같은 공통 스타일은 MySW 것을 쓴다.
+- 진도는 여는 주소마다 따로 저장된다. `dist/index.html`에서 푼 기록은 MySW에 나오지 않는다.
 
 ## 한계
 

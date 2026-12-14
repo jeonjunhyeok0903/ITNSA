@@ -31,8 +31,13 @@ export function useRoute(): string[] {
   const hash = useSyncExternalStore(onHash, () => window.location.hash);
   return hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent);
 }
-export const go = (...parts: string[]) => {
-  window.location.hash = "/" + parts.map(encodeURIComponent).join("/");
+let navigate = (hash: string) => {
+  window.location.hash = hash;
 };
+/** 다른 앱(예: MySW의 Next.js 라우터) 안에서 쓸 때 화면 이동 방법을 바꿔 끼운다 */
+export function setNavigator(fn: (hash: string) => void) {
+  navigate = fn;
+}
+export const go = (...parts: string[]) => navigate("#/" + parts.map(encodeURIComponent).join("/"));
 
 export const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
