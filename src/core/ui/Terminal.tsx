@@ -157,7 +157,8 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
 
   const afterScreen = () => {
     redraw((n) => n + 1);
-    if (sim.screen?.done) {
+    if (!sim.screen || sim.screen.done) {
+      print(sim.resume?.() ?? "");
       onChange?.();
     }
   };
@@ -200,6 +201,14 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
           sim.interrupt?.();
           edit("");
           return onChange?.();
+        case "d": {
+          stop();
+          const out = line ? null : (sim.eof?.() ?? null);
+          if (out === null) return;
+          print(`${shownPrompt}^D`);
+          print(out);
+          return onChange?.();
+        }
         case "z": {
           stop();
           const out = fileLine ? null : (sim.ctrlZ?.(line) ?? null);

@@ -147,16 +147,32 @@ export function grade(problem: Problem, make: SimFactory, user: Simulator): Grad
   const cause = new Map<string, number>(); // fact key → 만든 줄
   const removedBy = new Map<string, number>();
   let prev = base;
-  for (let i = 0; i < items.length; i++) {
-    applyItem(ref, items, i);
-    if (items[i].kind === "file" && !items[i].last) continue;
+  let from = 0; // 여러 줄에 걸친 명령(heredoc, 대화형)의 첫 줄
+  const diff = (i: number) => {
     const now = toMap(ref.facts());
     // 확인 질문에 Enter만 친 줄이 만든 변화는 그 질문을 띄운 명령의 몫
-    let at = i;
+    let at = from;
     while (at > 0 && items[at].kind === "cmd" && !items[at].text.trim()) at--;
-    for (const k of now.keys()) if (!prev.has(k)) cause.set(k, at);
+    const block = items.slice(from, i + 1);
+    const owner = (f: Fact) => (block.length > 1 && block[0].kind === "cmd" ? (block.find((x) => linesUp(ref, x, f))?.index ?? at) : at);
+    for (const [k, f] of now) if (!prev.has(k)) cause.set(k, owner(f));
     for (const k of prev.keys()) if (!now.has(k)) removedBy.set(k, at);
     prev = now;
+  };
+  for (let i = 0; i < items.length; i++) {
+    if (items[i].kind === "file") {
+      if (!items[i].last) continue;
+      if (ref.pending) ref.settle(null);
+      from = i;
+    } else if (ref.pending) {
+      ref.settle(items[i].text);
+      if (!ref.pending) {
+        diff(i - 1);
+        from = i;
+      }
+    } else from = i;
+    applyItem(ref, items, i);
+    if (!ref.pending) diff(i);
   }
   ref.settle(null);
   const expected = prev;
@@ -206,6 +222,12 @@ export function grade(problem: Problem, make: SimFactory, user: Simulator): Grad
   });
   const scored = lines.filter((l) => l.status !== "none");
   return { lines, score: scored.filter((l) => l.status === "ok").length, total: scored.length, extra: [...unused] };
+}
+
+/** heredoc으로 쓴 파일의 내용처럼, 명령에 딸린 줄이 만든 사실인지 */
+function linesUp(sim: Simulator, item: Item, f: Fact): boolean {
+  const file = f.group.split(" › ")[0];
+  return file.startsWith("/") && factsOfLine(sim, { ...item, file }).includes(f.text);
 }
 
 interface LineFacts {

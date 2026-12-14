@@ -114,6 +114,12 @@ export interface Simulator {
   readonly failed: boolean;
   /** 대화형 질문이 떠 있을 때, 다음 정답 줄이 그 답이 아니면 기본값으로 넘긴다 */
   settle(next: string | null): void;
+  /** 여러 줄 명령이나 질문이 아직 끝나지 않았는지 */
+  readonly pending?: boolean;
+  /** 전체 화면 프로그램을 닫은 뒤 이어서 실행된 명령의 출력 */
+  resume?(): string;
+  /** Ctrl+D. 처리했으면 출력, 아니면 null */
+  eof?(): string | null;
   readFile?(path: string): string | null;
   writeFile?(path: string, content: string, append?: boolean): void;
   readonly screen?: ScreenApp | null;

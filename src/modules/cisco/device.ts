@@ -133,7 +133,7 @@ export class IosDevice implements Simulator {
   failed = false;
 
   private ctx: Ctx[] = [];
-  private pending: Pending | null = null;
+  private asking: Pending | null = null;
   private learned = new Set<string>();
 
   constructor(platform: Platform, device?: string, opts: { hostname?: string; interfaces?: string[] } = {}) {
@@ -160,7 +160,7 @@ export class IosDevice implements Simulator {
   }
 
   prompt(): string {
-    if (this.pending) return this.pending.prompt;
+    if (this.asking) return this.asking.prompt;
     const c = this.ctx.at(-1);
     if (c) return `${this.hostname}(${c.prompt ?? MODES[c.mode].prompt})#`;
     return this.hostname + (this.level === "priv" ? "#" : ">");
@@ -171,7 +171,7 @@ export class IosDevice implements Simulator {
   }
 
   get hideInput() {
-    return !!this.pending?.hide;
+    return !!this.asking?.hide;
   }
   get inConfig() {
     return this.ctx.length > 0;
@@ -268,7 +268,7 @@ export class IosDevice implements Simulator {
 
   canonical(raw: string): string {
     const line = this.stripComment(raw);
-    if (this.pending) return line.trim().toLowerCase();
+    if (this.asking) return line.trim().toLowerCase();
     if (!line.trim()) return "";
     const viaDo = line.match(/^\s*do\s+(.*)$/i);
     if (this.inConfig && !viaDo) {
@@ -289,7 +289,7 @@ export class IosDevice implements Simulator {
   }
 
   isQuery(line: string): boolean {
-    if (this.pending) return false;
+    if (this.asking) return false;
     const m = line.match(/^\s*(do\s+)?(sh\w*|ping|dir|terminal)\b/i);
     return !!m && (!this.inConfig || !!m[1]);
   }
@@ -301,19 +301,19 @@ export class IosDevice implements Simulator {
   // ---------- 실행 ----------
 
   settle(next: string | null) {
-    while (this.pending?.skippable && (next === null || !this.pending.accepts(next.trim()))) this.exec("");
+    while (this.asking?.skippable && (next === null || !this.asking.accepts(next.trim()))) this.exec("");
   }
 
   ask(p: Pending): string {
-    this.pending = p;
+    this.asking = p;
     return "";
   }
 
   exec(raw: string): string {
     this.failed = false;
-    if (this.pending) {
-      const p = this.pending;
-      this.pending = null;
+    if (this.asking) {
+      const p = this.asking;
+      this.asking = null;
       return p.run(raw);
     }
     const line = this.stripComment(raw);
@@ -466,14 +466,14 @@ export class IosDevice implements Simulator {
   }
 
   ctrlZ(line: string): string | null {
-    if (!this.inConfig || this.pending) return null;
+    if (!this.inConfig || this.asking) return null;
     const out = line.trim() ? this.exec(line) : "";
     this.ctx = [];
     return out + this.configured();
   }
 
   interrupt() {
-    if (this.pending) this.pending = null;
+    if (this.asking) this.asking = null;
     else this.ctx = [];
   }
 
@@ -498,7 +498,7 @@ export class IosDevice implements Simulator {
   }
 
   help(line: string): string | null {
-    if (this.pending || /^\s*(banner|description|remark)\s/i.test(line)) return null;
+    if (this.asking || /^\s*(banner|description|remark)\s/i.test(line)) return null;
     const partial = /\S$/.test(line);
     const r = this.options(line, true);
     if ("ok" in r) {
@@ -522,7 +522,7 @@ export class IosDevice implements Simulator {
   }
 
   complete(line: string): { line: string } {
-    if (this.pending || !/\S$/.test(line)) return { line };
+    if (this.asking || !/\S$/.test(line)) return { line };
     const r = this.options(line, true);
     if ("ok" in r) return { line };
     const words = r.items.filter((i) => i.kw).map((i) => i.text);

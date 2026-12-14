@@ -4,7 +4,9 @@ import type { ProblemFile } from "@/core/problems";
 import type { Problem, Track } from "@/core/types";
 import cml from "@/data/cisco-cml.json";
 import pt from "@/data/cisco-pt.json";
+import linux from "@/data/linux.json";
 import { createCisco, DEVICES } from "./cisco";
+import { createLinux, LINUX_DEVICES } from "./linux";
 
 export interface TrackInfo {
   id: Track;
@@ -24,6 +26,7 @@ const samples = (file: unknown) => (file as ProblemFile).problems;
 export const TRACK_LIST: TrackInfo[] = [
   { id: "cisco-cml", label: "Cisco CML", exam: "3과제", icon: "router", summary: "IOSv · IOSvL2 명령어", devices: DEVICES.cml, make: createCisco, samples: samples(cml) },
   { id: "cisco-pt", label: "Cisco PT", exam: "4과제", icon: "switch", summary: "Packet Tracer 명령어", devices: DEVICES.pt, make: createCisco, samples: samples(pt) },
+  { id: "linux", label: "Linux", exam: "1과제", icon: "terminal", summary: "Debian 13 셸 · 설정 파일", devices: LINUX_DEVICES, make: createLinux, samples: samples(linux) },
 ];
 
 export const trackInfo = (id: string) => TRACK_LIST.find((t) => t.id === id);
