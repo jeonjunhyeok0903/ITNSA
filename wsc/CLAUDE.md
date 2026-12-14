@@ -7,7 +7,7 @@
 1. `인수인계.md` 0~3절 — 이어받는 순서, 열린 브랜치·PR, 이번 주 계획, 작업 카드. 일을 마치면 그 표를 고친다.
 2. `CONTRIBUTING.md` — 브랜치·PR·커밋 머리말·올리기 전 확인 명령.
 3. **main에 직접 push하지 않는다(저장소 주인 포함)**. 브랜치 → PR → 다른 사람이 확인하고 병합(merge commit). 급한 화면 수정도 PR로 — 2026-12-14에 두 사람이 같은 버그(미리보기 버튼 줄)를 서로 모르고 따로 고쳤다.
-4. 시작할 때 `git fetch --all` 후 상대방의 열린 PR·브랜치를 먼저 본다 — 같은 곳을 고치고 있지 않은지. push·PR·삭제는 사람이 OK한 뒤에만.
+4. 시작할 때 `git fetch --all` 후 상대방의 열린 PR·브랜치를 먼저 본다 — 같은 곳을 고치고 있지 않은지. push·PR·삭제는 사람이 OK한 뒤에만 — OK를 받으면 AI가 push와 PR 생성(gh)까지 하고, 병합은 상대방이 한다(AI는 병합하지 않음).
 
 ## 필수 규칙
 - 사용자에게는 **항상 한국어**로 설명한다.
@@ -71,6 +71,7 @@
   - **모듈 담당 장비 수동 지정** `data/module_hosts.json`(원문 위치 근거) → `tools/module_hosts.js`가 `data/modules.json`의 빈 host만 채움(modules.js 끝에서도 적용). 과제지는 뽑은 모듈 절반 이상에 host가 있으면 장비별로 묶고, 아니면 host 있는 모듈 제목 옆에 " (장비)"를 붙임(2026-12-11, 예: "나. LDAP (file.skill39.net)"). 지금 2020-1 5개(LVM·FTP 포함) + 2021-1 12개(Thunderbird m17→A-CLI·m23→B-CLI 포함) + 2020-2 10개(DC1·DC2·CERT·FIREWALL·STORAGE 머리 줄 아래, WEB 아래 m24~26은 뺌 — WEB은 원본 구성표에 있는 Hyper-V 클러스터 VM이지만 hosts에 없음. 2026-12-14 nested로 넣었다가 기본 모드 2과제 구조 지표 하락으로 되돌림, 미해결 한계) — 장비 머리 줄 바로 아래 모듈만. **host는 매핑 가산점(+1)이 있어** 채점 항목을 다른 모듈에서 끌어올 수 있음 → 넣을 때 mapdump 전후 비교 필수(2020-1 FTP는 exact m30→[29,30]을 같이 넣어야 28번이 m29에 남음, 2020-2 m34 DNS→INET은 102번 대신 8번 DHCP를 끌어와 뺌). exact로 고정한 번호는 다른 모듈의 links에서도 빠짐(예: exact m29→[27,28]이면 Reverse-Proxy m27이 채점 0개) — 고정은 그 번호를 가질 모듈 쪽에
   - **보충 문장(원본 아님)** (2026-12-11): 2022-1-m05 "/etc/ssl/ca …"·2022-2-m01 "vpn.vdi.com = 100.0.0.254 …"(auto:false)는 원본 근거가 아니라 2022년 채점지가 없어 우리가 역설계한 채점(`data/grading_2022_reverse.js`)이 쓰는 값을 과제지에 밝히는 보충(src에 "원본 아님" 표시). 기출솔루션 2022-1도 /etc/ssl/ca로 맞춤
   - **측정 보정 5종** (2026-12-11, quality_report·path-rules·default_paths, 패키지 해시·뽑힘 불변 확인): (b) ISP·INET·DC는 구성표에 있으면 "ISP에"·표 칸도 장비 언급, "모든 라우터/스위치/방화벽"·"각 라우터"도 대상 지정, 제목 끝 "(file-srv.vdi.local)" 표시는 대소문자 무시 — 셋 다 (b)에서만 쓰고(refsB·ALL_NET_REF) (d) 겹침 검사는 예전 기준(넣으면 (d)가 새로 나빠짐), calc.exe는 Windows 기본 경로. fsutil/New-Item 대상 파일 인정은 드라이브(T:·X:)가 과제지에 없는 경우뿐이라 오탐 → 안 넣음. FQDN TLD에 .ru 추가는 숨은 (c) 실패(intra/external.wsc2019.ru)를 드러내 안 넣음(미해결)
+  - **(b) 표 칸·moduleRefs** (2026-12-14): (b)는 표 칸 하나가 통째로 DC·ISP·INET이면 장비 언급(위 "표 칸" 보정이 태그 지운 본문을 봐서 안 맞던 것 고침, 2022-2-m03). 2020-2-m34는 exact [102](NCSI). m34 host INET은 되돌림 — VM 수 맞춤 `P.moduleRefs`가 `mapGrading`에 links·exact를 안 넘겨 패키지와 다른 채점 항목으로 장비를 셈(host 가산점이 그 차이를 키움, run.js "과제2 VM3" 실패). host를 새로 넣기 전에 이 차이를 먼저 볼 것(인수인계 카드 3)
   - **결정 목록 기본값(2026-12-14)** `analysis/결정목록_기본값.md`: 적용 = 2020-2-m34 NCSI 보충 문장(원본 아님, www.msftconnecttest.com), 2025-2 exact m06→[14] / 그대로(미해결 한계) = 2022-2 DC·ISP, 2020-1 mail.*, 2020-1 Networks / 되돌림 = .ru 측정 TLD((c) 실패 86→118), 2020-2 WEB nested·m24~26 host(기본 모드 2과제 "장비 수 범위 안" 55.3→30.7%·"4개 지표" 46.7→24%로 내려가 되돌림 — 되돌린 뒤 57.3%·49.3%)
   - **되돌림 규칙(2026-12-11 완화)**: 단계마다 `--vm-target none` 비교에서 뽑힘이 안 바뀐 seed의 판정이 하나라도 나빠지거나 테스트·VM 수·충돌·빈칸이 나빠질 때만 되돌림(새로 뽑혀 드러난 원래 공백은 예외). 뽑힘이 바뀐 seed 때문에 지표가 내려가면 "뽑힘 변화"로 표시하고 유지
 - **구역 연결 절**: 모범답안 초안 "0-1-1. 기출 구역 연결" — 2026-12-10 upstream merge로 upstream의 `backboneZones`·`backboneConfig`(위 "모범답안 초안" 항목)를 채택하고 우리 쪽 `genericBackbone`·"0-1b. 구역 연결" 절은 뺌. `data/backbone.json`(방화벽 수작업 항목)은 데이터로 남아 있지만 지금 생성 코드는 읽지 않음
