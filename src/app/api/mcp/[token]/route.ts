@@ -11,7 +11,7 @@ import type { ChatMessage, Flashcard, StudySession } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://mysw.vercel.app";
+const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://itnsa.vercel.app";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS = `SIT는 사용자의 개인 학습 앱이에요 (주제별 학습 대화 · 플래시카드 · 퀴즈).
@@ -206,7 +206,7 @@ async function handle(token: string, msg: Rpc) {
       return reply({
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "mysw", title: "SIT", version: "1.0.0" },
+        serverInfo: { name: "sit", title: "SIT", version: "1.0.0" },
         instructions: INSTRUCTIONS,
       });
     }
