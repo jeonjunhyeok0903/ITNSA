@@ -86,7 +86,8 @@ function merge(grading) {
 // data/grading_deb13.js: 원본 명령이 옛 데비안(rsyslog 파일·isc-dhcp 리스)을 가정한 줄을 Debian 13.2 명령으로 바꾼다.
 // 채점스크립트에는 바꾼 줄 위에 "# Debian 13 대체" 주석(원본 명령)을 남기고, 채점기준표(detail)의 같은 줄도 바꾼다. it.deb13 = 바꾼 목록(출처.md용)
 function applyDeb13(out) {
-  const { rules } = require(path.join(ROOT, 'data/grading_deb13.js'));
+  const { rules, verified } = require(path.join(ROOT, 'data/grading_deb13.js'));
+  const status = (verified && verified.label) || '실검증 전';
   for (const [id, byNo] of Object.entries(rules)) {
     if (!out[id]) continue;
     for (const [no, list] of Object.entries(byNo)) {
@@ -94,11 +95,12 @@ function applyDeb13(out) {
       if (!it) throw new Error(`data/grading_deb13.js: ${id} ${no}번 채점 항목이 없음`);
       for (const r of list) {
         if (!it.cmds.includes(r.from)) throw new Error(`data/grading_deb13.js: ${id} ${no}번에 원본 명령이 없음 — ${r.from}`);
-        const note = `# Debian 13 대체(실검증 전) — 원본: ${r.from}`;
+        const note = `# Debian 13 대체(${status}) — 원본: ${r.from}`;
         it.cmds = it.cmds.flatMap(c => c === r.from ? [note, ...r.to] : [c]);
         if (it.detail) it.detail = it.detail.split('\n').flatMap(l => l.trim() === r.from ? (r.to.length ? r.to : []) : [l]).join('\n');
       }
       it.deb13 = list;
+      it.deb13Status = status;
     }
   }
 }
