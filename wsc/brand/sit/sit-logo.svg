@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img" aria-label="SIT — Study IT">
+  <title>SIT — Study IT</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(40 40) scale(0.625)">
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <polyline points="372,140 140,140 140,256 372,256 372,372 140,372" fill="none" stroke="#ffffff" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="372" cy="140" r="40" fill="#ffffff"/>
+  <circle cx="140" cy="372" r="40" fill="#ffffff"/>
+  <circle cx="256" cy="256" r="44" fill="#ffffff"/>
+  <circle cx="256" cy="256" r="20" fill="#4f46e5"/>
+  </g>
+  <!-- 글자는 시스템 글꼴(외부 글꼴 없음) -->
+  <text x="420" y="215" font-family="'Pretendard','Malgun Gothic','Segoe UI',Arial,sans-serif" font-size="168" font-weight="800" fill="#1a1a18" letter-spacing="4">SIT</text>
+  <text x="426" y="300" font-family="'Pretendard','Malgun Gothic','Segoe UI',Arial,sans-serif" font-size="52" font-weight="600" fill="#6e6d67">Study IT · IT네트워크시스템</text>
+</svg>
