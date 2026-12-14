@@ -1,5 +1,5 @@
 {
- "_설명": "tools/quality_report.js (a) '채점 환경 의존' 분류 목록 (tools/path-rules.js가 읽음, 측정 보정 2026-12-11). 넣는 조건: 원본 과제지(적색 제외본·적색 포함본 모두)에 경로가 없고, 데비안 13.2 기본 설치에서 그 파일이 없거나 이 PC에서 확인 못 함 — 즉 원본 채점지가 옛 환경(rsyslog·isc-dhcp 등)을 가정한 경로. 과제지 문장으로 고칠 일이 아니라 채점 명령을 데비안 13에 맞게 바꿔야 할 후보. 이 분류는 '과제지 문제(미확인)'와 따로 센다. 실제 VM에서는 확인하지 않음.",
+ "_설명": "tools/quality_report.js (a) '채점 환경 의존' 분류 목록 (tools/path-rules.js가 읽음, 측정 보정 2026-12-11). 넣는 조건: 원본 과제지(적색 제외본·적색 포함본 모두)에 경로가 없고, 데비안 13.2 기본 설치에서 그 파일이 없거나 이 PC에서 확인 못 함 — 즉 원본 채점지가 옛 환경(rsyslog·isc-dhcp 등)을 가정한 경로. 과제지 문장으로 고칠 일이 아니라 채점 명령을 데비안 13에 맞게 바꿔야 할 후보. 이 분류는 '과제지 문제(미확인)'와 따로 센다. 실제 VM에서는 확인하지 않음. — 2026-12-14: 이 경로를 쓰던 채점 명령은 data/grading_deb13.js가 Debian 13 명령(journalctl·Kea 리스·nf_conntrack sysctl)으로 바꿈(tools/grading-merge.js 마지막 단계). 목록은 새 채점 명령·블록이 이 경로를 다시 쓰지 않는지 잡는 데 계속 씀(blocks_check (h)·quality_report).",
  "paths": [
   {
    "path": "/var/log/mail.log",
