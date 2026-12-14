@@ -54,7 +54,8 @@ $hostNames = if ($P) { @($P.hosts | ForEach-Object { $_.name }) } else { @() }
 if ($hostNames.Count) { $info = NodeOut @((Join-Path $here 'info.js'), $Dir, '--hosts', ($hostNames -join ',')) | ConvertFrom-Json }
 $items = @($info.items)
 $vmHosts = if ($P) { @($P.hosts | Where-Object { $cfg.templates.($_.template) }) } else { @() }
-$netHosts = if ($P) { @($P.hosts | Where-Object { -not $cfg.templates.($_.template) }) } else { @() }
+$netHosts = if ($P) { @($P.hosts | Where-Object { -not $cfg.templates.($_.template) -and $_.template -ne 'hyperv' }) } else { @() }
+$hvHosts = if ($P) { @($P.hosts | Where-Object { $_.template -eq 'hyperv' }) } else { @() }   # 다른 VM의 Hyper-V 안에 만드는 VM
 
 function LoadState { if (Test-Path $stateF) { $s = Get-Content -Raw -Encoding UTF8 $stateF | ConvertFrom-Json; return @{ applied = @($s.applied | ForEach-Object { [int]$_ }); built = [bool]$s.built } }; return @{ applied = @(); built = $false } }
 function SaveState($st) { [IO.File]::WriteAllText($stateF, (@{ applied = @($st.applied); built = $st.built; time = (Get-Date -Format s) } | ConvertTo-Json), $utf8) }
@@ -70,9 +71,10 @@ function ShowMenu {
   $f = $info.files
   Write-Host ("파일 : 과제지 {0} · 모범답안 {1} · 채점스크립트 {2} · 채점기준표 {3}{4}" -f $(if ($f.paper) { "✓($($f.paper))" } else { '✗' }), $(if ($f.answer) { '✓' } else { '✗(자동 구성 불가 — 주소만)' }), $(if ($f.script) { '✓' } else { '✗(채점 불가)' }), $(if ($f.criteria) { '✓' } else { '-' }), $(if ($f.yaml) { " · CML $($f.yaml)" } elseif ($f.pkt) { " · PT $($f.pkt)" } else { '' }))
   if ($vmHosts.Count) {
-    $mem = ($vmHosts | ForEach-Object { $cfg.templates.($_.template).memGB } | Measure-Object -Sum).Sum
+    $mem = ($vmHosts | ForEach-Object { if ($_.hv) { $_.hv.memGB } else { $cfg.templates.($_.template).memGB } } | Measure-Object -Sum).Sum
     Write-Host ("VM   : {0}  (메모리 약 {1}GB){2}" -f (($vmHosts | ForEach-Object { $_.name }) -join ', '), $mem, $(if (VmExists) { '  — 만들어져 있음' } else { '' }))
   }
+  if ($hvHosts.Count) { Write-Host ("       {0}  ({1}의 Hyper-V 안에 만듦 — Hyper-V 요구사항을 적용하면 생김)" -f (($hvHosts | ForEach-Object { $_.name }) -join ', '), $hvHosts[0].parent) }
   if ($netHosts.Count) { Write-Host ("장비 : {0}  ({1})" -f (($netHosts | ForEach-Object { $_.name }) -join ', '), $(if ($sec -eq 3) { 'CML' } else { 'Packet Tracer' })) }
   $miss = @($info.extra).Count
   if ($miss) { Write-Host ("⚠ 모범답안 절 {0}개를 못 읽음(과제지 요구사항과 짝이 안 맞아 적용되지 않음): {1}" -f $miss, ((@($info.extra) | ForEach-Object { $_.title }) -join ', ')) -ForegroundColor Yellow }

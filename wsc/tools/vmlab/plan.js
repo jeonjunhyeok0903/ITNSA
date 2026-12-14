@@ -53,7 +53,7 @@ function* fromHtmlEach(t) {
     const head = trs[0].map(c => c.v.toLowerCase());
     const iD = head.findIndex(h => /^device|장비|호스트/.test(h)), iIp = head.findIndex(h => /^ip( address|v4)?$|ipv4|ip 주소/.test(h));
     if (iD < 0 || iIp < 0) continue;
-    const i6 = head.findIndex(h => /ipv6/.test(h)), iS = head.findIndex(h => /service|서비스/.test(h)), iN = head.findIndex(h => /note|비고/.test(h));
+    const i6 = head.findIndex(h => /ipv6/.test(h)), iS = head.findIndex(h => /service|서비스/.test(h)), iN = head.findIndex(h => /note|비고/.test(h)), iP = head.findIndex(h => /platform|플랫폼/.test(h));
     // 격자 펼치기
     const grid = [], hold = [];
     trs.slice(1).forEach((tr, r) => {
@@ -66,7 +66,7 @@ function* fromHtmlEach(t) {
     });
     const out = []; let cur = null;
     for (const g of grid) {
-      if (g[iD] !== hold && g[iD]) { cur = { device: g[iD].split('\n')[0].trim(), ip4: [], ip6: [], services: iS >= 0 && g[iS] !== hold ? g[iS] || '' : '', note: iN >= 0 && g[iN] !== hold ? g[iN] || '' : '' }; out.push(cur); }
+      if (g[iD] !== hold && g[iD]) { cur = { device: g[iD].split('\n')[0].trim(), ip4: [], ip6: [], services: iS >= 0 && g[iS] !== hold ? g[iS] || '' : '', note: [iP, iN].map(k => k >= 0 && g[k] !== hold ? g[k] || '' : '').filter(Boolean).join(' / ') }; out.push(cur); } // Platform 칸("Windows Server 2022 Core")도 note에 — Core/GUI 템플릿 구분
       if (!cur) continue;
       const add = v => { if (!v || v === hold) return; for (const x of v.split(/[\s,]+/)) { if (/^\d+\.\d+\.\d+\.\d+\/\d+$/.test(x)) cur.ip4.push(x); else if (/^[0-9a-f:]+:[0-9a-f:]*\/\d+$/i.test(x)) cur.ip6.push(x.toLowerCase()); else if (/^dhcp$/i.test(x)) cur.dhcp = true; } };
       add(g[iIp]); if (i6 >= 0) add(g[i6]);
@@ -126,6 +126,20 @@ for (const part of text.split(hostSplit).slice(1)) {
   const nm = (part.match(/^([\w-]+)/) || [])[1]; if (!nm) continue;
   const body = source.endsWith('.md') ? part.split(/^## /m)[0] : part.split(/^\s{0,4}\d\.\s/m)[0];
   if (/디스크를\s*(디바이스에\s*)?추가|디스크\s*추가/.test(body)) { const h = hosts.find(x => x.name.toLowerCase() === nm.toLowerCase()); if (h) h.disks = Math.max(h.disks, 1); }
+}
+
+// 구성표 Note가 "Hyper-V VM"인 장비(2024-2 STG1·STG2) = 다른 VM 안의 Hyper-V에 만드는 VM → VMware로 복제하지 않는다(template: hyperv, parent)
+// 부모(과제지 "X 디바이스에 Hyper-V …")에는 VT-x·메모리·과제지가 추가하라는 하드디스크·설치 ISO를 붙인다
+const nested = hosts.filter(h => /Hyper-V\s*VM/i.test(h.note));
+if (nested.length) {
+  const flat = text.replace(/\s+/g, ' ');
+  const par = hosts.find(h => !nested.includes(h) && new RegExp(h.name + '\\s*디바이스에\\s*Hyper-V', 'i').test(flat));
+  if (par) {
+    for (const h of nested) { h.template = 'hyperv'; h.parent = par.name; }
+    const m = flat.match(new RegExp(par.name + '\\s*디바이스에\\s*(\\d+)\\s*GB의\\s*하드\\s*디스크를\\s*(\\d+)\\s*개\\s*추가', 'i'));
+    if (m) { par.disks = +m[2]; par.diskGB = +m[1]; }
+    par.hv = { memGB: 8 + 4 * nested.length, cpu: 4 };
+  } else console.warn('⚠ Hyper-V VM(' + nested.map(h => h.name).join(', ') + ')을 만들 장비를 못 찾음 — VMware VM으로 만듭니다');
 }
 
 // ── 4. 구간·게이트웨이 ──
@@ -189,9 +203,9 @@ for (const s of segs.values()) if (s.members.length < 2) warnings.push(`구간 $
 // AD 도메인(2과제): 도메인 가입 뒤 로컬 Administrator가 비활성화되면 vmlab이 <NETBIOS>\Administrator 로 다시 시도
 const adDomain = ((text.match(/포레스트\s*"([A-Za-z0-9.-]+)"/) || text.match(/"([A-Za-z0-9-]+\.[A-Za-z0-9.-]+)"\s*도메인에\s*등록/) || [])[1] || '').toLowerCase();
 const plan = {
-  _설명: '이 파일을 고친 뒤 lab.ps1 로 실행합니다. template: ' + Object.keys(cfg.templates).join(' | ') + ' | cml(3과제 Cisco — 만들지 않음) | skip',
+  _설명: '이 파일을 고친 뒤 lab.ps1 로 실행합니다. template: ' + Object.keys(cfg.templates).join(' | ') + ' | cml(3과제 Cisco — 만들지 않음) | hyperv(parent 장비의 Hyper-V 안에 만듦) | skip',
   task: taskId, section, source: path.join(dir, source), created: new Date().toISOString().slice(0, 19),
-  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.disks ? { disks: h.disks } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
+  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.parent ? { parent: h.parent } : {}), ...(h.hv ? { hv: h.hv } : {}), ...(h.disks ? { disks: h.disks } : {}), ...(h.diskGB ? { diskGB: h.diskGB } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
   segments: [...segs.values()],
   ...(adDomain ? { adDomain } : {}),
   warnings,
@@ -202,6 +216,6 @@ fs.writeFileSync(outF, JSON.stringify(plan, null, 2), 'utf8');
 // 요약
 const mem = { 'debian-cli': 2, 'debian-gui': 2, 'winsrv-gui': 2, 'winsrv-cli': 2, 'win-client': 4 };
 const vms = plan.hosts.filter(h => cfg.templates[h.template]);
-console.log(`계획: ${path.relative(process.cwd(), outF)}  (제${section}과제 ${taskId}, VM ${vms.length}대, 구간 ${plan.segments.length}개, 메모리 약 ${vms.reduce((s, h) => s + mem[h.template], 0)}GB)`);
+console.log(`계획: ${path.relative(process.cwd(), outF)}  (제${section}과제 ${taskId}, VM ${vms.length}대, 구간 ${plan.segments.length}개, 메모리 약 ${vms.reduce((s, h) => s + (h.hv ? h.hv.memGB : mem[h.template]), 0)}GB)`);
 for (const h of plan.hosts) console.log(`  ${h.name.padEnd(14)} ${h.template.padEnd(11)} ${h.nics.map(n => (n.ip4 ? n.ip4.join(',') : 'DHCP @' + n.net) + (n.gw4 ? ' gw ' + n.gw4 : '')).join(' | ')}`);
 if (warnings.length) console.log('⚠ ' + warnings.join('\n⚠ '));

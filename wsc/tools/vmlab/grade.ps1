@@ -45,6 +45,8 @@ function GuestOp($h, [string[]]$a) {
   return (($r | ForEach-Object { "$_" }) -join "`n")
 }
 
+. (Join-Path $here 'nested.ps1')
+
 # 채점스크립트.txt → [{no, score, parts[{dev, cmds[], expect[]}]}]
 #   번호 하나에 장비가 여러 대면 "# 장비: X" (또는 "## X") 줄마다 새 부분이 시작된다. "# 기대:"는 바로 앞 장비 부분에 붙는다
 #   번호의 판정 = 모든 부분이 O일 때 O (기대 줄 없는 부분은 판정에서 뺌)
@@ -99,6 +101,8 @@ function RunPart($no, $pt, [int]$k) {
   $report.Add(''); $report.Add("===== $($no)번 · 장비: $(if ($dev) { $dev } else { '?' }) =====")
   if (-not $pt.cmds.Count) { $report.Add('(명령 없음 — 화면 확인)'); return @{ r = '화면'; miss = @() } }
   $h = $P.hosts | Where-Object { $_.name -eq $dev } | Select-Object -First 1
+  # Hyper-V 안의 VM이면 부모 VM에서 PowerShell Direct로 실행
+  $vmn = ''; if ($h -and $h.template -eq 'hyperv') { $vmn = $h.name; $h = $P.hosts | Where-Object { $_.name -eq $h.parent } | Select-Object -First 1 }
   # CML 장비(3과제): cml.js가 남긴 관리 주소로 telnet
   $mip = if ($cmlMgmt -and $dev) { $cmlMgmt.($dev) } else { $null }
   if (-not $mip -and $cmlMgmt -and $dev) { $kk = $cmlMgmt.PSObject.Properties | Where-Object { $_.Name -ieq $dev } | Select-Object -First 1; if ($kk) { $mip = $kk.Value } }
@@ -129,7 +133,13 @@ function RunPart($no, $pt, [int]$k) {
       foreach ($c in $pt.cmds) { $q = $c.Replace("'", "''"); $ps += "'PS> $q'"; $ps += "`$j = Start-Job -ScriptBlock { Invoke-Expression '$q' 2>&1 | Out-String -Width 200 }; if (Wait-Job `$j -Timeout $tmo) { `$r = @(Receive-Job `$j 2>&1); if ((`$r | Out-String) -match 'Persistence Path does not exist') { Start-Sleep 1; `$r = @(Receive-Job `$j 2>&1) }; `$r } else { '(timeout)'; Stop-Job `$j }"; $ps += "''" }
       $ps += '} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-grade.out'; $f = Join-Path $Out "_g$($no)-$k.ps1"; [IO.File]::WriteAllText($f, ($ps -join "`r`n"), (New-Object Text.UTF8Encoding $true))
       GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-grade.ps1') | Out-Null
-      GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-grade.ps1') | Out-Null
+      $file = 'wsc-grade.ps1'
+      if ($vmn) {
+        $us = @(); if ($P.adDomain) { $us += (($P.adDomain -split '\.')[0].ToUpper() + '\Administrator') }; $us += 'Administrator'
+        $nf = Join-Path $Out "_n$($no)-$k.ps1"; [IO.File]::WriteAllText($nf, (NestedWrap $vmn 'C:\Windows\Temp\wsc-grade.ps1' 'C:\Windows\Temp\wsc-grade.out' $us $cfg.accounts.windows.password), (New-Object Text.UTF8Encoding $true))
+        GuestOp $h @('copyFileFromHostToGuest', $v, $nf, 'C:\Windows\Temp\wsc-nested.ps1') | Out-Null; Remove-Item $nf; $file = 'wsc-nested.ps1'
+      }
+      GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', "/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\$file") | Out-Null
       $o = Join-Path $Out "_g$($no)-$k.out"; GuestOp $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-grade.out', $o) | Out-Null
     }
     $txt = ''

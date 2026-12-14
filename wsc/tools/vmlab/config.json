@@ -60,5 +60,9 @@
     "password": "Skill39**",
     "_메모": "CML Networking(콘솔) sysadmin/Skill39** — 3과제 연동 때 사용"
   },
+  "iso": {
+    "winsrv": "C:/Users/sysop/Documents/OS/Window Server/ko-kr_windows_server_2025_updated_nov_2025_x64_dvd_2cfcca22.iso",
+    "_메모": "Hyper-V 안에 서버를 설치하는 장비(계획.json의 hv)에 CD로 붙인다"
+  },
   "segmentPrefix": "WSC"
 }

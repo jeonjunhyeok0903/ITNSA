@@ -74,6 +74,7 @@ function UnattendXml($h) {
       <OOBE>
         <HideEULAPage>true</HideEULAPage><HideLocalAccountScreen>true</HideLocalAccountScreen><HideOEMRegistrationScreen>true</HideOEMRegistrationScreen>
         <HideOnlineAccountScreens>true</HideOnlineAccountScreens><HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE><ProtectYourPC>3</ProtectYourPC>
+        <SkipMachineOOBE>true</SkipMachineOOBE>
       </OOBE>
       <UserAccounts><AdministratorPassword><Value>$pw</Value><PlainText>true</PlainText></AdministratorPassword></UserAccounts>
       <TimeZone>Korea Standard Time</TimeZone>
@@ -137,7 +138,7 @@ if ($Stop -or $Destroy) {
 
 if ($SnapshotOnly) { Snap; exit 0 }
 Log ("=== {0} (section {1}) level {2}, VM {3} ===" -f $P.task, $P.section, $Level, $hosts.Count)
-$need = ($hosts | ForEach-Object { $cfg.templates.($_.template).memGB } | Measure-Object -Sum).Sum
+$need = ($hosts | ForEach-Object { if ($_.hv) { $_.hv.memGB } else { $cfg.templates.($_.template).memGB } } | Measure-Object -Sum).Sum
 $free = [math]::Round((Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory / 1MB, 1)
 Log ("memory: need ~{0}GB, free {1}GB" -f $need, $free)
 if ($need -gt $free) { Log 'WARNING: not enough free RAM - use -Only to start a subset' }
@@ -159,7 +160,7 @@ foreach ($h in $hosts) {
   $t = $cfg.templates.($h.template); $v = VmxOf $h
   if (-not (Test-Path -LiteralPath $v)) {
     New-Item -ItemType Directory -Force (Split-Path $v) | Out-Null
-    $r = VR @('clone', $t.vmx, $v, 'linked', "-snapshot=$($t.snapshot)", "-cloneName=$($P.task) $($h.name)")
+    $r = VR @('clone', $t.vmx, $v, 'linked', "-snapshot=$($t.snapshot)", "-cloneName=$($h.name)")
     if (-not (Test-Path -LiteralPath $v)) { Log ("{0}: clone FAILED {1}" -f $h.name, $r); continue }
     $L = [IO.File]::ReadAllLines($v, $utf8) | Where-Object { $_ -notmatch '^ethernet\d+\.' }
     $i = 0
@@ -173,8 +174,18 @@ foreach ($h in $hosts) {
     # 과제지에 "디스크를 디바이스에 추가"(백업 등)가 있는 장비 → 빈 디스크(4GB, scsi0:1~)
     for ($k = 1; $k -le [int]$h.disks; $k++) {
       $vd = Join-Path (Split-Path $v) ("disk$k.vmdk")
-      if (-not (Test-Path -LiteralPath $vd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s 4GB -a lsilogic -t 0 $vd 2>&1 | Out-Null }
+      if (-not (Test-Path -LiteralPath $vd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s "$(if ($h.diskGB) { $h.diskGB } else { 4 })GB" -a lsilogic -t 0 $vd 2>&1 | Out-Null }
       $L = @($L | Where-Object { $_ -notmatch "^scsi0:$k\." }); $L += "scsi0:$k.present = `"TRUE`""; $L += "scsi0:$k.fileName = `"disk$k.vmdk`""
+    }
+    # Hyper-V를 설치할 장비(hv): VT-x 전달 + 메모리 + 과제지의 추가 하드디스크 + 서버 ISO
+    # 주의: VBS가 켜진 호스트(VMware ULM 모드)에서는 VT-x를 켠 Windows가 CPU 2개 이상이면 부팅 때 0x1E로 멈춘다.
+    #       Hyper-V가 설치된 뒤에는 괜찮으므로 1개로 시작하고, apply.ps1이 설치 후 재부팅 때 hv.cpu개로 늘린다
+    if ($h.hv) {
+      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|scsi0:[1-9]\.|sata0:1\.)' })
+      $L += 'vhv.enable = "TRUE"'; $L += 'numvcpus = "1"'; $L += 'cpuid.coresPerSocket = "1"'; $L += "memsize = `"$([int]$h.hv.memGB * 1024)`""
+      for ($k = 1; $k -le [int]$h.disks; $k++) { $L += "nvme0:$k.present = `"TRUE`""; $L += "nvme0:$k.fileName = `"disk$k.vmdk`"" }
+      if ($cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) { $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"' }
+      else { Log ("{0}: Windows Server ISO 없음 (config.json iso.winsrv)" -f $h.name) }
     }
     if ($t.os -eq 'windows') {
       # sysprep 템플릿은 첫 부팅에 OOBE에서 멈춘다 → unattend.xml 플로피(이동식 미디어 암시적 검색)로 자동 통과
@@ -258,7 +269,7 @@ function WinScript($h) {
 }
 function WaitGuest($h, [int]$timeout) {
   $v = VmxOf $h; $t0 = Get-Date; $os = $cfg.templates.($h.template).os
-  $probe = if ($os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\explorer.exe' }
+  $probe = if ($os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\System32\cmd.exe' }
   while (((Get-Date) - $t0).TotalSeconds -lt $timeout) {
     # checkToolsState는 'installed'로 한참 남아 있기도 해서 게스트 파일 확인을 바로 시도한다
     if ((GuestOp $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }
@@ -269,7 +280,8 @@ function WaitGuest($h, [int]$timeout) {
 
 $tmp = Join-Path $planDir 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
 $rebootWait = @()
-foreach ($h in $hosts) {
+# Win11은 절전을 끄기 전까지 15분 쉬면 꺼진다 → 클라이언트부터 설정 (VM이 많은 과제)
+foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts | Where-Object template -ne 'win-client'))) {
   $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { continue }
   $os = $cfg.templates.($h.template).os; $ac = Acct $h
   if ($os -eq 'windows' -and -not $ac.password) { Log ("{0}: SKIP guest setup - account '{1}' has empty password (vmrun refuses). NICs/segments are set; hostname stays default" -f $h.name, $ac.user); continue }
