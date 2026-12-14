@@ -9,6 +9,7 @@
 const fs = require('fs'), path = require('path'), zlib = require('zlib');
 const TF = require(path.join(__dirname, '..', 'node_modules', 'twofish')).twofish();
 const { decode, configs } = require(path.join(__dirname, '..', 'ptdecode.js'));
+const PKA = require('./pka.js');
 const args = process.argv.slice(2);
 const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : null; };
 
@@ -73,7 +74,7 @@ function vlanDat(body, lines) {
       const name = nm || `VLAN${n.padStart(4, '0')}`;
       const re = new RegExp(`<VLAN\\b[^>]*\\bnumber="${n}"[^>]*/>`);
       if (re.test(inner)) { if (nm) inner = inner.replace(re, t => t.replace(/\bname="[^"]*"/, `name="${esc(name)}"`)); continue; }
-      const tag = `<VLAN number="${n}" rspan="0" name="${esc(name)}"/>`;
+      const tag = `<VLAN number="${n}"${/<VLAN\b[^>]*\brspan=/.test(inner) ? ' rspan="0"' : ''} name="${esc(name)}"/>`; // 옛 버전(PT 6) 파일엔 rspan이 없음
       const at = inner.search(/<VLAN\b[^>]*\bnumber="100[2-5]"/);
       inner = at >= 0 ? inner.slice(0, at) + tag + `\n${indent}` + inner.slice(at) : inner.replace(/\s*$/, m => `\n${indent}${tag}${m}`);
     }
@@ -94,7 +95,20 @@ function vlanDat(body, lines) {
   return body;
 }
 
-function inject(xml, byHost) {
+// byHost = 장비별 ios 설정, ptHost = 장비별 ```pt 설정(PC·서버 화면 설정, pka.js). 활동 파일(.pka)은 현재 네트워크에만 넣는다(초기·정답·채점표는 그대로)
+function inject(xml, byHost, ptHost) {
+  let r; const out = PKA.mapCurrent(xml, cur => { r = injectNet(cur, byHost, ptHost || {}); return r.xml; });
+  return { ...r, xml: out };
+}
+function injectNet(xml, byHost, ptHost) {
+  const bad = [], devices = {};
+  if (Object.keys(ptHost).length) {
+    for (const m of xml.matchAll(/<DEVICE>([\s\S]*?)<\/DEVICE>/g)) devices[((m[1].match(/<NAME[^>]*>([^<]*)<\/NAME>/) || [])[1] || '').toLowerCase()] = m[1];
+    xml = xml.replace(/<DEVICE>([\s\S]*?)<\/DEVICE>/g, (all, body) => {
+      const name = (body.match(/<NAME[^>]*>([^<]*)<\/NAME>/) || [])[1] || '', t = ptHost[name.toLowerCase()]; if (!t) return all;
+      const x = PKA.applyPt(body, t, devices); x.bad.forEach(b => bad.push(`${name}: ${b}`)); return `<DEVICE>${x.body}</DEVICE>`;
+    });
+  }
   let done = [];
   const out = xml.replace(/<DEVICE>([\s\S]*?)<\/DEVICE>/g, (all, body) => {
     const name = (body.match(/<NAME[^>]*>([^<]*)<\/NAME>/) || [])[1] || '';
@@ -105,41 +119,53 @@ function inject(xml, byHost) {
     const lines = [];
     let inVlan = false;
     for (const l of lines0) { if (/^vlan \d/.test(l)) { inVlan = true; continue; } if (inVlan && /^\s/.test(l)) continue; inVlan = false; lines.push(l); }
+    const noGlob = lines.filter(l => /^no \S/.test(l)).map(l => l.slice(3));
     const put = (b, tag) => b.replace(new RegExp(`(<${tag}>)([\\s\\S]*?)(\\s*)(</${tag}>)`), (m, a, inner, ws, z) => {
       const indent = (inner.match(/\n(\s*)<LINE>/) || [, '      '])[1];
       inner = inner.replace(/\s*<LINE>end<\/LINE>\s*$/, '');
+      for (const no of noGlob) inner = inner.replace(/\s*<LINE>([^<]*)<\/LINE>/g, (x, t) => t === no || t.startsWith(no + ' ') ? '' : x); // 지급 설정에 있던 줄 지우기(예: no enable secret)
       return a + inner + lines.concat(['end']).map(l => `\n${indent}<LINE>${esc(l)}</LINE>`).join('') + ws + z;
     });
     let b = put(body, 'RUNNINGCONFIG'); b = put(b, 'STARTUPCONFIG');
+    // 지급 파일에서 저장(write)한 적 없는 장비는 <STARTUPCONFIG/>가 비어 있다 → running-config를 그대로 넣는다(안 넣으면 전원을 껐다 켤 때 설정이 사라짐)
+    const run = (b.match(/<RUNNINGCONFIG>([\s\S]*?)<\/RUNNINGCONFIG>/) || [])[1];
+    if (run) b = b.replace(/<STARTUPCONFIG\s*\/>/, () => `<STARTUPCONFIG>${run}</STARTUPCONFIG>`);
     const hn = lines.map(l => l.match(/^hostname\s+(\S+)/)).filter(Boolean).pop();
     if (hn) b = b.replace(/<SYS_NAME>[^<]*<\/SYS_NAME>/, `<SYS_NAME>${esc(hn[1])}</SYS_NAME>`);
     b = vlanDat(b, lines0);
     done.push(`${name}(${lines0.length}줄)`);
     return `<DEVICE>${b}</DEVICE>`;
   });
-  return { xml: out, done };
+  return { xml: out, done, bad };
 }
 
 function build() {
   const base = opt('base'), outF = opt('out'), stepsF = opt('steps');
   const xml = decode(fs.readFileSync(base));
   const steps = stepsF && fs.existsSync(stepsF) ? [].concat(JSON.parse(fs.readFileSync(stepsF, 'utf8').replace(/^﻿/, ''))) : [];
-  const byHost = {};
+  const byHost = {}, ptHost = {};
+  for (const s of steps) if (s.type === 'pt' && s.host) { const k = s.host.toLowerCase(); ptHost[k] = (ptHost[k] ? ptHost[k] + '\n' : '') + s.text.replace(/\r/g, ''); }
   for (const s of steps) { if (s.type !== 'ios' || !s.host) continue; const k = s.host.toLowerCase(); byHost[k] = (byHost[k] ? byHost[k] + '\n' : '') + s.text.replace(/\r/g, ''); }
   const names = configs(xml).map(c => c.name.toLowerCase());
-  const miss = Object.keys(byHost).filter(k => !names.includes(k));
-  const r = inject(xml, byHost);
+  const miss = [...new Set([...Object.keys(byHost), ...Object.keys(ptHost)])].filter(k => !names.includes(k));
+  const r = inject(xml, byHost, ptHost);
+  // 케이블 길이 효과가 켜져 있으면 PC ↔ 스위치 케이블이 긴 지급 파일에서 링크가 빨간색으로 남는다(2017 PC9~11) → 끈다. 채점과는 상관없음
+  r.xml = r.xml.replace(/(<ENABLE_CABLE_LENGTH_EFFECTS>)true(?=<)/g, '$1false');
   const enc = encode(r.xml);
   if (decode(enc) !== r.xml) { console.error('다시 해독한 결과가 다릅니다 — 저장하지 않음'); process.exit(1); }
   fs.mkdirSync(path.dirname(path.resolve(outF)), { recursive: true });
   fs.writeFileSync(outF, enc);
   console.log(`PT 파일: ${path.resolve(outF)}  (${Math.round(enc.length / 1024)}KB)`);
   console.log(`  설정 넣은 장비: ${r.done.join(' ') || '없음(주소만 — 지급 파일 그대로)'}`);
+  if (Object.keys(ptHost).length) console.log(`  화면 설정 넣은 장비: ${Object.keys(ptHost).filter(k => names.includes(k)).map(k => k.toUpperCase()).join(' ')}`);
+  for (const b of r.bad) console.log(`  ⚠ 넣지 못한 설정 ${b}`);
   if (miss.length) console.log(`  ⚠ 파일에 없는 장비: ${miss.join(', ')}`);
 }
 
 function grade() {
   const f = opt('pkt'), sc = opt('script'), out = path.resolve(opt('out') || '.');
+  // 활동 파일(.pka)은 파일 안의 채점 항목으로 채점한다
+  if (PKA.isActivity(decode(fs.readFileSync(f)))) { PKA.report(f, out); if (!sc || !fs.existsSync(sc)) return; console.log(''); }
   const cs = configs(decode(fs.readFileSync(f)));
   // running-config + vlan.dat(VLAN 이름·VTP — PT는 running-config에 안 씀)
   const cfgOf = d => { const x = cs.find(c => c.name.toLowerCase() === (d || '').toLowerCase()); return x && (x.config || x.extra) ? [x.config, x.extra].filter(Boolean).join('\n').replace(/[ \t]+$/gm, '') : null; }; // PT는 일부 줄 끝에 공백을 남김

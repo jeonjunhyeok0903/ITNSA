@@ -7,6 +7,7 @@
 //   #### SRV1, SRV2 (설명)         장비 지정 — 첫머리의 장비 이름(쉼표·가운뎃점·공백 구분)이 --hosts 에 있으면 그 장비
 //   ```bash / ```sh               Linux에서 실행        ```powershell / ```ps1   Windows에서 실행
 //   ```ios / ```cisco             Cisco 설정 모드 명령(3·4과제)
+//   ```pt                        Packet Tracer PC·서버 화면 설정(4과제, 명령은 pka.js 머리말)
 //   `/etc/x.conf` (한 줄) + ``` (언어 없음)   그 파일을 이 내용으로 씀
 //   @reboot (한 줄)               이 장비 재부팅 후 다음 단계
 //   > 수동: ...                   자동으로 못 하는 단계 (목록으로 알려 줌)
@@ -53,6 +54,7 @@ function parse(md, known) {
       if (/^(bash|sh|shell)$/.test(lang)) type = 'sh';
       else if (/^(powershell|ps1|ps|pwsh)$/.test(lang)) type = 'ps';
       else if (/^(ios|cisco)$/.test(lang)) type = 'ios';
+      else if (lang === 'pt') type = 'pt';
       else if (!lang && pendingPath) type = 'file';
       if (type) {
         if (!hosts.length) sec.steps.push({ host: null, type: 'manual', text: `장비가 지정되지 않은 ${type} 블록 — 제목에 장비 이름을 넣으세요` });

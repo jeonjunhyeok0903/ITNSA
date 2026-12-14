@@ -69,7 +69,7 @@ function ShowMenu {
   $nm = @{ 1 = 'Linux'; 2 = 'Windows'; 3 = 'Network'; 4 = 'Secret Challenges' }
   Write-Host ("과제 : 제{0}과제 ({1})   랩 ID: {2}" -f $sec, $nm[$sec], $id)
   $f = $info.files
-  Write-Host ("파일 : 과제지 {0} · 모범답안 {1} · 채점스크립트 {2} · 채점기준표 {3}{4}" -f $(if ($f.paper) { "✓($($f.paper))" } else { '✗' }), $(if ($f.answer) { '✓' } else { '✗(자동 구성 불가 — 주소만)' }), $(if ($f.script) { '✓' } else { '✗(채점 불가)' }), $(if ($f.criteria) { '✓' } else { '-' }), $(if ($f.yaml) { " · CML $($f.yaml)" } elseif ($f.pkt) { " · PT $($f.pkt)" } else { '' }))
+  Write-Host ("파일 : 과제지 {0} · 모범답안 {1} · 채점스크립트 {2} · 채점기준표 {3}{4}" -f $(if ($f.paper) { "✓($($f.paper))" } else { '✗' }), $(if ($f.answer) { '✓' } else { '✗(자동 구성 불가 — 주소만)' }), $(if ($f.script) { '✓' } elseif ($f.pkt -like '*.pka') { '-(.pka 안의 채점 항목 사용)' } else { '✗(채점 불가)' }), $(if ($f.criteria) { '✓' } else { '-' }), $(if ($f.yaml) { " · CML $($f.yaml)" } elseif ($f.pkt) { " · PT $($f.pkt)" } else { '' }))
   if ($vmHosts.Count) {
     $mem = ($vmHosts | ForEach-Object { if ($_.hv) { $_.hv.memGB } else { $cfg.templates.($_.template).memGB } } | Measure-Object -Sum).Sum
     Write-Host ("VM   : {0}  (메모리 약 {1}GB){2}" -f (($vmHosts | ForEach-Object { $_.name }) -join ', '), $mem, $(if (VmExists) { '  — 만들어져 있음' } else { '' }))
@@ -98,7 +98,7 @@ function ShowMenu {
   }
   Write-Host ''
   Write-Host ('입력: N = 1~N까지 자동 구성 · 1,3 / 2-4 = 고른 것만 · 0 = 주소만{0}' -f $(if ($vmHosts.Count) { ' · V = VM 복제·VMnet만' } else { '' })) -ForegroundColor White
-  if ($sec -eq 4) { Write-Host '      G 채점(저장한 .pkt) · Q 끝' -ForegroundColor White }
+  if ($sec -eq 4) { Write-Host '      G 채점(저장한 .pkt/.pka) · Q 끝' -ForegroundColor White }
   else { Write-Host ('      G 채점 · R 풀이 시작으로 되돌리기 · S 끄기 · T 켜기/NIC 재연결 · D 랩 삭제{0} · Q 끝' -f $(if ($sec -eq 3) { ' · P 부팅 후 남은 설정 넣기(CML)' } else { '' })) -ForegroundColor White }
 }
 
@@ -144,8 +144,8 @@ function Build([int[]]$sel) {
     Ps1 'lab.ps1' $a | Out-Null
   }
   $steps = StepsFor $new $fresh
-  $vmSteps = @($steps | Where-Object { $_.type -ne 'ios' })
-  $iosSteps = @($steps | Where-Object { $_.type -eq 'ios' })
+  $vmSteps = @($steps | Where-Object { $_.type -notin 'ios', 'pt' })
+  $iosSteps = @($steps | Where-Object { $_.type -in 'ios', 'pt' })
   if ($vmSteps.Count) {
     Head ("모범답안 적용: 요구사항 {0}" -f $(if ($new.Count) { $new -join ',' } else { '기본' }))
     $sf = Join-Path $lab '단계.json'; [IO.File]::WriteAllText($sf, (ConvertTo-Json -InputObject @($vmSteps) -Depth 5), $utf8)
@@ -168,7 +168,7 @@ function Build([int[]]$sel) {
 function NetBuild([int[]]$sel) {
   $sf = Join-Path $lab '단계-장비.json'
   $all = StepsFor $sel $true   # 변수에 받아야 배열이 한 겹 풀린다
-  [IO.File]::WriteAllText($sf, (ConvertTo-Json -InputObject @($all | Where-Object { $_.type -eq 'ios' }) -Depth 5), $utf8)
+  [IO.File]::WriteAllText($sf, (ConvertTo-Json -InputObject @($all | Where-Object { $_.type -in 'ios', 'pt' }) -Depth 5), $utf8)
   if ($sec -eq 3) {
     Head 'CML 토폴로지 만들기'
     $out = Join-Path $lab "$id.yaml"
@@ -177,10 +177,11 @@ function NetBuild([int[]]$sel) {
     if (Test-Path $out) { Write-Host "→ CML 웹(Dashboard → IMPORT)에서 이 파일을 가져와 START 하세요:`n   $out" -ForegroundColor Yellow }
   } else {
     Head 'Packet Tracer 파일 만들기'
-    $out = Join-Path $lab "$id.pkt"
-    if (-not $info.files.pkt) { Write-Host '기준 .pkt 파일(토폴로지)이 폴더에 없습니다.' -ForegroundColor Red; return }
+    if (-not $info.files.pkt) { Write-Host '기준 .pkt/.pka 파일(토폴로지)이 폴더에 없습니다.' -ForegroundColor Red; return }
+    $out = Join-Path $lab ($id + [IO.Path]::GetExtension($info.files.pkt).ToLower())
     & node (Join-Path $here 'pt.js') build --base (Join-Path $Dir $info.files.pkt) --steps $sf --out $out | Out-Host
     if (Test-Path $out) { Write-Host "→ Packet Tracer로 여세요:`n   $out" -ForegroundColor Yellow }
+    foreach ($m in @($all | Where-Object { $_.type -eq 'manual' })) { Write-Host ("  - 직접 할 것 [{0}] {1}: {2}" -f $m.title, $m.host, $m.text) -ForegroundColor Yellow }
   }
 }
 
@@ -189,9 +190,10 @@ function Grade {
   $out = Join-Path $sol ("시도-{0:D2}" -f $n)
   if ($sec -eq 4) {
     Head 'Packet Tracer 채점'
-    $f = Ask '채점할 .pkt 파일 경로 (엔터 = 랩 폴더의 파일): '
-    if (-not $f) { $f = Join-Path $lab "$id.pkt" }
-    & node (Join-Path $here 'pt.js') grade --pkt $f.Trim('"') --script (Join-Path $Dir $info.files.script) --out $out | Out-Host
+    $f = Ask '채점할 .pkt/.pka 파일 경로 (엔터 = 랩 폴더의 파일): '
+    if (-not $f) { $f = Join-Path $lab ($id + $(if ($info.files.pkt) { [IO.Path]::GetExtension($info.files.pkt).ToLower() } else { '.pkt' })) }
+    $ga = @('grade', '--pkt', $f.Trim('"'), '--out', $out); if ($info.files.script) { $ga += '--script'; $ga += (Join-Path $Dir $info.files.script) }
+    & node (Join-Path $here 'pt.js') @ga | Out-Host
     return
   }
   Head ("채점 → {0}" -f $out)
@@ -206,7 +208,7 @@ while ($true) {
   if ($null -eq $a) { break }
   switch -Regex ($a.Trim()) {
     '^[qQ]$' { exit 0 }
-    '^[gG]$' { if (-not $info.files.script) { Write-Host '채점스크립트가 없습니다.' -ForegroundColor Red } else { Grade }; Ask '엔터 → 메뉴' | Out-Null; continue }
+    '^[gG]$' { if (-not $info.files.script -and -not ($sec -eq 4 -and $info.files.pkt -like '*.pka')) { Write-Host '채점스크립트가 없습니다.' -ForegroundColor Red } else { Grade }; Ask '엔터 → 메뉴' | Out-Null; continue }
     '^[rR]$' { if (Confirm "'풀이 시작' 스냅샷으로 되돌립니다 (직접 한 작업은 사라짐)") { Ps1 'lab.ps1' @('-Plan', $planF, '-Revert', $(if ($NoGui) { '-NoGui' })) | Out-Null }; continue }
     '^[sS]$' { Ps1 'lab.ps1' @('-Plan', $planF, '-Stop') | Out-Null; continue }
     '^[pP]$' { if ($sec -eq 3) { & node (Join-Path $here 'cml.js') push --dir $lab | Out-Host; Ask '엔터 → 메뉴' | Out-Null }; continue }
