@@ -36,7 +36,11 @@ logger -p mail.info "wsc-deb13-follow-$$"; sleep 3
 chk "journalctl -f -n 0 = 옛 줄 없이 새 줄만" "grep -q wsc-deb13-follow-$$ /tmp/wsc-follow.txt && ! grep -q wsc-deb13-mail-$$ /tmp/wsc-follow.txt" "$(head -c 200 /tmp/wsc-follow.txt)"
 
 echo "== 3. cron 기록 (2020-1 34번)"
+# 클라우드 이미지·오래된 설치는 패키지 목록이 비었거나 낡았다 — 먼저 받는다(2026-12-14: 안 하면 cron·kea 설치가 조용히 실패해 X 5개가 났음)
+apt-get update -qq >/dev/null 2>&1 || echo "   경고: apt-get update 실패 — 인터넷 연결 확인"
+dpkg -s cron 2>/dev/null | grep -q '^Status: install ok' && echo "   참고: cron이 이미 깔려 있음(netinst 표준 설치)" || echo "   참고: cron이 기본으로 없음(클라우드 이미지 등) — 설치함"
 apt-get install -y -qq cron >/dev/null 2>&1
+chk "cron 설치됨" "dpkg -s cron | grep -q '^Status: install ok'"
 systemctl enable --now cron >/dev/null 2>&1
 printf '#!/bin/sh\ntrue\n' > /usr/local/bin/backup.sh; chmod +x /usr/local/bin/backup.sh
 echo '* * * * * root /usr/local/bin/backup.sh' > /etc/cron.d/wsc-deb13
