@@ -32,7 +32,11 @@ function pkgData() {
 if (has('build')) {
   const services = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/services.json'), 'utf8'));
   const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
-  const data = { modules: G.prepare(modules), services, sections: cat.sections, pkg: pkgData(), built: new Date().toISOString().slice(0, 10) };
+  // 빌드 결과는 입력이 같으면 어느 PC·어느 날 빌드해도 바이트까지 같게(협업 충돌 줄이기, 2026-12-14):
+  //   - 예전 built(빌드 날짜) 대신 ver = 데이터 내용 해시 8자리 → 데이터가 바뀔 때만 바뀜
+  //   - 원본 JS·HTML은 줄 끝을 LF로 맞춰 읽음(core.autocrlf 설정에 따라 CRLF로 체크아웃된 PC에서도 같은 결과)
+  const src = f => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+  const data = { modules: G.prepare(modules), services, sections: cat.sections, pkg: pkgData() };
   // 화면의 VM 수 맞춤 뽑기(hostsOf)가 CLI와 같은 기준을 쓰게: 모듈 → 장비(package-core moduleRefs)를 원본 grading.json으로 미리 계산해 넣음
   //   (화면엔 보강된 채점 데이터(pkg.grading)만 있어 직접 계산하면 CLI와 다른 모듈을 고름 — 1과제 seed 7: 화면 15→13대·항목 18, CLI 13→13대·항목 21)
   //   refs[과제][모듈 id] = [채점 항목 연결 여부 1/0, '기출|장비', …]
@@ -42,30 +46,32 @@ if (has('build')) {
     const f = P.moduleRefs({ grading: rawGrading, hosts: data.pkg.hosts }, sec); data.refs[sec] = {};
     for (const m of data.modules.filter(x => x.section === sec)) { const o = f(m); data.refs[sec][m.id] = [o.graded ? 1 : 0, ...o]; }
   }
+  data.ver = require('crypto').createHash('sha1').update(JSON.stringify(data)).digest('hex').slice(0, 8);
   fs.mkdirSync(path.join(__dirname, 'generator'), { recursive: true });
   fs.writeFileSync(path.join(__dirname, 'generator/data.js'), 'window.WSC_DATA = ' + JSON.stringify(data) + ';\n', 'utf8');
-  fs.copyFileSync(path.join(__dirname, 'gen-core.js'), path.join(__dirname, 'generator/gen-core.js'));
-  fs.copyFileSync(path.join(__dirname, 'package-core.js'), path.join(__dirname, 'generator/package-core.js'));
-  fs.copyFileSync(path.join(__dirname, 'practice-core.js'), path.join(__dirname, 'generator/practice-core.js'));
-  fs.copyFileSync(path.join(__dirname, 'conflict-core.js'), path.join(__dirname, 'generator/conflict-core.js'));
+  const T = f => path.join(__dirname, f), copy = (a, b) => fs.writeFileSync(T(b), src(T(a)), 'utf8');
+  copy('gen-core.js', 'generator/gen-core.js');
+  copy('package-core.js', 'generator/package-core.js');
+  copy('practice-core.js', 'generator/practice-core.js');
+  copy('conflict-core.js', 'generator/conflict-core.js');
   // 서비스 블록 탭: blocks-core.js + tools/blocks/*.js 묶음(blocks.js)
-  fs.copyFileSync(path.join(__dirname, 'blocks-core.js'), path.join(__dirname, 'generator/blocks-core.js'));
-  const blockBundle = fs.readdirSync(path.join(__dirname, 'blocks')).filter(f => f.endsWith('.js')).sort().map(f => `// ── tools/blocks/${f} ──\n` + fs.readFileSync(path.join(__dirname, 'blocks', f), 'utf8')).join('\n');
-  fs.writeFileSync(path.join(__dirname, 'generator/blocks.js'), blockBundle, 'utf8');
-  fs.copyFileSync(path.join(__dirname, 'compose.js'), path.join(__dirname, 'generator/compose.js')); // 복합 과제(서비스 블록 탭)
+  copy('blocks-core.js', 'generator/blocks-core.js');
+  const blockBundle = fs.readdirSync(T('blocks')).filter(f => f.endsWith('.js')).sort().map(f => `// ── tools/blocks/${f} ──\n` + src(path.join(T('blocks'), f))).join('\n');
+  fs.writeFileSync(T('generator/blocks.js'), blockBundle, 'utf8');
+  copy('compose.js', 'generator/compose.js'); // 복합 과제(서비스 블록 탭)
   // 더블클릭 한 번으로 열리도록 데이터·로직을 한 파일에 인라인한 배포본
-  const tpl = fs.readFileSync(path.join(__dirname, 'generator/index.html'), 'utf8');
+  const tpl = src(T('generator/index.html'));
   const inline = tpl
     .replace('<script src="data.js"></script>', () => '<script>window.WSC_DATA = ' + JSON.stringify(data).replace(/<\/script/gi, '<\\/script') + ';</script>')
-    .replace('<script src="gen-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'gen-core.js'), 'utf8') + '</script>')
-    .replace('<script src="package-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'package-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
-    .replace('<script src="practice-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'practice-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
-    .replace('<script src="conflict-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'conflict-core.js'), 'utf8') + '</script>')
-    .replace('<script src="blocks-core.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'blocks-core.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="gen-core.js"></script>', () => '<script>' + src(T('gen-core.js')) + '</script>')
+    .replace('<script src="package-core.js"></script>', () => '<script>' + src(T('package-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="practice-core.js"></script>', () => '<script>' + src(T('practice-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="conflict-core.js"></script>', () => '<script>' + src(T('conflict-core.js')) + '</script>')
+    .replace('<script src="blocks-core.js"></script>', () => '<script>' + src(T('blocks-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="blocks.js"></script>', () => '<script>' + blockBundle.replace(/<\/script/gi, '<\\/script') + '</script>')
-    .replace('<script src="compose.js"></script>', () => '<script>' + fs.readFileSync(path.join(__dirname, 'compose.js'), 'utf8').replace(/<\/script/gi, '<\\/script') + '</script>');
+    .replace('<script src="compose.js"></script>', () => '<script>' + src(T('compose.js')).replace(/<\/script/gi, '<\\/script') + '</script>');
   fs.writeFileSync(path.join(ROOT, '랜덤과제생성기.html'), inline, 'utf8');
-  console.log(`화면 데이터 생성: 모듈 ${data.modules.length}개 → tools/generator/data.js, 단일 파일 → 랜덤과제생성기.html`);
+  console.log(`화면 데이터 생성: 모듈 ${data.modules.length}개 · 데이터 버전 ${data.ver} → tools/generator/data.js, 단일 파일 → 랜덤과제생성기.html`);
   process.exit(0);
 }
 

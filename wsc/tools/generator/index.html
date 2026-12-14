@@ -270,7 +270,7 @@
   const SEC = { 1: '1과제 Linux', 2: '2과제 Windows', 3: '3과제 Network', 4: '4과제 Secret(PT)' };
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 ${D.built}`;
+  $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 버전 ${D.ver || D.built}`; // ver = 데이터 내용 해시(빌드 날짜가 아님)
   const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500); };
   // 탭 안에 남는 안내(토스트는 금방 사라져 놓치기 쉬움). kind: warn(주황)·info(회색)·ok(초록), 빈 글 = 지움
   const say = (box, text, kind) => { $(box).innerHTML = text ? '<div class="alert ' + (kind || 'warn') + '">' + (kind === 'ok' || kind === 'info' ? '' : '⚠ ') + esc(text) + '</div>' : ''; };
