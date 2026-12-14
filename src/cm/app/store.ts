@@ -34,7 +34,7 @@ export function useRoute(): string[] {
 let navigate = (hash: string) => {
   window.location.hash = hash;
 };
-/** 다른 앱(예: MySW의 Next.js 라우터) 안에서 쓸 때 화면 이동 방법을 바꿔 끼운다 */
+/** 다른 앱(예: SIT의 Next.js 라우터) 안에서 쓸 때 화면 이동 방법을 바꿔 끼운다 */
 export function setNavigator(fn: (hash: string) => void) {
   navigate = fn;
 }

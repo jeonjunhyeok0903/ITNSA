@@ -12,7 +12,7 @@
 //   (f) 난이도 단조성: 같은 seed에서 하 ≤ 중 ≤ 상 (요구사항 수·채점 항목 수·배점)
 //   (g) 배점: 과제지 "배점: N점" = 채점 항목 배점 합 = 채점기준표 합 = 채점스크립트 "# 배점:" 합, 항목 배점 > 0
 //       (블록은 연습 과제라 경기 총점 30에 맞추지 않음 — 블록의 총점은 과제지에 적힌 값)
-//   (h) 채점 명령이 데비안 13 기본에 없는 파일·도구를 쓰지 않음: data/grading_env_deps.json 경로 + rsyslog 로그·isc-dhcp 리스·/proc/net/nf_conntrack·isc-dhcp-server
+//   (h) 채점 명령이 데비안 13 기본에 없는 파일·도구를 쓰지 않음: tools/rules/grading_env_deps.json 경로 + rsyslog 로그·isc-dhcp 리스·/proc/net/nf_conntrack·isc-dhcp-server
 // 복합 과제(tools/compose.js, 서비스 이름 "compose")는 (a)~(h)에 더해
 //   (i) 서비스 간 의존이 과제지에 설명됨(순서 가 → 나 → 다) + 의존 항목마다 채점기준표 의존 칸·채점스크립트 "# 의존:"·모범답안 "n번 ←"에 앞 번호가 있음
 //   (j) 공유 값 일치: 과제지 FQDN이 모두 공유 도메인 아래, 주소가 모두 한 /24, DNS A 레코드 요구(사이트 → WEB)·PKI·웹 요구의 FQDN이 같음,
@@ -27,8 +27,9 @@ const COMPOSE = require('./compose');
 // 단일 블록(tools/blocks/*.js) + 복합 과제("compose") 같은 모양으로
 const render = (svc, l, seed) => (svc === 'compose' ? COMPOSE.render(l, seed, undefined, rng) : render0(svc, l, seed));
 const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
-const PR = require('./path-rules')(rd('default_paths.json'), rd('grading_env_deps.json'));
-const ENV_PATHS = rd('grading_env_deps.json').paths.map(x => x.path);
+const rule = f => JSON.parse(fs.readFileSync(path.join(__dirname, 'rules', f), 'utf8')); // 규칙 파일은 tools/rules/(공개) — data/는 비공개(SIT-private)
+const PR = require('./path-rules')(rule('default_paths.json'), rule('grading_env_deps.json'));
+const ENV_PATHS = rule('grading_env_deps.json').paths.map(x => x.path);
 
 const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : undefined; };
 const SEEDS = +(arg('seeds') || 100);

@@ -1,4 +1,6 @@
-# MySW 작업 인계 메모 (다른 Claude 세션/계정에서 이어서 하기)
+# SIT(예전 MySW) 작업 인계 메모 (다른 Claude 세션/계정에서 이어서 하기)
+
+> **2026-12-14 SIT로 통합**: 이름 MySW → SIT(Study IT). 저장소 `jeonjunhyeok0903/mysw` → **`jeonjunhyeok0903/SIT`**(공개, 2027_WSC를 `wsc/`에 기록째 합침), 비공개 WSC 자료는 **`SIT-private`**. 생성기는 빌드 때 자동으로 준비(`scripts/wsc-generator.mjs`, `npm run sync:wsc`는 없앰). 아래 기록의 mysw 주소·이름은 그때 기준. 환경변수 `MYSW_…`·쿠키 `mysw_…`·localStorage `mysw:`·DB 함수 `mysw_…`는 데이터를 지키려고 그대로.
 
 새 세션에서 첫 메시지로: **"HANDOFF.md 읽고 이어서 진행해줘"**
 

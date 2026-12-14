@@ -7,7 +7,7 @@
 'use strict';
 const fs = require('fs'), path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.resolve(ROOT, '../../전국기능경기대회/2027 WSC/기출PDF');
+const SRC = path.join(require('./originals')(), '2027 WSC', '기출PDF'); // 기록 폴더(tools/originals.js)
 const file = path.join(ROOT, 'data/grading.json');
 const G = JSON.parse(fs.readFileSync(file, 'utf8'));
 const dry = process.argv.includes('--dry');

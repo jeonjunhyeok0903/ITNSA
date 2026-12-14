@@ -163,7 +163,7 @@ function EmailForm({ linkError, domainError, domainHint }: { linkError: boolean;
         ) : (
           <span />
         )}
-        <span>My Study Way</span>
+        <span>Study IT</span>
       </div>
     </div>
   );

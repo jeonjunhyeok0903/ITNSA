@@ -14,7 +14,7 @@ const CFB = require('cfb');
 const JSZip = require('jszip');
 
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.resolve(ROOT, '../../전국기능경기대회');
+const SRC = require('./originals')(); // 기출 원본 폴더(tools/originals.js)
 
 // ───── 적색(무시 대상) 판별 — extract.js 와 같은 기준 ─────
 const isRedRGB = (r, g, b) => r >= 0xb0 && g <= 0x70 && b <= 0x70;

@@ -74,7 +74,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const { topic, category, attach } = (await req.json()) as {
       topic?: string;
       category?: string;
-      /** Claude가 커넥터로 저장한 질문에, MySW에서 같이 보냈던 첨부를 붙인다 */
+      /** Claude가 커넥터로 저장한 질문에, SIT에서 같이 보냈던 첨부를 붙인다 */
       attach?: { messageId: string; attachmentIds: string[] };
     };
     const session = await ctx.db.write((db) => {

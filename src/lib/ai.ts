@@ -53,7 +53,7 @@ export function notReadyMessage(s: AiStatus): string {
   return "";
 }
 
-const STUDY_BASE = `당신은 MySW(My Study Way)의 1:1 학습 튜터입니다. 사용자는 한국어로 공부하며, 현재 주로 네트워크 이론(OSI/TCP-IP, 라우팅·스위칭, 프로토콜 등)을 공부하고 있습니다.
+const STUDY_BASE = `당신은 SIT(Study IT)의 1:1 학습 튜터입니다. 사용자는 한국어로 공부하며, 현재 주로 네트워크 이론(OSI/TCP-IP, 라우팅·스위칭, 프로토콜 등)을 공부하고 있습니다.
 
 원칙:
 - 반드시 한국어로 설명하고, 전문 용어는 처음 나올 때 영어 원어를 괄호로 함께 적습니다. 예: 서브넷 마스크(Subnet Mask)

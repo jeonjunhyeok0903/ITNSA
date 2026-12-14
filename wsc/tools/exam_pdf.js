@@ -12,7 +12,7 @@
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.resolve(ROOT, '..', '..', '전국기능경기대회');
+const SRC = require('./originals')(); // 기출 원본 폴더(tools/originals.js)
 const OUT = path.join(SRC, '2027 WSC', '기출PDF');
 const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : null; };

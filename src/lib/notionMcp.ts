@@ -25,7 +25,7 @@ export async function ensureClient(ctx: Ctx, redirectUri: string): Promise<strin
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      client_name: "MySW",
+      client_name: "SIT",
       redirect_uris: [redirectUri],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -144,7 +144,7 @@ export async function callNotionTool(ctx: Ctx, name: string, args: object): Prom
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
-      params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "MySW", version: "1.0" } },
+      params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "SIT", version: "1.0" } },
     });
     if (init.msg?.error) throw new Error(`노션 MCP 연결 실패: ${init.msg.error.message}`);
     await rpc(token, { jsonrpc: "2.0", method: "notifications/initialized" }, init.sid);

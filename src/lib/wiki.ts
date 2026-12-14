@@ -5,7 +5,7 @@ import type { Source } from "./types";
  * 무료 웹 자료: 위키백과 검색 (API 키 불필요).
  * 로컬 모델은 스스로 웹 검색을 못 하므로, 질문과 관련된 위키백과 본문을 찾아 참고자료로 넣어준다.
  */
-const UA = "MySW-study-app/0.1 (personal study tool)";
+const UA = "SIT-study-app/0.1 (personal study tool)";
 
 type SearchRes = { query?: { search?: { title: string }[] } };
 type ExtractRes = { query?: { pages?: Record<string, { title: string; extract?: string; fullurl?: string }> } };

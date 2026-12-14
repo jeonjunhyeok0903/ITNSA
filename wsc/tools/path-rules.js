@@ -1,5 +1,5 @@
 // (a) 채점이 쓰는 시스템 경로(/etc·/var·/tmp… 아래) 판정 규칙 — tools/quality_report.js가 쓴다 (측정 보정 2026-12-11)
-//   허용 목록: data/default_paths.json (generic = 상위 경로 확인을 멈추는 일반 폴더, defaults = 데비안 13.2 기본 경로, toolNames = 도구 기본 파일 이름)
+//   허용 목록: tools/rules/default_paths.json (generic = 상위 경로 확인을 멈추는 일반 폴더, defaults = 데비안 13.2 기본 경로, toolNames = 도구 기본 파일 이름)
 //   판정 순서(경로가 과제지에 그대로 있으면 이 함수 전에 통과):
 //     1) default  — 기본 경로 목록에 정확히 같은 경로가 있음
 //     2) created  — 채점 명령 같은 줄에서 touch·cp(받는 쪽)·tee·mkdir·-out으로 새로 만듦, 또는 "cat a b > 파일"처럼 비지 않은 내용을 리디렉션으로 씀
@@ -8,7 +8,7 @@
 //     3) toolname — 일반 폴더가 아닌 상위 폴더가 과제지에 있고 나머지가 도구 기본 이름(cacert.pem·newcerts…)
 //     4) name     — 일반 폴더가 아닌 상위 폴더와 나머지 이름(파일·하위 폴더 이름)이 모두 과제지에 직접 나옴
 //     그 밖 = 미확인(과제지에 있어야 함): folder(상위 폴더만 있고 파일 이름 없음) / none — 불확실하면 항상 미확인
-//     단 data/grading_env_deps.json에 있는 경로(원본 과제지에 경로가 없고 데비안 13에서 기본으로 없거나 확인 못 함)는 env = 채점 환경 의존(미확인과 따로 셈)
+//     단 tools/rules/grading_env_deps.json에 있는 경로(원본 과제지에 경로가 없고 데비안 13에서 기본으로 없거나 확인 못 함)는 env = 채점 환경 의존(미확인과 따로 셈)
 'use strict';
 module.exports = function pathRules(DP, ENVD) {
   const norm = p => (String(p).replace(/\/+$/, '') || '/').toLowerCase();
@@ -62,7 +62,7 @@ module.exports = function pathRules(DP, ENVD) {
     }
     return { ok: false, cat: 'none', why: '경로·상위 폴더가 과제지에 없고, 기본 경로·채점이 만드는 파일도 아님' };
   }
-  // 채점 환경 의존: 미확인 판정(folder·none) 가운데 data/grading_env_deps.json 목록에 있는 경로
+  // 채점 환경 의존: 미확인 판정(folder·none) 가운데 tools/rules/grading_env_deps.json 목록에 있는 경로
   function classifyEnv(p, ctx) {
     const c = classify(p, ctx);
     if (!c.ok && ENV.has(norm(p))) return { ok: false, cat: 'env', why: ENV.get(norm(p)) };

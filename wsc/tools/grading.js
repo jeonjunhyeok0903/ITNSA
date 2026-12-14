@@ -10,7 +10,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.resolve(ROOT, '../../전국기능경기대회');
+const SRC = require('./originals')(); // 기출 원본 폴더(tools/originals.js)
 const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
 
 const PTS = /^\d{1,2}\.\d{1,2}$/;

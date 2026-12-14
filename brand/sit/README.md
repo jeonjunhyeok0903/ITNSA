@@ -16,9 +16,9 @@
 | `sit-logo.svg`·`sit-logo.png` | 1200×400 | 밝은 배경용 가로 로고 |
 | `sit-logo-dark.svg`·`sit-logo-dark.png` | 1200×400 | 어두운 배경용 가로 로고 |
 
-## MySW에 넣는 법 (저장소 주인)
+## 사이트에 들어간 곳 (2026-12-14 적용 — SIT 통합 때)
 
-MySW가 Next.js App Router면(`src/app/`):
+아래처럼 넣었다. 이 폴더 파일을 바꾸면 같이 바꾼다. 헤더·로그인 로고는 `src/components/Logo.tsx`(같은 모양을 코드로 그림), 앱 설치 PNG는 `src/app/pwa-icon/[size]/route.tsx`가 같은 모양으로 만든다:
 1. `favicon.ico` → `src/app/favicon.ico`(기존 파일 덮어쓰기)
 2. `sit-icon.svg` → `src/app/icon.svg`, `sit-icon-180.png` → `src/app/apple-icon.png`
 3. 그 밖에 예전 아이콘을 직접 가리키는 곳(`public/` 이미지, `metadata.icons`, 헤더 로고 `<img>`)은 `sit-logo.svg` / `sit-logo-dark.svg`(어두운 화면)로 바꾸기

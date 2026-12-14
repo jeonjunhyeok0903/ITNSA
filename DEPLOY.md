@@ -1,10 +1,12 @@
-# MySW 웹 배포 가이드 (다른 사람도 쓰게 하기)
+# SIT 웹 배포 가이드 (다른 사람도 쓰게 하기)
+
+> 2026-12-14: 이름이 MySW → **SIT(Study IT)**로 바뀌고, 저장소는 `jeonjunhyeok0903/SIT`(공개) + `SIT-private`(비공개 WSC 자료)로 나뉘었다. 아래 화면 이름·주소는 새 이름 기준. 환경변수 이름(`MYSW_…`)·쿠키·DB 함수 이름은 기존 데이터를 지키려고 그대로 둔다.
 
 배포하면 누구나 **이메일로 로그인**해서 각자 기록을 따로 쓰고, AI는 **각자 자기 무료 Gemini 키**를 설정에 넣어서 씁니다.
 운영자(나)에게 드는 비용: **0원** (Vercel · Supabase · Gemini 모두 무료 등급)
 
 ```
-사용자 휴대폰/PC ──▶ Vercel (MySW 웹앱) ──▶ Supabase (로그인 · DB · 첨부 파일)
+사용자 휴대폰/PC ──▶ Vercel (SIT 웹앱) ──▶ Supabase (로그인 · DB · 첨부 파일)
                                          └─▶ Gemini API (사용자 본인 키)
 ```
 
@@ -82,14 +84,10 @@ Supabase → **Authentication → URL Configuration**
 2. 내 MySW **설정 → WSC 멤버**에 코드와 이름을 넣고 **추가** → 친구가 새로고침하면 WSC 메뉴가 보여요
 3. 빼려면 목록에서 **삭제** → 바로 못 쓰게 됩니다
 
-**생성기를 최신으로 바꾸기** — `2027_WSC`의 `main`에 커밋된 생성기를 가져옵니다 (그 저장소는 읽기만 해요)
-
-```powershell
-npm run sync:wsc
-```
-
-`2027_WSC`가 옆 폴더에 없으면 위치를 적어 주세요: `npm run sync:wsc -- "D:\다른 폴더\2027_WSC"` (또는 환경변수 `WSC_REPO`).
-**명령어 훈련을 최신으로 바꾸기** — 옆 폴더 `CM`의 `main`에 커밋된 코드를 `src/cm/`으로 복사합니다: `npm run sync:cm`
+**생성기 반영 (자동, 2026-12-14)** — `npm run build`의 prebuild(`scripts/wsc-generator.mjs`)가 생성기 HTML을 준비합니다.
+- Vercel: 환경변수 **`SIT_PRIVATE_TOKEN`**(비공개 저장소 SIT-private의 Contents 읽기 전용 fine-grained 토큰 — 저장소 주인이 GitHub에서 만들어 Vercel 프로젝트 Settings → Environment Variables에 직접 넣음)으로 SIT-private main의 `wsc/랜덤과제생성기.html`을 받습니다. 토큰이 없으면 배포 빌드가 멈춥니다(생성기 없이 배포되지 않게).
+- 내 PC: `npm run private -- setup`으로 비공개 자료를 받아 두면 그 파일을 씁니다. 안 받았으면 "생성기 없음" 안내 페이지로 빌드됩니다.
+- 4.4MB를 넘거나 생성기 HTML이 아니면 빌드가 실패합니다. 생성기만 바꿨으면(SIT-private에만 올림) Vercel에서 Redeploy.
 
 그다음 `src/wsc/`나 `src/cm/`의 바뀐 파일을 커밋하고 push하면 배포됩니다. VM·CML·Packet Tracer 랩과 자동 채점은 PC에서만 합니다.
 
@@ -97,5 +95,5 @@ npm run sync:wsc
 
 - **로그인 메일 한도**: Supabase 기본 메일 발송은 시간당 몇 통으로 제한돼요. 사용자가 많아지면 Supabase → Authentication → SMTP Settings 에서 Resend 같은 무료 메일 서비스를 연결하세요.
 - **Gemini 무료 한도**: 사용자마다 자기 키를 쓰므로 한도도 각자 따로입니다. 무료 등급은 입력 내용이 구글 서비스 개선에 쓰일 수 있어요.
-- **내 PC AI(Ollama)** 는 클라우드에서 쓸 수 없어요 (설정에서 자동으로 숨겨짐). 내 PC 버전은 지금처럼 `MySW 시작.cmd`로 계속 쓸 수 있습니다.
+- **내 PC AI(Ollama)** 는 클라우드에서 쓸 수 없어요 (설정에서 자동으로 숨겨짐). 내 PC 버전은 지금처럼 `SIT 시작.cmd`로 계속 쓸 수 있습니다.
 - **업데이트**: 코드를 고친 뒤 `git add . ; git commit -m "..." ; git push` 하면 Vercel이 자동으로 다시 배포합니다.

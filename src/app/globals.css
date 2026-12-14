@@ -1,6 +1,7 @@
 @import "tailwindcss";
 /* 생성기 HTML(2.4MB) 속 글자를 Tailwind가 클래스로 잘못 읽지 않게 */
 @source not "../wsc";
+@source not "../../wsc";
 /* 명령어 훈련의 시뮬레이터 코드·문제도 마찬가지 (화면은 src/cm/app, src/cm/core/ui) */
 @source not "../cm/modules";
 @source not "../cm/data";

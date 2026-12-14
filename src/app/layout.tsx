@@ -7,16 +7,26 @@ import { MobileNav, Sidebar } from "@/components/Sidebar";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "MySW — My Study Way",
+  title: "SIT — Study IT",
   description: "AI와 함께 공부하고, 플래시카드로 외우고, 서술형 퀴즈로 확인하는 나만의 학습 공간",
-  appleWebApp: { capable: true, title: "MySW", statusBarStyle: "default" },
-  // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다
+  applicationName: "SIT",
+  appleWebApp: { capable: true, title: "SIT", statusBarStyle: "default" },
+  openGraph: {
+    type: "website",
+    siteName: "SIT — Study IT",
+    title: "SIT — Study IT",
+    description: "AI와 함께 공부하고, 플래시카드로 외우고, 서술형 퀴즈로 확인하는 IT네트워크시스템 학습 공간",
+    locale: "ko_KR",
+    images: [{ url: "/pwa-icon/512", width: 512, height: 512, alt: "SIT" }],
+  },
+  // icons를 직접 적으면 app/icon.svg·favicon.ico·apple-icon.png 자동 연결이 꺼지므로 모두 적는다 (원본 brand/sit/)
   icons: {
     icon: [
+      { url: "/favicon.ico", sizes: "16x16 32x32 48x48" },
       { url: "/icon.svg", type: "image/svg+xml" },
       { url: "/pwa-icon/192", type: "image/png", sizes: "192x192" },
     ],
-    apple: "/pwa-icon/180",
+    apple: "/apple-icon.png",
   },
 };
 

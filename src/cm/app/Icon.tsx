@@ -1,4 +1,4 @@
-/** 선 아이콘 (MySW Icon.tsx와 같은 24px 그리드, stroke 2) */
+/** 선 아이콘 (SIT Icon.tsx와 같은 24px 그리드, stroke 2) */
 const PATHS = {
   home: <path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" />,
   router: (

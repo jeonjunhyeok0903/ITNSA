@@ -1,2 +1,2 @@
-# WSC 생성기는 2027_WSC 저장소의 원본과 한 글자도 다르지 않게 보관 (줄바꿈 변환 금지, 2.4MB라 diff는 생략)
+# WSC 생성기 사본(빌드 때 만들어짐, 커밋 안 함)은 줄바꿈 변환·diff 없이
 src/wsc/generator.html -text -diff

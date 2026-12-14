@@ -3,7 +3,10 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $root = Split-Path -Parent $PSScriptRoot
-$src = Join-Path (Split-Path -Parent (Split-Path -Parent $root)) '전국기능경기대회'
+# 기출 원본 폴더: 환경변수 WSC_ORIGINALS → 위로 올라가며 찾기 → 바탕화면 (tools/originals.js와 같은 순서)
+$src = $env:WSC_ORIGINALS
+if (-not $src) { $d = $root; while ($d -and -not $src) { if (Test-Path (Join-Path $d '전국기능경기대회')) { $src = Join-Path $d '전국기능경기대회' }; $d = Split-Path -Parent $d } }
+if (-not $src) { $src = Join-Path ([Environment]::GetFolderPath('Desktop')) '전국기능경기대회' }
 $out = Join-Path $root 'data\topo'; New-Item -ItemType Directory -Force $out | Out-Null
 $tmp = Join-Path $env:TEMP 'wsc_topo'; New-Item -ItemType Directory -Force $tmp | Out-Null
 

@@ -1,6 +1,33 @@
-# MySW — My Study Way
+# SIT — Study IT
 
-AI와 함께 공부하고 → 플래시카드로 외우고 → 서술형 퀴즈로 확인하고 → 날짜별로 기록해서 노션에 정리하는 개인 학습 앱.
+<img src="brand/sit/sit-icon.svg" width="64" alt="SIT 아이콘">
+
+IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 → 플래시카드로 외우고 → 서술형 퀴즈로 확인하고 → 날짜별로 기록해서 노션에 정리하고, **WSC 과제 생성기**로 기능경기대회 과제를 만들고 풀어 본다.
+(2026-12-14 MySW에서 이름을 바꾸고 2027_WSC 저장소를 `wsc/`에 기록째 합쳤다.)
+
+## 저장소 구성
+
+| 폴더 | 내용 | 안내 |
+|---|---|---|
+| `src/`·`public/`·`scripts/`·`supabase/` | 웹 사이트(Next.js, Vercel 배포) | 이 README, `DEPLOY.md` |
+| `wsc/` | 기능경기대회 과제 생성기·출제 도구·풀이 랩(예전 `2027_WSC`) | `wsc/README.md`, `wsc/CLAUDE.md`, `wsc/CONTRIBUTING.md` |
+| `brand/sit/` | SIT 아이콘·로고 원본 | `brand/sit/README.md` |
+
+### 비공개 자료 (SIT-private)
+이 저장소는 공개다. 기출 원본과 그것을 그대로 옮긴 자료(공단 저작물일 수 있음), 2027 출제안, 풀이 기록, 빌드된 생성기는 **비공개 저장소 `jeonjunhyeok0903/SIT-private`**에 같은 경로로 들어 있고, 이 저장소의 `.gitignore`가 그 경로를 무시한다(목록: `scripts/private-paths.mjs` — `wsc/corpus`, `wsc/data`, `wsc/기출솔루션`, `wsc/analysis`, `wsc/tasks`, `wsc/solutions`, `wsc/기록`, `wsc/랜덤과제생성기.html`, `wsc/tools/generator/data.js`).
+
+SIT-private 협업자는 SIT 폴더에서 한 번 받아 두면 제자리(`wsc/corpus/…`)에 풀린다:
+```
+npm run private -- setup      # 처음 한 번 (GitHub 로그인 창이 뜨면 본인이 로그인)
+npm run private -- pull       # 최신 받기
+npm run private -- status     # 바뀐·새 파일
+npm run private -- add        # 바뀐·새 파일 담기 (새 파일은 꼭 이걸로 — git add로는 안 담김)
+npm run private -- commit -m "과제 내용 개선: …"
+npm run private -- push
+```
+- 기록은 `.private.git` 폴더에 따로 있다(SIT의 `.git`과 섞이지 않음). 그래서 `git status`(SIT)에는 비공개 파일이 안 보인다.
+- 받지 않아도 사이트 개발·`wsc/tools`의 `npm test`(공개 자료로 도는 검사)는 된다. 생성기 메뉴는 "생성기 없음" 안내 페이지가 된다.
+- 토큰·비밀번호를 이 저장소·스크립트에 적지 않는다. 배포(Vercel)는 환경변수 `SIT_PRIVATE_TOKEN`(SIT-private 읽기 전용)으로 생성기를 받는다 — `DEPLOY.md`.
 
 ## 기능
 
@@ -57,7 +84,7 @@ ANTHROPIC_API_KEY=(발급받은 키)
 
 ### 2. 노션 연동 (선택)
 1. https://www.notion.so/profile/integrations → **새 통합 만들기**(내부) → **내부 통합 시크릿** 복사 → `NOTION_TOKEN`
-2. 노션에 학습 기록을 모아둘 페이지(예: "MySW 학습 기록")를 하나 만들기
+2. 노션에 학습 기록을 모아둘 페이지(예: "SIT 학습 기록")를 하나 만들기
 3. 그 페이지 오른쪽 위 `···` → **연결(Connections)** → 방금 만든 통합 추가
 4. 페이지 링크를 복사해서 `NOTION_PARENT_PAGE_ID`에 붙여넣기 (URL 그대로 넣어도 됨)
 

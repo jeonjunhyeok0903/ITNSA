@@ -38,7 +38,8 @@ const SAME_ROLE = !process.argv.includes('--any-role'); // 기본 = 같은 역�
 const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
 const modules = rd('modules.json');
 const MG = rd('module_grading.json');
-const PR = require('./path-rules')(rd('default_paths.json'), rd('grading_env_deps.json')); // + 채점 환경 의존 목록 data/grading_env_deps.json(측정 보정 2026-12-11) // (a) 시스템 경로 판정(측정 보정 2026-12-11): 기본 경로·채점이 만드는 파일·도구 기본 이름 — data/default_paths.json
+const rule = f => JSON.parse(fs.readFileSync(path.join(__dirname, 'rules', f), 'utf8'));
+const PR = require('./path-rules')(rule('default_paths.json'), rule('grading_env_deps.json')); // + 채점 환경 의존 목록 tools/rules/grading_env_deps.json(측정 보정 2026-12-11) // (a) 시스템 경로 판정(측정 보정 2026-12-11): 기본 경로·채점이 만드는 파일·도구 기본 이름 — tools/rules/default_paths.json
 const sysPathLog = new Map(); // 경로 → { 과제 → { 판정 → 건수 }, why } — 보고서 "시스템 경로 판정" 목록
 // random_task.js pkgData()와 같은 데이터(4과제 구성도 그림만 뺌 — 1~3과제는 쓰지 않음)
 const data = { grading: mergeGrading(rd('grading.json')), links: MG.links, ungradable: MG.ungradable, exact: MG.exact, addr: MG.addr, graders: MG.graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages: {} };
@@ -149,7 +150,7 @@ function measure(sec, seed) {
       // 기본 경로·채점이 새로 만드는 파일·(상위 폴더 + 파일 이름/도구 기본 이름)이면 통과, 그 밖은 미확인(과제지에 있어야 함) — tools/path-rules.js
       const c = PR.classify(p, { TTl, lines });
       const e = sysPathLog.get(p) || { per: {}, why: {} }; const k = `${sec}|${c.cat}`; e.per[k] = (e.per[k] || 0) + 1; e.why[c.cat] = e.why[c.cat] || c.why; sysPathLog.set(p, e);
-      if (c.cat === 'env') add('a', 'env', '채점이 쓰는 시스템 경로가 채점 환경에 의존(원본 과제지에도 없고 데비안 13 기본에 없거나 확인 못 함 — data/grading_env_deps.json)', p);
+      if (c.cat === 'env') add('a', 'env', '채점이 쓰는 시스템 경로가 채점 환경에 의존(원본 과제지에도 없고 데비안 13 기본에 없거나 확인 못 함 — tools/rules/grading_env_deps.json)', p);
       else if (!c.ok) add('a', 'unk', c.cat === 'folder' ? '채점이 쓰는 시스템 경로가 과제지에 없음(상위 폴더만 있고 파일 이름 없음)' : '채점이 쓰는 시스템 경로가 과제지에 없음(과제지에 적어야 하는지 판단 불가)', p);
     }
     else add('a', 'fail', '채점이 쓰는 경로가 과제지에 없음', p);
@@ -341,7 +342,7 @@ vRow('(a) — ② 채점 환경 의존 제외', r => verdict(r, 'a', true));
   vRow('**1 전체 (a~d 모두 통과) ① 채점 환경 의존도 미확인으로 셈**', worst(false));
   vRow('**1 전체 (a~d 모두 통과) ② 채점 환경 의존 제외**', worst(true));
 }
-L.push('', '- 채점 환경 의존: 채점이 쓰는 시스템 경로가 원본 과제지에도 없고 데비안 13 기본에 없거나 확인 못 함(data/grading_env_deps.json — rsyslog 로그·isc-dhcp 리스·nf_conntrack·openvpn 로그 파일). 과제지 문장이 아니라 채점 명령을 데비안 13에 맞게 바꿀 일이라 미확인과 따로 셈. ②는 이 항목을 없는 것으로 보고 다시 판정(실제 VM 확인 아님)');
+L.push('', '- 채점 환경 의존: 채점이 쓰는 시스템 경로가 원본 과제지에도 없고 데비안 13 기본에 없거나 확인 못 함(tools/rules/grading_env_deps.json — rsyslog 로그·isc-dhcp 리스·nf_conntrack·openvpn 로그 파일). 과제지 문장이 아니라 채점 명령을 데비안 13에 맞게 바꿀 일이라 미확인과 따로 셈. ②는 이 항목을 없는 것으로 보고 다시 판정(실제 VM 확인 아님)');
 L.push('', '### 1. 사유별 패키지 수 (한 패키지가 여러 사유에 들 수 있음)', '', '| 검사 | 판정 | 사유 | 패키지 | 자주 나온 값 |', '|---|---|---|---|---|');
 for (const k of ['a', 'b', 'c', 'd']) {
   const by = {};
@@ -391,8 +392,8 @@ for (const s of [...SECTIONS, 0]) {
   Object.entries(by).sort((a, b) => b[1] - a[1]).forEach(([t, n]) => L.push(`| ${t.replace(/\|/g, '\\|')} | ${n} | ${cnt[t]} |`));
 }
 { // (a) 시스템 경로 판정 목록 — 어떤 경로를 기본 경로·채점이 만드는 파일 등으로 통과시켰는지 (측정 보정, tools/path-rules.js)
-  const CAT = { default: '통과 — 기본 경로', created: '통과 — 채점이 새로 만듦', toolname: '통과 — 상위 폴더 + 도구 기본 이름', name: '통과 — 상위 폴더와 이름이 과제지에 있음', folder: '미확인 — 상위 폴더만 있음', none: '미확인 — 과제지에 있어야 함', env: '채점 환경 의존 — data/grading_env_deps.json' };
-  L.push('', '## 4. (a) 시스템 경로 판정 (tools/path-rules.js · data/default_paths.json — 과제지에 경로가 그대로 없을 때)', '', '| 경로 | 판정 (과제: 건수) | 근거 |', '|---|---|---|');
+  const CAT = { default: '통과 — 기본 경로', created: '통과 — 채점이 새로 만듦', toolname: '통과 — 상위 폴더 + 도구 기본 이름', name: '통과 — 상위 폴더와 이름이 과제지에 있음', folder: '미확인 — 상위 폴더만 있음', none: '미확인 — 과제지에 있어야 함', env: '채점 환경 의존 — tools/rules/grading_env_deps.json' };
+  L.push('', '## 4. (a) 시스템 경로 판정 (tools/path-rules.js · tools/rules/default_paths.json — 과제지에 경로가 그대로 없을 때)', '', '| 경로 | 판정 (과제: 건수) | 근거 |', '|---|---|---|');
   const rows = [...sysPathLog.entries()].map(([p, e]) => ({ p, e, n: Object.values(e.per).reduce((a, b) => a + b, 0) })).sort((a, b) => b.n - a.n);
   for (const { p, e } of rows) {
     const cats = {}; for (const [k, n] of Object.entries(e.per)) { const [s, c] = k.split('|'); (cats[c] = cats[c] || []).push(`${s}과제 ${n}`); }

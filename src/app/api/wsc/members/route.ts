@@ -70,7 +70,7 @@ export async function POST(req: Request) {
     if (!user) return res;
     const { code, name } = await readCode(req);
     if (!UUID.test(code))
-      return json({ error: "사용자 코드 모양이 아니에요. 친구의 MySW 설정 → 내 사용자 코드 → 복사로 받은 값을 그대로 넣어 주세요." }, 400);
+      return json({ error: "사용자 코드 모양이 아니에요. 친구의 SIT 설정 → 내 사용자 코드 → 복사로 받은 값을 그대로 넣어 주세요." }, 400);
     if (!name) return json({ error: "누구인지 알아볼 수 있게 이름을 적어 주세요." }, 400);
     if (name.length > 30) return json({ error: "이름은 30자까지 쓸 수 있어요." }, 400);
     if (code === user.id.toLowerCase()) return json({ error: "내 코드예요. 관리자는 추가하지 않아도 항상 WSC를 쓸 수 있어요." }, 400);
@@ -79,7 +79,7 @@ export async function POST(req: Request) {
     const { error } = await user.sb.from("wsc_members").insert({ user_id: code, name });
     if (!error) return json({ ok: true });
     if (error.code === "23505") return json({ error: "이미 추가한 사람이에요. 아래 목록을 확인해 주세요." }, 409);
-    if (error.code === "23503") return json({ error: "이 코드로 가입한 사람이 없어요. 친구가 MySW에 가입했는지, 코드가 맞는지 확인해 주세요." }, 400);
+    if (error.code === "23503") return json({ error: "이 코드로 가입한 사람이 없어요. 친구가 SIT에 가입했는지, 코드가 맞는지 확인해 주세요." }, 400);
     if (error.code === "42501") return json({ error: NOT_DB_ADMIN }, 403);
     if (isMissing(error)) return json({ error: NO_TABLE }, 503);
     throw new Error(`추가하지 못했어요: ${error.message}`);

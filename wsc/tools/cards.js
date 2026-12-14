@@ -7,7 +7,7 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
 const matrix = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/topic_matrix.json'), 'utf8'));
-const SRC = 'C:/Users/sysop/Desktop/전국기능경기대회';
+const SRC = require('./originals')(); // 기출 원본 폴더(tools/originals.js)
 // keepRed: 적색이 정정·강조인 과제(2018)는 적색 포함 원문(.full.txt)을 읽는다
 const read = (rel, keepRed) => { const f = x => path.join(ROOT, 'corpus', rel + x); const p = keepRed && fs.existsSync(f('.full.txt')) ? f('.full.txt') : f('.txt'); return rel && fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : ''; };
 const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null; // 새로 넣은 과제 카드만: --only 2018-1,2018-2 (다른 카드의 수동 메모를 안 덮음)

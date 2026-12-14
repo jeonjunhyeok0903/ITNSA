@@ -11,3 +11,20 @@ next-env.d.ts
 
 # 학습 데이터 (개인 기록)
 /data/
+
+# WSC 비공개 자료 — 비공개 저장소 SIT-private에 있다(받는 법: README "비공개 자료", 목록: scripts/private-paths.mjs)
+/.private.git/
+/wsc/corpus/
+/wsc/data/
+/wsc/기출솔루션/
+/wsc/analysis/
+/wsc/tasks/
+/wsc/solutions/
+/wsc/기록/
+/wsc/랜덤과제생성기.html
+/wsc/tools/generator/data.js
+/wsc/노션재구성_진행상황.md
+
+# 빌드 때 만들어지는 WSC 생성기 사본(scripts/wsc-generator.mjs)
+/src/wsc/generator.html
+/src/wsc/generator.json

@@ -1,0 +1,18 @@
+# SIT (Study IT) — 저장소 규칙
+
+공개 저장소 하나에 두 가지가 있다.
+- **사이트**(루트 `src/`·`public/`·`scripts/`·`supabase/`): Next.js 16 + Tailwind 4 + Supabase, Vercel 배포. 인계 메모 `HANDOFF.md`, 배포 `DEPLOY.md`.
+- **WSC**(`wsc/`): 기능경기대회 과제 생성기·출제 도구·풀이 랩. 그 안에서 일할 때는 **`wsc/CLAUDE.md`·`wsc/CONTRIBUTING.md`·`wsc/인수인계.md`를 먼저 읽는다**(스킬은 `wsc/.claude/skills`).
+
+## 공통 규칙
+- 사용자에게는 한국어로 설명한다. 무료 도구만 쓴다.
+- main에 직접 push하지 않는다. 브랜치 → PR(`gh pr create --repo jeonjunhyeok0903/SIT`) → GitHub Actions `test` 통과 → 병합(merge commit). force push 금지. main에는 GitHub Rulesets(PR 필수·`test` 필수·force push·삭제 금지)가 걸린다(공개 뒤).
+- push·PR·병합은 그 AI의 사람이 허락한 만큼. 파일 삭제는 사람 OK 뒤. 로그인·토큰은 사람이 직접 다룬다 — 비밀번호·토큰·API 키를 코드·PR·커밋에 넣지 않는다.
+- **공개 저장소다.** 기출 원본·그것을 그대로 옮긴 글/그림·2027 출제안·풀이 기록·개인 노션 ID는 비공개 저장소 SIT-private에만 둔다(경로 목록 `scripts/private-paths.mjs` = `.gitignore`, 받기·올리기 `npm run private -- …`, README "비공개 자료"). 새 파일을 만들 때 공개 쪽에 넣어도 되는지 먼저 본다.
+- 2026년도 자료는 쓰지 않는다. 기출 원본은 읽기 전용.
+- 실행해서 확인한 것과 확인 못 한 것을 나눠 보고한다. 실행하지 않은 것을 "됨·검증됨"이라고 쓰지 않는다.
+
+## 사이트 쪽 메모
+- 이름은 SIT로 바꿨지만 환경변수 `MYSW_…`, 쿠키 `mysw_…`, localStorage `mysw:`, DB 함수 `mysw_…`, `data/mysw.json`은 기존 데이터·로그인을 지키려고 그대로 둔다(바꾸면 로그인·기록이 끊김).
+- WSC 메뉴: `src/app/wsc/`(iframe) + `src/app/api/wsc/generator/route.ts`(허용된 사람만, CSP). 생성기 HTML은 `npm run build`의 prebuild `scripts/wsc-generator.mjs`가 준비(로컬 `wsc/랜덤과제생성기.html` → 없으면 `SIT_PRIVATE_TOKEN`으로 SIT-private에서 → 없으면 Vercel은 실패, 로컬은 안내 페이지). `src/wsc/generator.*`는 만들어지는 파일(커밋 안 함).
+- 확인: `npm run typecheck`, `npm run build`. 아이콘 원본 `brand/sit/`(로고 코드 `src/components/Logo.tsx`).

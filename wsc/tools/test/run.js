@@ -14,8 +14,11 @@ const G = require(path.join(ROOT, 'tools/gen-core.js'));
 const P = require(path.join(ROOT, 'tools/package-core.js'));
 const X = require(path.join(ROOT, 'tools/practice-core.js'));
 const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
-const modsRaw = rd('modules.json'), mods = Array.isArray(modsRaw) ? modsRaw : modsRaw.modules;
-const data = { grading: rd('grading.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: null, topoImages: {} };
+// 기출 데이터(data/)는 비공개 저장소 SIT-private에 있다(SIT README). 없으면 그것이 필요한 검사만 건너뛰고 블록·복합·실습·화면 소스 검사는 돈다
+const HAS_DATA = fs.existsSync(path.join(ROOT, 'data', 'modules.json'));
+if (!HAS_DATA) console.log('기출 데이터(wsc/data, SIT-private) 없음 → VM 수 맞춤·기본 VM·경계·IP 대역·기준선·빌드된 생성기 검사를 건너뜀');
+const modsRaw = HAS_DATA ? rd('modules.json') : [], mods = Array.isArray(modsRaw) ? modsRaw : modsRaw.modules;
+const data = HAS_DATA ? { grading: rd('grading.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: null, topoImages: {} } : null;
 const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
 const S2S = /S2S|site.?to.?site|사이트\s*간|\bGRE\b/i;
 
@@ -27,7 +30,7 @@ const quiet = fn => { const l = console.log, w = console.warn; console.log = con
 const isInfra3 = h => h.l2 || /router|firewall|isp|switch/.test(h.role);
 const isRouter = h => /router|firewall|isp/.test(h.role);
 let vmCases = 0;
-for (const sec of [1, 2, 3]) for (const vm of [2, 3, 4, 6, 8]) for (const seed of [1, 7, 42, 901]) {
+if (HAS_DATA) for (const sec of [1, 2, 3]) for (const vm of [2, 3, 4, 6, 8]) for (const seed of [1, 7, 42, 901]) {
   const tag = `[VM] 과제${sec} VM${vm} seed${seed}`;
   let res, pk;
   try {
@@ -56,7 +59,7 @@ function edgeCheck(tag, res, pk, want) {
   ok(!lost.length, `${tag}: 합침 때문에 구성도에서 사라진 경계 장비 ${lost.join(', ')} (${pk.vmInfo.before}→${pk.vmInfo.after}/${want})`);
   ok(!(pk.vmInfo.before > want && pk.vmInfo.after < want), `${tag}: 과합침 ${pk.vmInfo.before}→${pk.vmInfo.after} < 목표 ${want}`);
 }
-for (const sec of [1, 2, 3, 4]) {
+if (HAS_DATA) for (const sec of [1, 2, 3, 4]) {
   const want = P.defaultVmTarget(data.hosts, sec);
   const past = Object.keys(data.hosts).filter(t => t.endsWith('-' + sec)).map(t => data.hosts[t].filter(h => P.vmCountable(h, sec)).length);
   ok(sec === 4 ? want === 0 : want === Math.max(...past) && want > 0, `[기본VM] 과제${sec}: defaultVmTarget ${want} (기출 ${past.join(',')})`);
@@ -79,7 +82,7 @@ for (const sec of [1, 2, 3, 4]) {
   }
 }
 
-for (const [sec, seed] of [[1, 3], [1, 5], [2, 107], [2, 165]]) {
+if (HAS_DATA) for (const [sec, seed] of [[1, 3], [1, 5], [2, 107], [2, 165]]) {
   const want = P.defaultVmTarget(data.hosts, sec), tag = `[경계] 과제${sec} VM${want} seed${seed}`;
   try {
     const res = G.generate(mods, { section: sec, years: YEARS, seed, vmCount: want, hosts: data.hosts, hostsOf: P.moduleRefs(data, sec) });
@@ -92,7 +95,9 @@ const fixedNet = net => {
   const [a, b] = net.split('.').map(Number);
   return a === 10 || (a === 172 && b >= 20) || (a === 211 && b >= 100) || net.startsWith('200.200.200.');
 };
-for (const sec of [1, 2, 3]) for (const seed of [1, 7, 42]) {
+let ipCases = 0;
+if (HAS_DATA) for (const sec of [1, 2, 3]) for (const seed of [1, 7, 42]) {
+  ipCases++;
   const tag = `[IP] 과제${sec} seed${seed}`;
   try {
     const res = G.generate(mods, { section: sec, years: YEARS, seed });
@@ -123,8 +128,10 @@ for (const sec of [1, 2, 3]) for (const t of X.list(sec)) {
 }
 
 // 4) 기본 설정 패키지 기준선(tools/test/baseline.js, seed 30개): 장비 수가 기출 최대 이내, 요구사항이 가리키는 장비가 구성표(hosts.json)에 있음
-try { const o = require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'baseline.js'), '--seeds', '30'], { encoding: 'utf8' }); pass++; console.log(o.trim()); }
-catch (e) { fails.push(`[기준선] ${(e.stdout || e.message).trim()}`); }
+if (HAS_DATA) {
+  try { const o = require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'baseline.js'), '--seeds', '30'], { encoding: 'utf8' }); pass++; console.log(o.trim()); }
+  catch (e) { fails.push(`[기준선] ${(e.stdout || e.message).trim()}`); }
+}
 
 // 5) 서비스×난이도 블록 자체 점검(tools/blocks_check.js): 모든 블록 × 하·중·상 × seed 1~100에서 (a)~(h) 실패 0건, --selftest로 검사마다 틀린 출력을 잡는지
 for (const args of [['--json'], ['--selftest']]) {
@@ -158,7 +165,7 @@ for (const args of [['--json'], ['--selftest']]) {
   }
 }
 // 8) 생성기 화면: 모듈 수 칸에 값을 미리 넣지 않음(넣으면 요구사항 수 자동 조절이 꺼짐 — 2026-12-14 버그), .hidden이 다른 display 지정에 지지 않음, 빌드된 HTML이 최신
-for (const f of ['tools/generator/index.html', '랜덤과제생성기.html']) {
+for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].filter(f => fs.existsSync(path.join(ROOT, f)))) { // 빌드된 HTML은 SIT-private
   const h = fs.readFileSync(path.join(ROOT, f), 'utf8');
   const sets = [...h.matchAll(/\$\('count'\)\.value\s*=(?!=)\s*([^;]+);/g)].map(m => m[1].trim()).filter(v => v !== "''");
   ok(!sets.length && !/<input[^>]*id="count"[^>]*\svalue=/.test(h), `[화면] ${f}: 모듈 수 칸에 기본값을 넣음(${sets.join(', ')}) → 요구사항 수 자동 조절이 꺼짐`);
@@ -168,6 +175,6 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html']) {
   ok(!raw.length && /prefers-color-scheme:\s*dark/.test(css), `[화면] ${f}: 변수 아닌 색 ${raw.length}줄(${raw.map(x => x.trim().slice(0, 40)).join(' / ')}) 또는 어두운 화면 없음`);
   ok(/\.hidden\s*\{\s*display:\s*none\s*!important/.test(h), `[화면] ${f}: .hidden에 !important 없음 → 미리보기 닫기 버튼 줄이 남음`);
 }
-console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 9개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
+console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');

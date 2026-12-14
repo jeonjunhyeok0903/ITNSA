@@ -23,7 +23,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <span className="grid h-16 w-16 place-items-center rounded-[20px] bg-accent text-white">
           <Logo size={40} />
         </span>
-        <h1 className="mt-5 text-[28px] font-bold tracking-tight">MySW</h1>
+        <h1 className="mt-5 text-[28px] font-bold tracking-tight">SIT</h1>
         <p className="mt-1.5 text-center text-[15px] text-muted">AI와 공부하고, 카드로 외우고, 퀴즈로 확인해요</p>
         <div className="mt-9 w-full">
           <LoginForm

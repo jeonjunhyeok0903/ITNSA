@@ -41,13 +41,13 @@ export function openClaude(clip: string, prefill: string | null, how: "auto" | "
       `S.browser_fallback_url=${encodeURIComponent(web)};end`;
     return;
   }
-  // PC: 화면 오른쪽에 Claude 창을 따로 띄워서 MySW의 안내(붙여넣기 순서)를 보면서 할 수 있게 한다
+  // PC: 화면 오른쪽에 Claude 창을 따로 띄워서 SIT의 안내(붙여넣기 순서)를 보면서 할 수 있게 한다
   const w = window.open(web, "mysw-claude", sideWindowFeatures());
   if (w) claudeWin = w;
   w?.focus();
 }
 
-/** MySW가 띄운 Claude 창 (닫기 버튼용 — 새로고침하면 잃어버린다) */
+/** SIT가 띄운 Claude 창 (닫기 버튼용 — 새로고침하면 잃어버린다) */
 let claudeWin: Window | null = null;
 
 export function claudeWindowOpen() {
