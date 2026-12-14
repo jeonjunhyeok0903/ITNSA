@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { aiStatus } from "@/lib/ai";
 import { getCtx } from "@/lib/context";
 import { today } from "@/lib/date";
+import { canUseWsc } from "@/lib/wsc";
 import { MobileNav, Sidebar } from "@/components/Sidebar";
 import "./globals.css";
 
@@ -33,7 +34,11 @@ export const dynamic = "force-dynamic";
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const ctx = await getCtx();
 
-  let shell: { sessions: { id: string; topic: string }[]; ai: { provider: string; model: string; ready: boolean } } | null = null;
+  let shell: {
+    sessions: { id: string; topic: string }[];
+    ai: { provider: string; model: string; ready: boolean };
+    wsc: boolean;
+  } | null = null;
   if (ctx) {
     const [db, ai] = await Promise.all([ctx.db.read(), aiStatus(ctx.ai)]);
     const t = today();
@@ -43,6 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .map((s) => ({ id: s.id, topic: s.topic })),
       ai: { provider: ai.provider, model: ai.model, ready: ai.ready },
+      wsc: canUseWsc(ctx),
     };
   }
 
@@ -58,10 +64,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         {shell ? (
           <>
             <div className="flex min-h-dvh">
-              <Sidebar sessions={shell.sessions} ai={shell.ai} />
+              <Sidebar sessions={shell.sessions} ai={shell.ai} wsc={shell.wsc} />
               <div className="min-w-0 flex-1 pb-14 lg:pb-0">{children}</div>
             </div>
-            <MobileNav />
+            <MobileNav wsc={shell.wsc} />
           </>
         ) : (
           children

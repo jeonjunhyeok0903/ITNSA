@@ -65,6 +65,27 @@ Supabase → **Authentication → URL Configuration**
 2. **설정** → [Google AI Studio](https://aistudio.google.com/apikey)에서 만든 **Gemini API 키** 붙여넣기 → 저장
 3. 휴대폰: 배포 주소를 열고 **홈 화면에 추가** (아이폰: 공유 → 홈 화면에 추가 / 안드로이드: ⋮ → 앱 설치)
 
+## 6. WSC 메뉴 (기능경기대회 과제 생성기, 허용된 사람만)
+
+학교 계정이면 누구나 가입할 수 있어서, WSC 메뉴는 **환경변수에 적힌 사람에게만** 보입니다. 비어 있으면 아무도 못 씁니다.
+
+**나 또는 친구 추가하기**
+1. 추가할 사람이 MySW에 가입하고 로그인 → **설정 → 내 사용자 코드 → 복사** → 관리자에게 보내기 (비밀번호가 아니라 보내도 괜찮아요)
+   - 친구 코드는 **본인에게 직접** 받으세요. 남의 학교 이메일로 먼저 가입할 수 있어서 이메일만 보고 믿으면 안 됩니다
+2. Vercel → 프로젝트 `mysw` → **Settings → Environment Variables** → `MYSW_WSC_USERS` (Production)에 코드 넣기. 여러 명이면 쉼표로: `코드1,코드2`
+3. Vercel → **Deployments** → 맨 위 배포의 ⋯ → **Redeploy** (환경변수는 다시 배포해야 적용돼요)
+
+빼고 싶으면 코드를 지우고 다시 배포하면 됩니다.
+
+**생성기를 최신으로 바꾸기** — `2027_WSC`의 `main`에 커밋된 생성기를 가져옵니다 (그 저장소는 읽기만 해요)
+
+```powershell
+npm run sync:wsc
+```
+
+`2027_WSC`가 옆 폴더에 없으면 위치를 적어 주세요: `npm run sync:wsc -- "D:\다른 폴더\2027_WSC"` (또는 환경변수 `WSC_REPO`).
+그다음 `src/wsc/`의 바뀐 파일을 커밋하고 push하면 배포됩니다. VM·CML·Packet Tracer 랩과 자동 채점은 PC에서만 합니다.
+
 ## 알아두기
 
 - **로그인 메일 한도**: Supabase 기본 메일 발송은 시간당 몇 통으로 제한돼요. 사용자가 많아지면 Supabase → Authentication → SMTP Settings 에서 Resend 같은 무료 메일 서비스를 연결하세요.

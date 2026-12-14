@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
     // 교재 PDF 같은 큰 파일도 첨부할 수 있도록 (proxy를 거치는 요청 본문 최대 크기)
     proxyClientMaxBodySize: "50mb",
   },
+  // 코드에서 import하지 않는 파일이라 Vercel 배포본에 넣으라고 직접 알려 준다
+  outputFileTracingIncludes: {
+    "/api/wsc/generator": ["./src/wsc/generator.html"],
+  },
   serverExternalPackages: ["unpdf", "mammoth"],
 };
 

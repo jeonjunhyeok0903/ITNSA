@@ -8,16 +8,19 @@ import "./InstallApp"; // 모든 화면에서 서비스 워커 등록 + 설치 �
 type Props = {
   sessions: { id: string; topic: string }[];
   ai: { provider: string; model: string; ready: boolean };
+  /** WSC 메뉴를 쓸 수 있는 사람인지 (서버에서 확인한 값) */
+  wsc: boolean;
 };
 
 const PROVIDER_LABEL: Record<string, string> = { ollama: "내 PC AI", gemini: "Gemini", claude: "Claude" };
 
-const NAV: { href: string; label: string; icon: IconName; desktopOnly?: boolean }[] = [
+const NAV: { href: string; label: string; icon: IconName; desktopOnly?: boolean; wscOnly?: boolean }[] = [
   { href: "/", label: "학습", icon: "home" },
   { href: "/review", label: "복습", icon: "review" },
   { href: "/insights", label: "분석", icon: "chart" },
   { href: "/search", label: "검색", icon: "search", desktopOnly: true }, // 휴대폰은 홈 화면 검색칸으로
   { href: "/history", label: "기록", icon: "calendar" },
+  { href: "/wsc", label: "WSC", icon: "network", wscOnly: true },
   { href: "/settings", label: "설정", icon: "settings" },
 ];
 
@@ -26,7 +29,7 @@ function isActive(pathname: string, href: string) {
 }
 
 /** 데스크톱 왼쪽 사이드바 */
-export function Sidebar({ sessions, ai }: Props) {
+export function Sidebar({ sessions, ai, wsc }: Props) {
   const pathname = usePathname();
   return (
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-6 border-r border-line bg-surface px-4 py-5 lg:flex">
@@ -36,7 +39,7 @@ export function Sidebar({ sessions, ai }: Props) {
       </Link>
 
       <nav className="flex flex-col gap-0.5">
-        {NAV.map((n) => {
+        {NAV.filter((n) => wsc || !n.wscOnly).map((n) => {
           const on = isActive(pathname, n.href);
           return (
             <Link
@@ -90,11 +93,11 @@ function AiStatus({ ai }: { ai: Props["ai"] }) {
 }
 
 /** 모바일 아래쪽 탭 바 */
-export function MobileNav() {
+export function MobileNav({ wsc }: Pick<Props, "wsc">) {
   const pathname = usePathname();
   return (
     <nav className="fixed inset-x-0 bottom-0 z-30 flex h-14 border-t border-line bg-surface/95 backdrop-blur lg:hidden">
-      {NAV.filter((n) => !n.desktopOnly).map((n) => {
+      {NAV.filter((n) => !n.desktopOnly && (wsc || !n.wscOnly)).map((n) => {
         const on = isActive(pathname, n.href);
         return (
           <Link

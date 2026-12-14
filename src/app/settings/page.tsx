@@ -21,6 +21,7 @@ type NotionView = {
 type Current = {
   mode: "local" | "cloud";
   email: string | null;
+  userId: string | null;
   provider: ProviderChoice;
   geminiKey: string;
   ai: { provider: string; model: string; ready: boolean; detail: string };
@@ -184,6 +185,8 @@ export default function SettingsPage() {
         </section>
       )}
 
+      {cur.userId && <UserCodeSection code={cur.userId} setMsg={setMsg} />}
+
       <section className="card flex flex-col gap-4 p-5">
         <h2 className="text-base font-bold">AI</h2>
         {cur.mode === "local" && (
@@ -272,6 +275,38 @@ export default function SettingsPage() {
 
       {cur.mode === "cloud" && <PasswordSection />}
     </main>
+  );
+}
+
+/** 내 사용자 코드(Supabase 사용자 id): 허용된 사람만 쓰는 메뉴를 열어 달라고 할 때 관리자에게 보내는 값 */
+function UserCodeSection({ code, setMsg }: { code: string; setMsg: (m: { ok: boolean; text: string } | null) => void }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setMsg({ ok: false, text: "복사하지 못했어요. 코드를 직접 선택해서 복사해 주세요." });
+    }
+  }
+
+  return (
+    <section className="card flex flex-col gap-2 p-5">
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-muted">내 사용자 코드</p>
+          <p className="select-all break-all font-mono text-[13px]">{code}</p>
+        </div>
+        <button type="button" className="btn btn-sm shrink-0" onClick={copy}>
+          {copied ? "복사했어요" : "복사"}
+        </button>
+      </div>
+      <p className="text-xs leading-relaxed text-muted">
+        WSC처럼 허용된 사람만 쓰는 메뉴가 필요할 때 이 코드를 MySW 관리자에게 보내 주세요. 비밀번호가 아니라서 이 코드로 로그인할 수는 없어요.
+      </p>
+    </section>
   );
 }
 
