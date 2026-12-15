@@ -40,6 +40,7 @@ npm run build      # 랜덤과제생성기.html 다시 만들기
 node tools/random_task.js --block dns|web|pki --level 하|중|상 --seed 7
 node tools/random_task.js --compose --level 하|중|상 --seed 7
 ```
+- 1과제(리눅스)는 학교 서버 KVM에서도 풀 수 있습니다: `node tools/vmlab/kvm.js up <과제 폴더>` (인수인계.md 카드 7).
 - 만들어진 폴더에 `tools/vmlab/과제풀이.bat`을 넣고 실행하면 풀이 랩 형식으로 읽힙니다.
 - 사용법·의존 표시·검증 수준: `tools/BLOCKS_GUIDE.md`
 

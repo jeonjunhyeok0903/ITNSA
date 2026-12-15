@@ -164,6 +164,22 @@ for (const args of [['--json'], ['--selftest']]) {
     else fails.push(`[answer.js 복합] ${l} seed ${seed}: 읽은 절 ${S.length}/${want}, 과제지와 짝 없는 절 ${bad.length}(${bad.slice(0, 3).join(' / ')})`);
   }
 }
+// 7-1) 학교 서버 랩 kvm.js: 채점스크립트를 빠짐없이 읽음(번호·배점 합·명령·기대), 적용 단계에 장비 없는 것·못 하는 것 없음, 판정 규칙
+{
+  const C = require(path.join(ROOT, 'tools/compose')), K = require(path.join(ROOT, 'tools/vmlab/kvm.js')), { rng } = require(path.join(ROOT, 'tools/gen-core'));
+  for (const l of ['하', '중', '상']) for (const seed of [1, 7, 42]) {
+    const r = C.render(l, seed, undefined, rng), sc = r.files['채점스크립트.txt'], hosts = r.block.devices.map(d => d.name);
+    const B = K.parseGrade(sc), items = r.block.sections.reduce((a, x) => a + x.checks.length, 0), pts = r.block.sections.flatMap(x => x.checks).reduce((a, c) => a + c.pts, 0);
+    const S = K.steps(r.files['모범답안.md'], hosts);
+    ok(B.length === items && B.every(b => b.parts.every(p => hosts.includes(p.dev) && p.cmds.length && p.expect.length)), `[kvm.js] ${l} seed ${seed}: 채점 번호 ${B.length}/${items} 또는 장비·명령·기대가 빈 부분`);
+    ok(Math.abs(B.reduce((a, b) => a + b.score, 0) - pts) < 1e-9, `[kvm.js] ${l} seed ${seed}: 배점 합이 다름`);
+    ok(S.length && S.every(s => s.type !== 'manual' && hosts.includes(s.host)), `[kvm.js] ${l} seed ${seed}: 자동으로 못 하는 적용 단계`);
+  }
+  const two = K.parseGrade('# 1번\n# 배점: 2\n## A\n# 기대: ^x$\necho x |\n  cat\n## B\n# 시간: 5\nid\n')[0];
+  ok(two.score === 2 && two.parts.length === 2 && two.parts[0].cmds.length === 1 && two.parts[1].tmo === 5, '[kvm.js] 장비 두 대·이어진 줄·시간 읽기');
+  ok(K.judge(two.parts[0], '$ echo x\nx\r\n').r === 'O' && K.judge(two.parts[0], '$ x\n').r === 'X' && K.judge(two.parts[0], null).r === '수동' && K.judge(two.parts[1], 'a').r === '-', '[kvm.js] 판정 O·X·수동·-');
+  ok(K.total([{ r: 'O' }, { r: 'X' }]) === 'X' && K.total([{ r: 'O' }, { r: '수동' }]) === '수동' && K.total([{ r: 'O' }, { r: '-' }]) === 'O', '[kvm.js] 번호 판정 합치기');
+}
 // 8) 생성기 화면: 모듈 수 칸에 값을 미리 넣지 않음(넣으면 요구사항 수 자동 조절이 꺼짐 — 2026-12-14 버그), .hidden이 다른 display 지정에 지지 않음, 빌드된 HTML이 최신
 for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].filter(f => fs.existsSync(path.join(ROOT, f)))) { // 빌드된 HTML은 ITNSA-private
   const h = fs.readFileSync(path.join(ROOT, f), 'utf8');

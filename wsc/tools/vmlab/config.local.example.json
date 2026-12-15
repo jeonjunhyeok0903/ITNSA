@@ -9,5 +9,11 @@
     "winsrv-gui": {
       "vmx": "C:/Users/<사용자>/Documents/Template/WinSRV_GUI/WinSRV_GUI.vmx"
     }
+  },
+  "kvm": {
+    "host": "<학교 서버 주소>",
+    "port": 22,
+    "user": "ubuntu",
+    "key": "C:/Users/<사용자>/.ssh/<개인 키 파일>"
   }
 }
