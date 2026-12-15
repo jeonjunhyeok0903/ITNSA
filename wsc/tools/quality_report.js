@@ -360,7 +360,12 @@ L.push('', '## 2. 기출과 같은 구조·난이도', '', '### 기출 분포 (�
 const dist = {};
 for (const s of SECTIONS) { dist[s] = pastDist(s); if (s === 3) { const d = dist[s].vms; L.push(`| 3 | 서버·PC 수 (VM 수 맞춤 기준) | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | data/hosts.json 기출별 장비 중 라우터·방화벽·ISP·스위치를 뺀 수(package-core vmCountable·vmCountOf와 같은 기준). 최대 = 기본 목표 VM 수(package-core defaultVmTarget), --vm-target median은 중앙값 |`); } for (const k of Object.keys(MN)) { const d = dist[s][k]; L.push(`| ${s} | ${MN[k]} | ${d.min} | ${d.med} | ${d.max} | ${d.vals} | ${BASIS[k]}${k === 'items' ? ` 적색 제외(grading-merge 후) 기준이면 ${dist[s].itemsNoRed.min}~${dist[s].itemsNoRed.max}` : ''} |`); } }
 L.push('', '### 패키지 비교', '', '| 과제 | 지표 | 패키지 최소 | 중앙값 | 최대 | 범위 안 | 아래 | 위 | 통과율 |', '|---|---|---|---|---|---|---|---|---|');
-const inRange = (r, k) => { const d = dist[r.sec][k]; return r.metrics[k] < d.min ? 'low' : r.metrics[k] > d.max ? 'high' : 'in'; };
+// 채점 항목 수 아래 경계 = 기출 최소 × 0.8(올림) — 측정 보정 2026-12-15. 생성기는 예상 소요를 경기시간 80~95%로 맞추므로(품질 기준 3,
+// package-core generateBalanced) 채점 항목 수도 기출 한 과제의 80~95% 분량이 정상. 위 경계는 그대로 기출 최대(시간 목표는 양을 늘리지 않음).
+// 배점 합은 패키지가 30·33.5점으로 다시 나누므로 그대로 비교
+const ITEMS_LOW = 0.8;
+const lowOf = (sec, k) => k === 'items' ? Math.ceil(dist[sec][k].min * ITEMS_LOW) : dist[sec][k].min;
+const inRange = (r, k) => { const d = dist[r.sec][k]; return r.metrics[k] < lowOf(r.sec, k) ? 'low' : r.metrics[k] > d.max ? 'high' : 'in'; };
 for (const s of SECTIONS) {
   const o = ok.filter(r => r.sec === s);
   for (const k of Object.keys(MN)) {
@@ -376,6 +381,7 @@ for (const s of SECTIONS) {
   }
 }
 L.push('', '- (참고) VM 수: 장비 수에서 hosts.manual `nested`(다른 VM 안의 Hyper-V 중첩 VM — 구성표엔 나오지만 VMware VM이 아님)를 뺀 수(package-core vmCountable). 기출 범위도 같은 기준. 2023-2는 장비 16대 중 중첩 6대');
+L.push('', `- 채점 항목 수 범위 = 기출 최소 × ${ITEMS_LOW}(올림) ~ 기출 최대(측정 보정 2026-12-15): 생성기가 예상 소요를 경기시간 80~95%로 맞추므로 기출 한 과제보다 적은 것이 정상 — ${SECTIONS.map(s => `${s}과제 ${lowOf(s, 'items')}~${dist[s].items.max}`).join(', ')}. 다른 지표는 기출 최소~최대`);
 L.push('', '- 채점 항목 수: 예전 "예상 시간"(240분 × 원본 배점 ÷ 총점)은 기출 자신에 대해 항상 약 240분이 나오는 순환 정의라 채점 항목 수로 바꿈');
 
 // 3
