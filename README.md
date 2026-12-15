@@ -3,7 +3,7 @@
 <img src="src/app/icon.svg" width="64" alt="ITNSA 아이콘">
 
 IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 → 플래시카드로 외우고 → 서술형 퀴즈로 확인하고 → 날짜별로 기록해서 노션에 정리하고, **WSC 과제 생성기**로 기능경기대회 과제를 만들고 풀어 본다.
-(2026-12-14 MySW에서 이름을 바꾸고 2027_WSC 저장소를 `wsc/`에 기록째 합쳤다. 2026-12-15 서비스 이름 SIT → **ITNSA**, 사이트 https://itnsa.vercel.app — GitHub 저장소 이름은 그대로 `SIT`.)
+(2026-12-14 MySW에서 이름을 바꾸고 2027_WSC 저장소를 `wsc/`에 기록째 합쳤다. 2026-12-15 서비스 이름 SIT → **ITNSA**, 사이트 https://itnsa.vercel.app — GitHub 저장소 이름도 `ITNSA`(예전 `SIT`).)
 
 ## 저장소 구성
 
@@ -12,10 +12,10 @@ IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 �
 | `src/`·`public/`·`scripts/`·`supabase/` | 웹 사이트(Next.js, Vercel 배포) | 이 README, `DEPLOY.md` |
 | `wsc/` | 기능경기대회 과제 생성기·출제 도구·풀이 랩(예전 `2027_WSC`) | `wsc/README.md`, `wsc/CLAUDE.md`, `wsc/CONTRIBUTING.md` |
 
-### 비공개 자료 (SIT-private)
-이 저장소는 공개다. 기출 원본과 그것을 그대로 옮긴 자료(공단 저작물일 수 있음), 2027 출제안, 풀이 기록, 빌드된 생성기는 **비공개 저장소 `jeonjunhyeok0903/SIT-private`**에 같은 경로로 들어 있고, 이 저장소의 `.gitignore`가 그 경로를 무시한다(목록: `scripts/private-paths.mjs` — `wsc/corpus`, `wsc/data`, `wsc/기출솔루션`, `wsc/analysis`, `wsc/tasks`, `wsc/solutions`, `wsc/기록`, `wsc/랜덤과제생성기.html`, `wsc/tools/generator/data.js`).
+### 비공개 자료 (ITNSA-private)
+이 저장소는 공개다. 기출 원본과 그것을 그대로 옮긴 자료(공단 저작물일 수 있음), 2027 출제안, 풀이 기록, 빌드된 생성기는 **비공개 저장소 `jeonjunhyeok0903/ITNSA-private`**에 같은 경로로 들어 있고, 이 저장소의 `.gitignore`가 그 경로를 무시한다(목록: `scripts/private-paths.mjs` — `wsc/corpus`, `wsc/data`, `wsc/기출솔루션`, `wsc/analysis`, `wsc/tasks`, `wsc/solutions`, `wsc/기록`, `wsc/랜덤과제생성기.html`, `wsc/tools/generator/data.js`).
 
-SIT-private 협업자는 SIT 폴더에서 한 번 받아 두면 제자리(`wsc/corpus/…`)에 풀린다:
+ITNSA-private 협업자는 ITNSA 폴더에서 한 번 받아 두면 제자리(`wsc/corpus/…`)에 풀린다:
 ```
 npm run private -- setup      # 처음 한 번 (GitHub 로그인 창이 뜨면 본인이 로그인)
 npm run private -- pull       # 최신 받기
@@ -24,9 +24,9 @@ npm run private -- add        # 바뀐·새 파일 담기 (새 파일은 꼭 이
 npm run private -- commit -m "과제 내용 개선: …"
 npm run private -- push
 ```
-- 기록은 `.private.git` 폴더에 따로 있다(SIT의 `.git`과 섞이지 않음). 그래서 `git status`(SIT)에는 비공개 파일이 안 보인다.
+- 기록은 `.private.git` 폴더에 따로 있다(ITNSA의 `.git`과 섞이지 않음). 그래서 `git status`(ITNSA)에는 비공개 파일이 안 보인다.
 - 받지 않아도 사이트 개발·`wsc/tools`의 `npm test`(공개 자료로 도는 검사)는 된다. 생성기 메뉴는 "생성기 없음" 안내 페이지가 된다.
-- 토큰·비밀번호를 이 저장소·스크립트에 적지 않는다. 배포(Vercel)는 환경변수 `SIT_PRIVATE_TOKEN`(SIT-private 읽기 전용)으로 생성기를 받는다 — `DEPLOY.md`.
+- 토큰·비밀번호를 이 저장소·스크립트에 적지 않는다. 배포(Vercel)는 환경변수 `ITNSA_PRIVATE_TOKEN`(ITNSA-private 읽기 전용)으로 생성기를 받는다 — `DEPLOY.md`.
 
 ## 기능
 

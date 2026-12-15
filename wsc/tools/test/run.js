@@ -14,9 +14,9 @@ const G = require(path.join(ROOT, 'tools/gen-core.js'));
 const P = require(path.join(ROOT, 'tools/package-core.js'));
 const X = require(path.join(ROOT, 'tools/practice-core.js'));
 const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
-// 기출 데이터(data/)는 비공개 저장소 SIT-private에 있다(SIT README). 없으면 그것이 필요한 검사만 건너뛰고 블록·복합·실습·화면 소스 검사는 돈다
+// 기출 데이터(data/)는 비공개 저장소 ITNSA-private에 있다(ITNSA README). 없으면 그것이 필요한 검사만 건너뛰고 블록·복합·실습·화면 소스 검사는 돈다
 const HAS_DATA = fs.existsSync(path.join(ROOT, 'data', 'modules.json'));
-if (!HAS_DATA) console.log('기출 데이터(wsc/data, SIT-private) 없음 → VM 수 맞춤·기본 VM·경계·IP 대역·기준선·빌드된 생성기 검사를 건너뜀');
+if (!HAS_DATA) console.log('기출 데이터(wsc/data, ITNSA-private) 없음 → VM 수 맞춤·기본 VM·경계·IP 대역·기준선·빌드된 생성기 검사를 건너뜀');
 const modsRaw = HAS_DATA ? rd('modules.json') : [], mods = Array.isArray(modsRaw) ? modsRaw : modsRaw.modules;
 const data = HAS_DATA ? { grading: rd('grading.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: null, topoImages: {} } : null;
 const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
@@ -165,7 +165,7 @@ for (const args of [['--json'], ['--selftest']]) {
   }
 }
 // 8) 생성기 화면: 모듈 수 칸에 값을 미리 넣지 않음(넣으면 요구사항 수 자동 조절이 꺼짐 — 2026-12-14 버그), .hidden이 다른 display 지정에 지지 않음, 빌드된 HTML이 최신
-for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].filter(f => fs.existsSync(path.join(ROOT, f)))) { // 빌드된 HTML은 SIT-private
+for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].filter(f => fs.existsSync(path.join(ROOT, f)))) { // 빌드된 HTML은 ITNSA-private
   const h = fs.readFileSync(path.join(ROOT, f), 'utf8');
   const sets = [...h.matchAll(/\$\('count'\)\.value\s*=(?!=)\s*([^;]+);/g)].map(m => m[1].trim()).filter(v => v !== "''");
   ok(!sets.length && !/<input[^>]*id="count"[^>]*\svalue=/.test(h), `[화면] ${f}: 모듈 수 칸에 기본값을 넣음(${sets.join(', ')}) → 요구사항 수 자동 조절이 꺼짐`);

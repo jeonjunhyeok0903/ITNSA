@@ -24,7 +24,7 @@ npm run build      # 랜덤과제생성기.html 다시 만들기
 | 기출 찾아보기 | "3과제에서 BGP 나온 해 보여줘" → analysis/topic_matrix.md, analysis/cards/ |
 
 ## 생성기 (랜덤과제생성기.html)
-파일 하나를 브라우저로 열면 됩니다(파일은 비공개 저장소 SIT-private에 있음). ITNSA 사이트(https://itnsa.vercel.app)의 "WSC" 메뉴에도 들어가 있습니다. 탭은 다음 네 가지입니다.
+파일 하나를 브라우저로 열면 됩니다(파일은 비공개 저장소 ITNSA-private에 있음). ITNSA 사이트(https://itnsa.vercel.app)의 "WSC" 메뉴에도 들어가 있습니다. 탭은 다음 네 가지입니다.
 
 | 탭 | 내용 |
 |---|---|

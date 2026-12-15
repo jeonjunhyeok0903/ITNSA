@@ -11,7 +11,7 @@ const FONT_CSS = `${FONT_CDN}/dist/web/variable/pretendardvariable-dynamic-subse
 const FONT_FILES = `${FONT_CDN}/packages/pretendard/dist/web/variable/woff2-dynamic-subset/`;
 const FONT_LINK = `<link rel="stylesheet" href="${FONT_CSS}">`;
 
-/** GET → 과제 생성기 HTML (허용된 사람만). 파일은 빌드 때 scripts/wsc-generator.mjs가 SIT-private에서 준비한다 */
+/** GET → 과제 생성기 HTML (허용된 사람만). 파일은 빌드 때 scripts/wsc-generator.mjs가 ITNSA-private에서 준비한다 */
 export async function GET() {
   try {
     const [allowed] = await Promise.all([canUseWsc(), requireCtx()]);

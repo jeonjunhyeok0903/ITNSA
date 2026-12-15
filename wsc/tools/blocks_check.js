@@ -27,7 +27,7 @@ const COMPOSE = require('./compose');
 // 단일 블록(tools/blocks/*.js) + 복합 과제("compose") 같은 모양으로
 const render = (svc, l, seed) => (svc === 'compose' ? COMPOSE.render(l, seed, undefined, rng) : render0(svc, l, seed));
 const rd = f => JSON.parse(fs.readFileSync(path.join(ROOT, 'data', f), 'utf8'));
-const rule = f => JSON.parse(fs.readFileSync(path.join(__dirname, 'rules', f), 'utf8')); // 규칙 파일은 tools/rules/(공개) — data/는 비공개(SIT-private)
+const rule = f => JSON.parse(fs.readFileSync(path.join(__dirname, 'rules', f), 'utf8')); // 규칙 파일은 tools/rules/(공개) — data/는 비공개(ITNSA-private)
 const PR = require('./path-rules')(rule('default_paths.json'), rule('grading_env_deps.json'));
 const ENV_PATHS = rule('grading_env_deps.json').paths.map(x => x.path);
 

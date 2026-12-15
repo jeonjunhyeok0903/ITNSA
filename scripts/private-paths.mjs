@@ -1,6 +1,6 @@
 /**
- * 비공개 저장소(SIT-private)에 있는 경로 — SIT 폴더 기준. 한 곳에서만 정한다.
- * 이 목록을 바꾸면 .gitignore(공개 SIT가 무시하는 경로)도 같이 고친다.
+ * 비공개 저장소(ITNSA-private)에 있는 경로 — ITNSA 폴더 기준. 한 곳에서만 정한다.
+ * 이 목록을 바꾸면 .gitignore(공개 ITNSA가 무시하는 경로)도 같이 고친다.
  * 이유: 기출 원본·그대로 옮긴 글/그림(공단 저작물일 수 있음), 2027 출제안, 풀이 기록, 개인 노션 ID
  */
 export const PRIVATE_PATHS = [
@@ -19,5 +19,5 @@ export const PRIVATE_PATHS = [
 /** 비공개 쪽에서도 올리지 않는 것(풀이 랩 실행 상태) */
 export const PRIVATE_SKIP = [":(exclude,glob)wsc/tasks/**/랩/**"];
 
-export const PRIVATE_REPO = "jeonjunhyeok0903/SIT-private";
+export const PRIVATE_REPO = "jeonjunhyeok0903/ITNSA-private";
 export const GENERATOR_PATH = "wsc/랜덤과제생성기.html";

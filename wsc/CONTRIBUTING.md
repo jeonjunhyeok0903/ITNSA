@@ -1,6 +1,6 @@
-# 같이 작업하는 법 (SIT의 wsc/ — 예전 2027_WSC)
+# 같이 작업하는 법 (ITNSA의 wsc/ — 예전 2027_WSC)
 
-> **2026-12-14 SIT로 통합**: 이 폴더는 공개 저장소 **SIT**(https://github.com/jeonjunhyeok0903/SIT)의 `wsc/`다. 예전 저장소 `2027_WSC`는 읽기 전용(Archive). 기출 원본·그대로 옮긴 자료(`corpus/`·`data/`·`기출솔루션/`·`analysis/`·`tasks/`·`solutions/`·`기록/`·빌드된 생성기)는 비공개 저장소 **SIT-private**에 있고 SIT 루트에서 `npm run private -- setup`으로 같은 자리에 받는다(SIT README "비공개 자료"). 명령의 `tools/`는 `wsc/tools/`다.
+> **2026-12-14 SIT로 통합**: 이 폴더는 공개 저장소 **ITNSA**(https://github.com/jeonjunhyeok0903/ITNSA)의 `wsc/`다. 예전 저장소 `2027_WSC`는 읽기 전용(Archive). 기출 원본·그대로 옮긴 자료(`corpus/`·`data/`·`기출솔루션/`·`analysis/`·`tasks/`·`solutions/`·`기록/`·빌드된 생성기)는 비공개 저장소 **ITNSA-private**에 있고 ITNSA 루트에서 `npm run private -- setup`으로 같은 자리에 받는다(ITNSA README "비공개 자료"). 명령의 `tools/`는 `wsc/tools/`다.
 
 두 사람(과 각자의 AI)이 함께 고친다. 규칙은 짧게 두고, 확인은 명령으로 한다. 과제·채점 규칙 자체는 `CLAUDE.md`를 따른다.
 
@@ -14,13 +14,13 @@ main(언제나 배포 가능) ──┬─────────────�
    - 이름: `feat/…`(기능), `fix/…`(버그), `docs/…`(문서), `chore/…`(도구·설정), `data/…`(기출 데이터·결정 목록)
    - 예: `feat/block-mail`, `fix/preview-bar`
 2. **작게 커밋한다.** 한 커밋에 한 가지만 넣는다. 머리말(아래 2절)을 붙인다.
-3. **올리기 전에 확인한다**(3절). 생성기를 건드렸으면 `npm run build` 결과(`랜덤과제생성기.html`·`tools/generator/data.js` — 비공개)를 SIT-private에 올린다(`npm run private -- add` → `commit` → `push`, SIT 루트에서).
+3. **올리기 전에 확인한다**(3절). 생성기를 건드렸으면 `npm run build` 결과(`랜덤과제생성기.html`·`tools/generator/data.js` — 비공개)를 ITNSA-private에 올린다(`npm run private -- add` → `commit` → `push`, ITNSA 루트에서).
 4. **PR을 올린다.** PR 양식(`.github/pull_request_template.md`)의 체크 칸을 채운다. 한 PR에는 한 주제만 넣는다.
-   - **브랜치는 SIT 저장소에 바로 올린다**(협업자 — `git push origin <브랜치>` → `gh pr create --repo jeonjunhyeok0903/SIT --base main --head <브랜치>`). SIT는 공개라 fork PR에도 Actions가 돌지만, 비밀값이 필요한 `test-private`(비공개 자료 전체 검사)는 fork PR에서 건너뛴다 — 그래서 협업자는 fork 대신 SIT에 브랜치를 올린다.
+   - **브랜치는 ITNSA 저장소에 바로 올린다**(협업자 — `git push origin <브랜치>` → `gh pr create --repo jeonjunhyeok0903/ITNSA --base main --head <브랜치>`). ITNSA는 공개라 fork PR에도 Actions가 돌지만, 비밀값이 필요한 `test-private`(비공개 자료 전체 검사)는 fork PR에서 건너뛴다 — 그래서 협업자는 fork 대신 ITNSA에 브랜치를 올린다.
    - AI가 작업했으면: 사람이 허락한 만큼 AI가 push와 PR 생성을 한다. gh 로그인은 사람이 직접(`gh auth login`, 브라우저 방식) — AI는 로그인·토큰을 다루지 않는다.
 5. **병합한다.** GitHub Actions `test`가 통과하고 충돌이 없을 때 "Create a merge commit"으로 해서 커밋을 그대로 남긴다. 병합은 저장소에 쓰기 권한이 있는 사람(주인·협업자)이 하고, 그 사람이 허락했으면 그 사람의 AI가 해도 된다(`gh pr merge <번호> --merge`). 상대방의 열린 PR과 같은 곳을 고쳤으면 병합 전에 알린다. 병합한 브랜치는 지운다.
-   - SIT는 공개 저장소라 main에 GitHub 규칙(Rulesets)을 건다: PR 필수, `test` 검사 필수, force push·삭제 금지. 자동 병합(auto-merge)도 켤 수 있다. 비공개 SIT-private는 두 사람만 쓰고 main에 바로 올린다(force push 금지는 약속).
-6. **생성기 배포는 자동이다.** SIT main이 바뀌면 Vercel이 다시 배포하면서 SIT-private main의 생성기를 받는다(4절). 생성기만 바꿨다면(SIT-private에만 올림) Vercel에서 "Redeploy" 한 번.
+   - ITNSA는 공개 저장소라 main에 GitHub 규칙(Rulesets)을 건다: PR 필수, `test` 검사 필수, force push·삭제 금지. 자동 병합(auto-merge)도 켤 수 있다. 비공개 ITNSA-private는 두 사람만 쓰고 main에 바로 올린다(force push 금지는 약속).
+6. **생성기 배포는 자동이다.** ITNSA main이 바뀌면 Vercel이 다시 배포하면서 ITNSA-private main의 생성기를 받는다(4절). 생성기만 바꿨다면(ITNSA-private에만 올림) Vercel에서 "Redeploy" 한 번.
 
 - 브랜치는 오래 두지 않는다. 며칠 넘게 걸리면 main을 자주 받아서(`git merge main` 또는 `git rebase main`) 충돌을 작게 유지한다.
 - 앞 PR 위에 이어서 작업하면(쌓인 브랜치) PR 본문에 "#번 다음에 병합"이라고 적는다. 앞 PR이 병합되면 GitHub이 뒤 PR의 차이를 알아서 줄여 준다.
@@ -41,7 +41,7 @@ main(언제나 배포 가능) ──┬─────────────�
 - AI가 쓴 커밋이면 꼬리말 `Co-Authored-By:`를 남긴다.
 
 ## 3. 올리기 전에 확인 (명령)
-`wsc/tools` 폴더에서 실행한다. 비공개 자료가 없으면 `npm test`는 기출 데이터가 필요한 검사(VM 수 맞춤·IP 대역·기준선·빌드된 생성기)를 건너뛰고 나머지만 돈다 — PR의 `test-private` 잡이나 비공개 자료를 받은 PC에서 전체를 확인한다. 사이트를 바꿨으면 SIT 루트에서 `npm run typecheck`.
+`wsc/tools` 폴더에서 실행한다. 비공개 자료가 없으면 `npm test`는 기출 데이터가 필요한 검사(VM 수 맞춤·IP 대역·기준선·빌드된 생성기)를 건너뛰고 나머지만 돈다 — PR의 `test-private` 잡이나 비공개 자료를 받은 PC에서 전체를 확인한다. 사이트를 바꿨으면 ITNSA 루트에서 `npm run typecheck`.
 
 | 바꾼 것 | 명령 | 통과 기준 |
 |---|---|---|
@@ -82,7 +82,7 @@ node test/compare.js ../../snap-before ../../snap-after          # 출력이 안
 - **HTML 파일 하나로 동작해야 한다.** 외부 스크립트·폰트·이미지·API 요청은 사이트에서 막힌다(CSP).
 - **크기는 4.4MB 이하.** 지금 약 2.3MB. 넘으면 사이트 빌드(`scripts/wsc-generator.mjs`)와 `test-private`가 실패해 배포되지 않는다.
 - **바깥에 접근하지 않는다.** 로그인한 사용자 화면 안에서 돌기 때문에, 로그인 정보·쿠키·저장소·바깥 페이지(`window.top`·`parent`)에 접근하는 코드를 넣지 않는다.
-- **사이트 반영은 자동이다.** 빌드 결과는 SIT-private에 올리고, Vercel 빌드가 그것을 받는다(환경변수 `SIT_PRIVATE_TOKEN`, 사람이 넣음). 주인이 손으로 복사하는 단계는 없다(2026-12-14). 사이트 쪽 메뉴·권한 코드는 SIT 루트 `src/app/wsc/`·`src/app/api/wsc/`.
+- **사이트 반영은 자동이다.** 빌드 결과는 ITNSA-private에 올리고, Vercel 빌드가 그것을 받는다(환경변수 `ITNSA_PRIVATE_TOKEN`, 사람이 넣음). 주인이 손으로 복사하는 단계는 없다(2026-12-14). 사이트 쪽 메뉴·권한 코드는 ITNSA 루트 `src/app/wsc/`·`src/app/api/wsc/`.
 
 ## 5. 하지 않는 것
 - main에 직접 push, force push(남이 받은 브랜치), 남의 브랜치 덮어쓰기
@@ -90,5 +90,5 @@ node test/compare.js ../../snap-before ../../snap-after          # 출력이 안
   - 과제용 공통 암호(`Skill39**`)는 과제 규칙이라 예외다(CLAUDE.md).
   - PC 경로·계정은 `config.local.json`에 적는다.
 - 2026년도 자료, 2020-4 과제 쓰기, 기출 원본 수정(CLAUDE.md)
-- 기출 원본·그대로 옮긴 글/그림(corpus·data·기출 PDF 등)이나 2027 출제안을 공개 쪽(SIT)에 넣기 — 비공개 경로 목록은 SIT `scripts/private-paths.mjs`
+- 기출 원본·그대로 옮긴 글/그림(corpus·data·기출 PDF 등)이나 2027 출제안을 공개 쪽(ITNSA)에 넣기 — 비공개 경로 목록은 ITNSA `scripts/private-paths.mjs`
 - 실행하지 않은 확인을 "검증됨"·"통과"로 적기

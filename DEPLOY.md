@@ -1,8 +1,8 @@
 # ITNSA 웹 배포 가이드 (다른 사람도 쓰게 하기)
 
-> 2026-12-14: 이름이 MySW → **SIT(Study IT)**로 바뀌고, 저장소는 `jeonjunhyeok0903/SIT`(공개) + `SIT-private`(비공개 WSC 자료)로 나뉘었다. 아래 화면 이름·주소는 새 이름 기준. 환경변수 이름(`MYSW_…`)·쿠키·DB 함수 이름은 기존 데이터를 지키려고 그대로 둔다.
+> 2026-12-14: 이름이 MySW → **SIT(Study IT)**로 바뀌고, 저장소는 `jeonjunhyeok0903/ITNSA`(공개) + `ITNSA-private`(비공개 WSC 자료)로 나뉘었다. 아래 화면 이름·주소는 새 이름 기준. 환경변수 이름(`MYSW_…`)·쿠키·DB 함수 이름은 기존 데이터를 지키려고 그대로 둔다.
 > 2026-12-15: 배포 주소는 **https://itnsa.vercel.app** (Vercel 프로젝트 `sit`). 예전 주소 `https://mysw.vercel.app`은 308로 새 주소에 넘어간다(경로 유지). Supabase URL Configuration(4단계)도 새 주소로 맞춘다.
-> 2026-12-15: 서비스 이름도 SIT → **ITNSA**. GitHub 저장소 이름은 그대로 `SIT`(아래 저장소·폴더 이름 `SIT`는 저장소 이름).
+> 2026-12-15: 서비스·저장소 이름 SIT → **ITNSA**(`jeonjunhyeok0903/ITNSA`, 비공개 `ITNSA-private`). 토큰 환경변수는 `ITNSA_PRIVATE_TOKEN`(없으면 예전 이름 `SIT_PRIVATE_TOKEN`을 읽음).
 
 배포하면 누구나 **이메일로 로그인**해서 각자 기록을 따로 쓰고, AI는 **각자 자기 무료 Gemini 키**를 설정에 넣어서 씁니다.
 운영자(나)에게 드는 비용: **0원** (Vercel · Supabase · Gemini 모두 무료 등급)
@@ -32,19 +32,19 @@
 ## 2. GitHub에 코드 올리기
 
 ```powershell
-cd "C:\Users\sysop\Desktop\개인 프로젝트\SIT"
+cd "C:\Users\sysop\Desktop\개인 프로젝트\ITNSA"
 git init
 git add .
-git commit -m "SIT"
+git commit -m "ITNSA"
 ```
 
-GitHub에서 **New repository** (`SIT`) → 안내에 나오는 `git remote add origin ...` / `git push -u origin main` 실행
+GitHub에서 **New repository** (`ITNSA`) → 안내에 나오는 `git remote add origin ...` / `git push -u origin main` 실행
 
 > `.env.local`, `data/` 폴더(개인 기록·키)는 `.gitignore`에 있어서 올라가지 않습니다.
 
 ## 3. Vercel에 배포
 
-1. Vercel → **Add New → Project** → GitHub의 `SIT` 저장소 **Import**
+1. Vercel → **Add New → Project** → GitHub의 `ITNSA` 저장소 **Import**
 2. **Environment Variables** 에 추가
 
 | 이름 | 값 |
@@ -87,9 +87,9 @@ Supabase → **Authentication → URL Configuration**
 3. 빼려면 목록에서 **삭제** → 바로 못 쓰게 됩니다
 
 **생성기 반영 (자동, 2026-12-14)** — `npm run build`의 prebuild(`scripts/wsc-generator.mjs`)가 생성기 HTML을 준비합니다.
-- Vercel: 환경변수 **`SIT_PRIVATE_TOKEN`**(비공개 저장소 SIT-private의 Contents 읽기 전용 fine-grained 토큰 — 저장소 주인이 GitHub에서 만들어 Vercel 프로젝트 Settings → Environment Variables에 직접 넣음)으로 SIT-private main의 `wsc/랜덤과제생성기.html`을 받습니다. 토큰이 없으면 배포 빌드가 멈춥니다(생성기 없이 배포되지 않게).
+- Vercel: 환경변수 **`ITNSA_PRIVATE_TOKEN`**(비공개 저장소 ITNSA-private의 Contents 읽기 전용 fine-grained 토큰 — 저장소 주인이 GitHub에서 만들어 Vercel 프로젝트 Settings → Environment Variables에 직접 넣음)으로 ITNSA-private main의 `wsc/랜덤과제생성기.html`을 받습니다. 토큰이 없으면 배포 빌드가 멈춥니다(생성기 없이 배포되지 않게).
 - 내 PC: `npm run private -- setup`으로 비공개 자료를 받아 두면 그 파일을 씁니다. 안 받았으면 "생성기 없음" 안내 페이지로 빌드됩니다.
-- 4.4MB를 넘거나 생성기 HTML이 아니면 빌드가 실패합니다. 생성기만 바꿨으면(SIT-private에만 올림) Vercel에서 Redeploy.
+- 4.4MB를 넘거나 생성기 HTML이 아니면 빌드가 실패합니다. 생성기만 바꿨으면(ITNSA-private에만 올림) Vercel에서 Redeploy.
 
 그다음 `src/wsc/`나 `src/cm/`의 바뀐 파일을 커밋하고 push하면 배포됩니다. VM·CML·Packet Tracer 랩과 자동 채점은 PC에서만 합니다.
 
