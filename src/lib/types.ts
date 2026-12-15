@@ -94,7 +94,15 @@ export type Quiz = {
   createdAt: string;
 };
 
-export type NotionExport = { date: string; pageId: string; url: string; exportedAt: string };
+export type NotionExport = {
+  date: string;
+  pageId: string;
+  url: string;
+  exportedAt: string;
+  /** 보낼 때 골라 둔 상위 페이지와 방식. 2026-12-15 전 기록에는 없다 */
+  parentId?: string;
+  layout?: "daily" | "topic" | "append";
+};
 
 export type DB = {
   sessions: StudySession[];

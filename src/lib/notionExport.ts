@@ -3,7 +3,7 @@ import { organizeForNotion, type NotionStyle } from "./ai";
 import type { Ctx } from "./context";
 import { formatKoreanDate } from "./date";
 import { nowIso } from "./db";
-import { callNotionTool, notionPageUrl, pageRefFrom } from "./notionMcp";
+import { callNotionTool, isChildOfPage, notionPageUrl, pageRefFrom, samePageId } from "./notionMcp";
 import type { DB, StudySession } from "./types";
 
 export type NotionLayout = "daily" | "topic" | "append";
@@ -92,7 +92,7 @@ export async function exportDayViaMcp(ctx: Ctx, date: string): Promise<{ url: st
   const remember = async (key: string, pageId: string, url: string) => {
     await ctx.db.write((d) => {
       d.notionExports = d.notionExports.filter((e) => e.date !== key);
-      d.notionExports.push({ date: key, pageId, url, exportedAt: nowIso() });
+      d.notionExports.push({ date: key, pageId, url, exportedAt: nowIso(), parentId: parent, layout });
     });
   };
 
@@ -103,8 +103,10 @@ export async function exportDayViaMcp(ctx: Ctx, date: string): Promise<{ url: st
     for (const s of sessions) {
       const doc = await organizeForNotion(ctx.ai, sessionMaterial(db, s, date), { style, include, heading: s.topic });
       const known = (await ctx.db.read()).notionExports.find((e) => e.date === topicKey(s.id));
-      let pageId = known?.pageId ?? "";
-      let url = known?.url ?? "";
+      // 설정에서 페이지를 바꿨으면 예전 페이지에 잇지 않고 새 페이지 아래에 만든다
+      const here = known?.pageId && (known.parentId ? samePageId(known.parentId, parent) : await isChildOfPage(ctx, known.pageId, parent));
+      let pageId = here ? known!.pageId : "";
+      let url = here ? known!.url : "";
       const section = `## ${day}\n\n${tidy(doc.content)}${cardsSection(db, [s], include.cards)}\n\n---`;
       if (pageId) {
         try {
@@ -157,9 +159,11 @@ export async function exportDayViaMcp(ctx: Ctx, date: string): Promise<{ url: st
     return { url, pageId: parent };
   }
 
-  // daily: 날짜마다 새 하위 페이지. 같은 날을 다시 보내면 그 페이지 내용을 새로 바꾼다
+  // daily: 날짜마다 새 하위 페이지. 같은 날을 다시 보내면 그 페이지 내용을 새로 바꾼다.
+  // 내용을 통째로 바꾸므로 이 방식으로 지금 고른 페이지 아래에 만든 것이 확실할 때만 다시 쓴다
+  // (주제별 페이지나 직접 고른 페이지의 내용을 지우지 않게. 방식을 적어 두지 않은 예전 기록은 새 페이지로)
   const prev = db.notionExports.find((e) => e.date === date);
-  if (prev?.pageId && prev.pageId !== parent) {
+  if (prev?.pageId && prev.layout === "daily" && samePageId(prev.parentId, parent)) {
     try {
       await callNotionTool(ctx, "notion-update-page", {
         page_id: prev.pageId,
