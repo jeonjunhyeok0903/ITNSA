@@ -2,7 +2,7 @@
 
 > **2026-12-14 SIT로 통합**: 이름 MySW → SIT(Study IT). 저장소 `jeonjunhyeok0903/mysw` → **`jeonjunhyeok0903/ITNSA`**(공개, 2027_WSC를 `wsc/`에 기록째 합침), 비공개 WSC 자료는 **`ITNSA-private`**. 생성기는 빌드 때 자동으로 준비(`scripts/wsc-generator.mjs`, `npm run sync:wsc`는 없앰). 아래 기록의 mysw 주소·이름은 그때 기준. 환경변수 `MYSW_…`·쿠키 `mysw_…`·localStorage `mysw:`·DB 함수 `mysw_…`는 데이터를 지키려고 그대로.
 
-> **2026-12-15 서비스 이름 SIT → ITNSA**(IT Network Systems Administration, 사이트 https://itnsa.vercel.app). 화면 이름을 바꿈. 같은 날 넣은 N 로고(`brand/itnsa/`)는 주인 지시로 빼고 예전 MySW의 굽이진 S 길 로고를 그대로 씀(`src/components/Logo.tsx`·`src/app/icon.svg`). GitHub 저장소 이름도 `SIT`·`SIT-private` → `ITNSA`·`ITNSA-private`(예전 주소는 GitHub가 새 주소로 넘겨줌), 토큰 환경변수 `ITNSA_PRIVATE_TOKEN`(없으면 예전 이름 `SIT_PRIVATE_TOKEN`을 읽음).
+> **2026-12-15 서비스 이름 SIT → ITNSA**(IT Network Systems Administration, 사이트 https://itnsa.vercel.app). 화면 이름을 바꿈. 같은 날 넣은 N 로고는 주인 지시로 빼고(시안 폴더 `brand/`도 2026-12-15 지움) 예전 MySW의 굽이진 S 길 로고를 그대로 씀(`src/components/Logo.tsx`·`src/app/icon.svg`). GitHub 저장소 이름도 `SIT`·`SIT-private` → `ITNSA`·`ITNSA-private`(예전 주소는 GitHub가 새 주소로 넘겨줌), 토큰 환경변수 `ITNSA_PRIVATE_TOKEN`(없으면 예전 이름 `SIT_PRIVATE_TOKEN`을 읽음).
 >
 > **2026-12-15 주소 변경**: 배포 주소 **https://itnsa.vercel.app**(Vercel 프로젝트 이름 `mysw` → `sit`, Git 연결 `jeonjunhyeok0903/SIT`). `https://mysw.vercel.app`은 Vercel 도메인 설정에서 308 → itnsa(경로 유지, 실제 응답 확인). Supabase URL Configuration: Site URL `https://itnsa.vercel.app`, Redirect URLs에 `https://itnsa.vercel.app/auth/callback` 추가(예전 mysw 콜백도 남김). `SIT_PRIVATE_TOKEN`(SIT-private Contents 읽기 전용, 이름 `SIT-private-read`, 만료 없음 — 지우거나 바꾸면 Vercel 빌드가 멈춤)은 주인이 Vercel env(Production)에 넣음. SIT Actions secret에도 같은 이름으로 넣으면 CI `test-private`가 돈다. Vercel 대시보드의 Redeploy는 메일 인증 코드를 물으므로 AI는 main 병합으로 배포를 다시 돌린다. claude.ai 커넥터 주소를 예전 주소로 등록했다면 새 주소로 다시 복사.
 
