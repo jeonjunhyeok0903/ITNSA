@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // 기출 채점 항목·채점 내용·채점 명령 추출 → data/grading.json
-// 사용법: node tools/grading.js [--show 2024-1]
+// 사용법: node tools/grading.js [--show 2024-1] [--only 2018-1,2019-4-서울]   (--only: 그 기출만 다시 만들고 나머지는 기존 grading.json 값 그대로)
 // - 배점 항목 표: 번호·그룹·제목·배점
 // - 채점 상세: 항목별 원문 블록(장비, 명령, 기대 출력) — 적색 제외본(corpus .txt), PDF는 원본을 pdftotext -raw 로 다시 읽음(읽기 전용)
 // - 채점 명령: 원본 채점 스크립트가 있으면 그것, 없으면 채점 상세에서 명령 줄을 골라냄
 // - 2022(채점지 없음): 기출솔루션/2022-N 의 역설계 체크리스트 사용
+// - 2018·2019: 채점지 양식이 제각각이고 명령이 그림이라 data/grading_manual.js(번호·제목·배점은 원본, 명령은 기출솔루션 검증 줄)를 쓴다. 2019-4는 지역별 역설계
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -12,6 +13,9 @@ const { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..');
 const SRC = require('./originals')(); // 기출 원본 폴더(tools/originals.js)
 const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
+const tasks = require('./units')(cat);
+const MANUAL = require(path.join(ROOT, 'data/grading_manual.js'));
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
 
 const PTS = /^\d{1,2}\.\d{1,2}$/;
 const DETAIL_HDR = /채점\s*\n?\s*번호\s*\n?\s*채점 내용|배점번호\s*세\s*부\s*항\s*목/;
@@ -133,11 +137,42 @@ function reverse2022(id) {
   return items;
 }
 
+// ---------- 손으로 적은 채점 항목 (data/grading_manual.js) ----------
+// "#그룹" / "번호|배점|제목" / "@장비" / "> 기대" / "* 사람이 하거나 볼 것" / 그 밖의 줄 = 명령
+// cmds: 첫 장비는 it.host, 바뀌는 장비는 '# 장비: X', 기대는 '# → …'(grading-merge·vmlab/grade.ps1과 같은 형식). detail(채점기준표)에는 장비 이름·명령·기대를 원본 채점지처럼 줄로 남긴다
+function manualItems(id) {
+  const g = MANUAL[id], items = []; let group = '', it = null, dev = '';
+  g.text.trim().split(/\r?\n/).forEach((l, k) => {
+    let m;
+    if (!l.trim()) return;
+    if ((m = l.match(/^#(.+)$/))) { group = m[1].trim(); return; }
+    if ((m = l.match(/^(\d+)\|([\d.]+)\|(.+)$/))) { it = { no: +m[1], group, title: m[3].trim(), pts: +m[2], host: '', detail: [], cmds: [] }; items.push(it); dev = ''; return; }
+    if (!it) throw new Error(`grading_manual ${id} ${k + 1}번째 줄: 번호보다 앞에 있음 — ${l}`);
+    if ((m = l.match(/^@(.+)$/))) {
+      if (m[1] === dev) return;
+      if (!it.host && !it.cmds.length) it.host = m[1]; else it.cmds.push(`# 장비: ${m[1]}`);
+      dev = m[1]; it.detail.push(dev); return;
+    }
+    if ((m = l.match(/^> (.+)$/))) { it.cmds.push(`# → ${m[1]}`); it.detail.push(`→ ${m[1]}`); return; }
+    if ((m = l.match(/^\* (.+)$/))) { it.cmds.push(`# ${m[1]}`); it.detail.push(m[1]); return; }
+    it.cmds.push(l); it.detail.push(l);
+  });
+  const nos = new Set(items.map(i => i.no));
+  if (nos.size !== items.length) throw new Error(`grading_manual ${id}: 번호가 겹침`);
+  for (const i of items) i.detail = (g.reverse ? '(역설계) ' : '') + i.detail.join('\n');
+  return items;
+}
+
 // ---------- main ----------
-const out = {};
-for (const t of cat.tasks.filter(x => x.generator !== false)) {
+const file = path.join(ROOT, 'data/grading.json');
+const targets = tasks.filter(t => !only || only.includes(t.id));
+if (only && targets.length !== only.length) throw new Error(`--only: 없는 기출 ${only.filter(x => !targets.some(t => t.id === x)).join(', ')}`);
+const out = {}, old = only ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+for (const t of tasks) {
+  if (only && !only.includes(t.id)) { if (old[t.id]) out[t.id] = old[t.id]; continue; }
   let items = [], detail = {}, src = '';
-  if (t.year === 2022) { items = reverse2022(t.id); src = 'reverse'; }
+  if (MANUAL[t.id]) { items = manualItems(t.id); src = MANUAL[t.id].reverse ? 'reverse' : 'manual'; }
+  else if (t.year === 2022) { items = reverse2022(t.id); src = 'reverse'; }
   else if (t.grading) {
     if (/\.pdf$/i.test(t.grading)) { const raw = pdfRaw(t.grading); items = itemsFromPdf(raw); detail = detailFromPdf(raw); src = 'pdf'; }
     else { const txt = corpus(t.grading) || ''; items = itemsFromCells(txt); detail = detailFromCells(txt); src = 'sheet'; }
@@ -157,11 +192,11 @@ for (const t of cat.tasks.filter(x => x.generator !== false)) {
   const total = Math.round(items.reduce((s, i) => s + (i.pts || 0), 0) * 100) / 100;
   out[t.id] = { id: t.id, section: t.section, year: t.year, source: src, script: !!script, total, items };
 }
-fs.writeFileSync(path.join(ROOT, 'data/grading.json'), JSON.stringify(out, null, 1), 'utf8');
+fs.writeFileSync(file, JSON.stringify(out, null, 1), 'utf8');
 const show = process.argv.indexOf('--show');
 if (show > 0) {
   const g = out[process.argv[show + 1]];
   for (const i of g.items) console.log(`${i.no}. [${i.group}] ${i.title} (${i.pts}) @${i.host} | detail ${i.detail.length}자 | cmds ${i.cmds.length}`);
 } else {
-  for (const g of Object.values(out)) console.log(`${g.id} ${g.source.padEnd(7)} 항목 ${String(g.items.length).padStart(2)} 합계 ${String(g.total).padStart(5)} 상세있음 ${g.items.filter(i => i.detail).length} 명령있음 ${g.items.filter(i => i.cmds.length).length} 호스트 ${g.items.filter(i => i.host).length}${g.script ? ' (스크립트)' : ''}`);
+  for (const g of Object.values(out).filter(x => !only || only.includes(x.id))) console.log(`${g.id} ${g.source.padEnd(7)} 항목 ${String(g.items.length).padStart(2)} 합계 ${String(g.total).padStart(5)} 상세있음 ${g.items.filter(i => i.detail).length} 명령있음 ${g.items.filter(i => i.cmds.length).length} 호스트 ${g.items.filter(i => i.host).length}${g.script ? ' (스크립트)' : ''}`);
 }

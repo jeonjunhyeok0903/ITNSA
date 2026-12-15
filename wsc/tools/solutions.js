@@ -3,6 +3,7 @@
 // 각 솔루션의 "## N. 제목  [채점번호]" 절을 잘라 채점 번호(tags)와 함께 저장한다.
 //  - 채점 번호 = data/grading.json 의 items[].no (기출 채점기준표 번호)
 //  - 구성표·작업 순서·issue·채점 확인·검증 결과 같은 안내 절은 빼고, 기본 구성 절은 basic:true 로 표시
+//  - 지역마다 과제가 다른 기출(catalog parts, 2019-4)은 "## A. 서울" 장을 지역별로 떼어 "### A-n" 절을 한 절로 저장한다(번호 연결 = data/grading_manual.js sections)
 // 사용법: node tools/solutions.js
 'use strict';
 const fs = require('fs');
@@ -49,6 +50,19 @@ function parse(md) {
   }).filter(s => s.body.length > 20);
 }
 
+// "## B. 경북 — …" 장 → "### B-n. 제목" 절들. 채점 번호는 솔루션에 없으므로(역설계) sections 표를 제목 끝에 붙여 같은 parse로 읽는다
+function parseRegion(md, region, sections) {
+  const m = new RegExp(`^## ([A-Z])\\. ${region}[^\\n]*\\n([\\s\\S]*?)(?=^## |$(?![\\s\\S]))`, 'm').exec(md.replace(/\r/g, ''));
+  if (!m) throw new Error(`솔루션.md에 "## ?. ${region}" 장이 없음`);
+  const left = new Set(Object.keys(sections)), secs = [];
+  const body = m[2].replace(/^### (([A-Z]-\d+)\. .*)$/gm, (l, t, no) => { left.delete(no); return `## ${t}` + (sections[no] || []).map(n => ` [${n}]`).join(''); });
+  if (left.size) throw new Error(`${region}: 솔루션.md에 없는 절 ${[...left].join(', ')} (data/grading_manual.js sections)`);
+  for (const s of parse(body)) { const no = /^([A-Z]-\d+)\.\s*/.exec(s.title); const title = s.title.slice(no[0].length); secs.push(Object.assign(s, { title, no: no[1], basic: BASIC.test(title) || no[1].endsWith('-0') /* 주소표 = 그 지역 구성도 값 */ })); }
+  return secs;
+}
+
+const tasks = require('./units')(JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8')));
+const MANUAL = require(path.join(ROOT, 'data/grading_manual.js'));
 const out = {};
 for (const d of fs.readdirSync(DIR).sort()) {
   const f = path.join(DIR, d, '솔루션.md');
@@ -56,6 +70,8 @@ for (const d of fs.readdirSync(DIR).sort()) {
   if (d === '2020-4') continue; // 프로젝트 제외
   const md = fs.readFileSync(f, 'utf8');
   const head = (/^# (.*)$/m.exec(md) || [])[1] || d;
+  const parts = tasks.filter(t => t.region && t.id === `${d}-${t.region}`);
+  if (parts.length) { for (const t of parts) out[t.id] = { title: `${head} — ${t.region}`, secs: parseRegion(md, t.region, MANUAL[t.id].sections) }; continue; }
   out[d] = { title: head, secs: parse(md) };
 }
 fs.writeFileSync(path.join(ROOT, 'data/solutions.json'), JSON.stringify(out), 'utf8');

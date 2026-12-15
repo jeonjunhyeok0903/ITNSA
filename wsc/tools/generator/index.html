@@ -116,7 +116,7 @@
 </header>
 <main>
   <section id="tab-gen">
-    <div class="guide"><b>대회 과제(기출 섞기)</b> — 기출 2020~2025의 요구사항을 섞어 4시간짜리 대회 과제 한 벌(과제지·채점기준표·채점스크립트·모범답안 초안)을 만듭니다.
+    <div class="guide"><b>대회 과제(기출 섞기)</b> — 기출(기본 2020~2025, 연도에서 2018·2019도 켤 수 있음)의 요구사항을 섞어 4시간짜리 대회 과제 한 벌(과제지·채점기준표·채점스크립트·모범답안 초안)을 만듭니다.
       <div class="steps"><span>① 과제(섹션)를 고릅니다</span><span>② <b>랜덤 과제 생성</b>을 누릅니다 — 나머지는 기본값 그대로 두어도 됩니다</span><span>③ 아래 <b>출제 패키지</b>에서 미리보고 내려받습니다</span></div></div>
     <div class="panel">
       <div class="row">
@@ -279,11 +279,12 @@
 <script>
 (function () {
   const D = window.WSC_DATA, G = window.WSCGen;
-  const YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
+  const YEARS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025];
+  const YEARS_DEFAULT = YEARS.filter(y => y >= 2020); // 처음 선택은 CLI 기본값과 같게 — 바꾸면 같은 seed의 결과가 달라진다
   const SEC = { 1: '1과제 Linux', 2: '2과제 Windows', 3: '3과제 Network', 4: '4과제 Secret(PT)' };
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  $('built').textContent = `기출 2020~2025 · 모듈 ${D.modules.length}개 · 데이터 버전 ${D.ver || D.built}`; // ver = 데이터 내용 해시(빌드 날짜가 아님)
+  $('built').textContent = `기출 2018~2025 · 모듈 ${D.modules.length}개 · 데이터 버전 ${D.ver || D.built}`; // ver = 데이터 내용 해시(빌드 날짜가 아님)
   const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500); };
   // 탭 안에 남는 안내(토스트는 금방 사라져 놓치기 쉬움). kind: warn(주황)·info(회색)·ok(초록), 빈 글 = 지움
   const say = (box, text, kind) => { $(box).innerHTML = text ? '<div class="alert ' + (kind || 'warn') + '">' + (kind === 'ok' || kind === 'info' ? '' : '⚠ ') + esc(text) + '</div>' : ''; };
@@ -341,7 +342,7 @@
   if (TABS.includes(location.hash.slice(1))) showTab(location.hash.slice(1));
 
   // 상태
-  const st = { section: 1, years: new Set(YEARS), core: true, excl: new Set(), res: null, fixIp: true, vmFit: true };
+  const st = { section: 1, years: new Set(YEARS_DEFAULT), core: true, excl: new Set(), res: null, fixIp: true, vmFit: true };
   // VM 수 맞춤 목표: 끄면 0, 칸이 비면 기출 최대(package-core defaultVmTarget — random_task.js 기본값과 같음)
   const vmDefault = () => window.WSCPkg.defaultVmTarget(D.pkg.hosts, st.section);
   const vmWant = () => st.vmFit ? (+$('vms').value || vmDefault()) : 0;
@@ -389,7 +390,8 @@
     $('resMeta').innerHTML = `seed <b>${r.seed}</b> · ${SEC[r.section]} · 모듈 ${r.picks.length}개 (후보 ${r.poolSize}) · 연도 분포 ${Object.entries(ys).map(([y, n]) => y + '×' + n).join(', ')} · 배점 합계 ${r.total}점`
       + (r.vmFit ? ` · <b>VM ${r.vmFit.want}대 맞춤</b>: 요구사항이 쓰는 장비 ${r.vmFit.hosts.length ? r.vmFit.hosts.map(k => esc(k.split('|')[1])).join(', ') : '(기반 라우터만)'} (기출 ${r.vmFit.tasks.map(esc).join(', ')})`
         + (r.picks.length < r.vmFit.wanted ? ` <span class="warn">· ${r.vmFit.want}대 안에서 쓸 수 있는 요구사항이 ${r.picks.length}개뿐(목표 ${r.vmFit.wanted}개) — VM 수를 늘리면 더 담김</span>` : '') : '')
-      + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '');
+      + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '')
+      + (r.picks.some(p => p.year < 2020) ? (r.section === 4 ? ' <span class="warn">· 2019 4과제는 원본 채점이 PT 완성도(%)뿐이라 채점 항목·배점이 역설계</span>' : ' <span class="warn">· 2018·2019 모듈의 채점 명령은 원본이 그림이라 기출솔루션을 보고 다시 적은 것(실검증 전)</span>') : '');
     liftWarn($('resMeta'), $('resAlerts'));
     $('resBody').innerHTML = '';
     r.picks.forEach((p, i) => {

@@ -1,11 +1,16 @@
 #!/usr/bin/env node
 // 기출 과제지를 "요구사항 모듈"(호스트/서비스 단위 블록)로 분해 → data/modules.json
-// 사용법: node tools/modules.js [--titles]   (--titles: 과제별 모듈 제목만 출력)
+// 사용법: node tools/modules.js [--titles] [--only 2018-1,2019-4-서울]   (--titles: 과제별 모듈 제목만 출력, --only: 그 기출만 다시 만들어 기존 modules.json에 끼움)
+// 양식이 제각각인 2018·2019는 자동 분해 대신 data/modules_manual.js(원문 줄 범위)를 쓴다. 그 파일의 채점 번호는 data/module_grading.json exact·ungradable에 옮긴다
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const ROOT = path.resolve(__dirname, '..');
 const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
+const tasks = require('./units')(cat);
+const MANUAL = require(path.join(ROOT, 'data/modules_manual.js'));
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
 // 표를 구조째 살린 본문(.mod.txt, tools/doctables.js)이 있으면 그것을 쓴다 — 표는 [[표:k]] 한 줄, 구조는 .tables.json
 const read = rel => { for (const ext of ['.mod.txt', '.txt']) { const p = path.join(ROOT, 'corpus', rel + ext); if (fs.existsSync(p)) return fs.readFileSync(p, 'utf8'); } return ''; };
 const readTables = rel => { const p = path.join(ROOT, 'corpus', rel + '.tables.json'); return fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : []; };
@@ -66,27 +71,62 @@ function splitModules(t) {
   return mods;
 }
 
-const all = [];
-for (const t of cat.tasks.filter(x => x.generator !== false)) {
-  const mods = splitModules(t);
+// data/modules_manual.js — 한 줄 [장비, 제목, 원문 줄 범위, 채점 번호, { fix, note }]
+function manualModules(t) {
+  const def = MANUAL[t.id], L = lines(read(t.task));
+  const sha = crypto.createHash('sha1').update(L.join('\n')).digest('hex').slice(0, 12);
+  if (def.sha !== sha) throw new Error(`${t.id}: 원문 줄 지문이 다릅니다(적힌 값 ${def.sha || '없음'}, 지금 ${sha}) — corpus가 바뀌었으면 줄 범위를 다시 확인하고 data/modules_manual.js의 sha를 고치세요`);
+  return def.mods.map(([host, title, ranges, exact, o = {}]) => {
+    const text = [];
+    for (const r of ranges.split(',')) {
+      const [a, b = a] = r.split('-').map(Number);
+      if (!(a <= b && b < L.length)) throw new Error(`${t.id} "${title}": 줄 범위 ${r}가 원문(0~${L.length - 1})을 벗어남`);
+      text.push(...L.slice(a, b + 1));
+    }
+    let s = text.join('\n');
+    for (const [from, to] of o.fix || []) { if (!s.includes(from)) throw new Error(`${t.id} "${title}": 고칠 글을 원문에서 못 찾음 — ${from}`); s = s.split(from).join(to); }
+    if (o.note) s += '\n' + o.note;
+    return { host, title, text: s.split('\n'), exact };
+  });
+}
+
+const modulesFile = path.join(ROOT, 'data/modules.json'), exactOf = {};
+const all = [], targets = tasks.filter(t => !only || only.includes(t.id));
+if (only && targets.length !== only.length) throw new Error(`--only: 없는 기출 ${only.filter(x => !targets.some(t => t.id === x)).join(', ')}`);
+for (const t of targets) {
+  const mods = MANUAL[t.id] ? manualModules(t) : splitModules(t);
   const tbls = readTables(t.task);
   mods.forEach((m, i) => {
-    // 끝에 붙어 온 다음 대단원 제목("E. VPN 및 보안" 같은 영문 대문자 장 제목)은 뗀다
-    const text = m.text.join('\n').replace(/(\n\s*[A-Z]\.\s+[^\n]{1,40}\s*)+$/, '');
+    // 끝에 붙어 온 다음 대단원 제목("E. VPN 및 보안" 같은 영문 대문자 장 제목)은 뗀다(줄 범위를 손으로 정한 모듈은 그대로)
+    const text = m.exact ? m.text.join('\n') : m.text.join('\n').replace(/(\n\s*[A-Z]\.\s+[^\n]{1,40}\s*)+$/, '');
     const tables = {};
     for (const k of text.matchAll(/^\[\[표:(\d+)\]\]$/gm)) if (tbls[+k[1]]) tables[k[1]] = tbls[+k[1]];
     // 글자 수는 표 내용을 펼친 길이로 센다(모듈 거르기 기준이 예전과 같도록)
     const plain = text.replace(/^\[\[표:(\d+)\]\]$/gm, (x, k) => tbls[+k] ? tbls[+k].rows.map(r => r.filter(Boolean).map(c => c.t.replace(/\n/g, ' ')).join(' │ ')).join('\n') : '');
+    const id = `${t.id}-m${String(i + 1).padStart(2, '0')}`;
+    if (m.exact) exactOf[id] = m.exact;
     all.push({
-      id: `${t.id}-m${String(i + 1).padStart(2, '0')}`, task: t.id, year: t.year, section: t.section,
+      id, task: t.id, year: t.year, section: t.section,
       host: m.host, title: m.title, text, chars: plain.length, ...(Object.keys(tables).length ? { tables } : {}),
     });
   });
 }
 require('./module_hosts').apply(all); // 장비 머리 줄을 못 읽은 모듈의 host 수동 지정(data/module_hosts.json)
-fs.writeFileSync(path.join(ROOT, 'data/modules.json'), JSON.stringify(all, null, 1), 'utf8');
+// --only: 나머지 기출은 기존 modules.json 값을 그대로 두고 카탈로그 순서 자리에 끼운다
+if (only) {
+  const old = JSON.parse(fs.readFileSync(modulesFile, 'utf8')), made = all.splice(0);
+  for (const t of tasks) all.push(...(only.includes(t.id) ? made : old).filter(m => m.task === t.id));
+}
+fs.writeFileSync(modulesFile, JSON.stringify(all, null, 1), 'utf8');
+if (Object.keys(exactOf).length) { // 손으로 정한 채점 번호 → module_grading.json(그 기출 줄만 바꾸고 손으로 쓴 나머지는 그대로)
+  const f = path.join(ROOT, 'data/module_grading.json'), MG = JSON.parse(fs.readFileSync(f, 'utf8')), mine = id => MANUAL[id.replace(/-m\d+$/, '')] && targets.some(t => id.startsWith(t.id + '-m'));
+  for (const id of Object.keys(MG.exact)) if (mine(id)) delete MG.exact[id];
+  MG.ungradable = MG.ungradable.filter(id => !mine(id));
+  for (const [id, nos] of Object.entries(exactOf)) { if (nos.length) MG.exact[id] = nos; else MG.ungradable.push(id); }
+  fs.writeFileSync(f, JSON.stringify(MG, null, 1), 'utf8');
+}
 if (process.argv.includes('--titles')) {
-  for (const t of cat.tasks.filter(x => x.generator !== false)) {
+  for (const t of targets) {
     const ms = all.filter(m => m.task === t.id);
     console.log(`\n## ${t.id} (${ms.length}개)`);
     console.log(ms.map(m => `${m.host ? m.host + ' › ' : ''}${m.title} [${m.chars}]`).join(' | '));
