@@ -4,8 +4,8 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "ITNSA — IT Network Systems Administration",
-    short_name: "ITNSA",
+    name: "SIT",
+    short_name: "SIT",
     description: "AI 학습 · 플래시카드 · 서술형 퀴즈 · 날짜별 기록",
     start_url: "/",
     scope: "/",
