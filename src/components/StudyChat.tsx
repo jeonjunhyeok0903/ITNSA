@@ -20,9 +20,9 @@ const ACCEPT = ".pdf,.docx,.txt,.md,.csv,.json,.log,.conf,.cfg,.py,.js,.ts,.html
 /** claude.ai 새 대화에 채울 질문 (Claude Pro 구독으로 바로 물어보기) */
 function claudePrompt(topic: string, question: string, saveTo?: string) {
   const head = `[공부 주제: ${topic}]\n`;
-  // 커넥터를 만들어 뒀으면 답한 뒤 SIT에 바로 저장해 달라고 한다 (커넥터가 꺼져 있으면 Claude가 그냥 넘어감)
+  // 커넥터를 만들어 뒀으면 답한 뒤 ITNSA에 바로 저장해 달라고 한다 (커넥터가 꺼져 있으면 Claude가 그냥 넘어감)
   const save = saveTo
-    ? `\n\n(답한 뒤 SIT 커넥터가 켜져 있으면 save_answer 도구로 topic_id "${saveTo}"에 question은 위 질문 그대로, answer는 네 답 전체를 저장해줘.)`
+    ? `\n\n(답한 뒤 ITNSA 커넥터가 켜져 있으면 save_answer 도구로 topic_id "${saveTo}"에 question은 위 질문 그대로, answer는 네 답 전체를 저장해줘.)`
     : "";
   const tail = `\n\n한국어로, 초보자도 이해하기 쉽게 예시를 들어 설명해줘.${save}`;
   return head + question.slice(0, 1800 - head.length - tail.length) + tail;
@@ -95,7 +95,7 @@ export default function StudyChat({
   topic: string;
   initialMessages: ChatMessage[];
   onAssistantMessage?: () => void;
-  /** claude.ai 커넥터를 만들어 뒀으면 Claude에게 답을 SIT에 바로 저장하라고 부탁한다 */
+  /** claude.ai 커넥터를 만들어 뒀으면 Claude에게 답을 ITNSA에 바로 저장하라고 부탁한다 */
   connector?: boolean;
 }) {
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
@@ -342,7 +342,7 @@ export default function StudyChat({
       if (!auto) setError("클립보드를 읽지 못했어요. 주소창 옆에서 클립보드 권한을 허용하거나 칸에 직접 붙여넣어 주세요.");
     }
   }
-  /** 커넥터로 Claude가 이미 SIT에 저장했으면 기록을 새로 받아오고 패널을 닫는다 */
+  /** 커넥터로 Claude가 이미 ITNSA에 저장했으면 기록을 새로 받아오고 패널을 닫는다 */
   /** 답을 저장한 뒤: 누가 저장했는지 + Claude 창 닫기 버튼 */
   const [savedNote, setSavedNote] = useState<null | "connector" | "manual">(null);
   const [winOpen, setWinOpen] = useState(false);
@@ -368,7 +368,7 @@ export default function StudyChat({
       const known = new Set(messagesRef.current.map((m) => m.id));
       const i = session.messages.findIndex((m) => !known.has(m.id) && m.role === "assistant" && m.via === "claude.ai");
       if (i < 0) return false;
-      // 같이 보냈던 첨부를 그 질문에 붙여 둔다 (Claude는 SIT 첨부를 모르므로)
+      // 같이 보냈던 첨부를 그 질문에 붙여 둔다 (Claude는 ITNSA 첨부를 모르므로)
       const q = session.messages[i - 1];
       if (c.files?.length && q?.role === "user" && !q.attachments?.length) {
         await fetch(`/api/sessions/${sessionId}`, {
@@ -605,7 +605,7 @@ export default function StudyChat({
         {savedNote && (
           <div className="mx-auto mb-2 flex max-w-[680px] flex-wrap items-center gap-2 rounded-xl bg-good-soft px-4 py-2.5 text-sm text-good">
             <span className="min-w-0 flex-1">
-              {savedNote === "connector" ? "✓ Claude가 커넥터로 SIT에 답을 저장했어요." : "✓ Claude 답을 기록에 저장했어요."}
+              {savedNote === "connector" ? "✓ Claude가 커넥터로 ITNSA에 답을 저장했어요." : "✓ Claude 답을 기록에 저장했어요."}
             </span>
             {winOpen ? (
               <>
@@ -638,7 +638,7 @@ export default function StudyChat({
             {/* 다른 사이트(claude.ai)에 파일을 직접 넣는 건 브라우저가 막아서, 붙여넣기 순서를 크게 보여 준다 */}
             <p className="rounded-lg bg-surface-2 px-3 py-2 text-xs text-muted">
               👻 Claude 기록에 안 남기려면: 붙여넣기 전에 {where} <b>오른쪽 위 유령 아이콘(시크릿 채팅)</b>을 먼저 누르세요.
-              {android ? "" : " 저장한 뒤 SIT에서 Claude 창을 닫으면 그 대화는 사라져요."}
+              {android ? "" : " 저장한 뒤 ITNSA에서 Claude 창을 닫으면 그 대화는 사라져요."}
             </p>
             <ol className="flex flex-col gap-1.5 text-sm">
               <Step n={1}>
@@ -683,7 +683,7 @@ export default function StudyChat({
                 <span className="min-w-0 flex-1">
                   {connector ? (
                     <>
-                      Claude에서 보내기 → SIT 커넥터가 켜져 있으면 Claude가 <b>바로 저장</b>해요. 이 창으로 돌아오기만 하면 돼요 (커넥터가 꺼져 있으면 답 아래{" "}
+                      Claude에서 보내기 → ITNSA 커넥터가 켜져 있으면 Claude가 <b>바로 저장</b>해요. 이 창으로 돌아오기만 하면 돼요 (커넥터가 꺼져 있으면 답 아래{" "}
                       <b>복사</b> → 돌아오기 → <b>기록에 추가</b>)
                     </>
                   ) : (

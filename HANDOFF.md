@@ -1,6 +1,8 @@
-# SIT(예전 MySW) 작업 인계 메모 (다른 Claude 세션/계정에서 이어서 하기)
+# ITNSA(예전 MySW·SIT) 작업 인계 메모 (다른 Claude 세션/계정에서 이어서 하기)
 
 > **2026-12-14 SIT로 통합**: 이름 MySW → SIT(Study IT). 저장소 `jeonjunhyeok0903/mysw` → **`jeonjunhyeok0903/SIT`**(공개, 2027_WSC를 `wsc/`에 기록째 합침), 비공개 WSC 자료는 **`SIT-private`**. 생성기는 빌드 때 자동으로 준비(`scripts/wsc-generator.mjs`, `npm run sync:wsc`는 없앰). 아래 기록의 mysw 주소·이름은 그때 기준. 환경변수 `MYSW_…`·쿠키 `mysw_…`·localStorage `mysw:`·DB 함수 `mysw_…`는 데이터를 지키려고 그대로.
+
+> **2026-12-15 서비스 이름 SIT → ITNSA**(IT Network Systems Administration, 사이트 https://itnsa.vercel.app). 화면 이름·로고(점 네 개를 이은 N, `src/components/Logo.tsx`·`src/app/icon.svg`·`brand/itnsa/`)를 바꿈. GitHub 저장소 `SIT`·`SIT-private`와 `SIT_PRIVATE_TOKEN`은 이름 그대로.
 >
 > **2026-12-15 주소 변경**: 배포 주소 **https://itnsa.vercel.app**(Vercel 프로젝트 이름 `mysw` → `sit`, Git 연결 `jeonjunhyeok0903/SIT`). `https://mysw.vercel.app`은 Vercel 도메인 설정에서 308 → itnsa(경로 유지, 실제 응답 확인). Supabase URL Configuration: Site URL `https://itnsa.vercel.app`, Redirect URLs에 `https://itnsa.vercel.app/auth/callback` 추가(예전 mysw 콜백도 남김). `SIT_PRIVATE_TOKEN`(SIT-private Contents 읽기 전용, 이름 `SIT-private-read`, 만료 없음 — 지우거나 바꾸면 Vercel 빌드가 멈춤)은 주인이 Vercel env(Production)에 넣음. SIT Actions secret에도 같은 이름으로 넣으면 CI `test-private`가 돈다. Vercel 대시보드의 Redeploy는 메일 인증 코드를 물으므로 AI는 main 병합으로 배포를 다시 돌린다. claude.ai 커넥터 주소를 예전 주소로 등록했다면 새 주소로 다시 복사.
 
@@ -71,7 +73,7 @@
   최대 15만 자)을 클립보드에 복사하고 빈 claude.ai 대화를 연다(붙여넣기). 이미지는 패널의 "복사"(PNG로 클립보드)로 따로 붙여넣기,
   "원본" 링크로 끌어다 놓기도 가능. 답을 저장하면 첨부가 그 질문에 붙음(`POST /api/sessions/:id {attachmentIds}`)
   → 실제 사이트에서 PDF+이미지로 확인 완료
-- 2026-12-02: 로고/아이콘 — 굽이진 길 "S"(My Study Way, `src/components/Logo.tsx` 선 굵기 9). 탭 아이콘 `src/app/icon.svg`(배경 없음, 다크모드 색 따로),
+- 2026-12-02: 로고/아이콘 — 굽이진 길 "S"(My Study Way — 2026-12-15 ITNSA 로고로 바뀜, `src/components/Logo.tsx` 선 굵기 9). 탭 아이콘 `src/app/icon.svg`(배경 없음, 다크모드 색 따로),
   앱 설치 아이콘 `pwa-icon`(남색 바탕 흰 로고), 사이드바·로그인 화면. layout의 metadata.icons에 icon.svg를 직접 적어야 탭에 보임
 - 2026-12-02: 로그인 화면 새 디자인 (카드 없이 가운데 로고·이름·한 줄 소개, 큰 둥근 입력칸/버튼, 두 번째 버튼으로 회원가입 전환)
 - 2026-12-02: 설정에서 Claude API(키·모델·선택) 제거. 클라우드에선 Claude API 안 씀(`toAiConfig`), Claude는 "Claude로 물어보기"로만

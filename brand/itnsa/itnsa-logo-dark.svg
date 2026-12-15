@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img" aria-label="ITNSA — IT Network Systems Administration">
+  <title>ITNSA — IT Network Systems Administration</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6366f1"/>
+      <stop offset="1" stop-color="#4338ca"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="400" fill="#121211"/>
+  <g transform="translate(40 40) scale(0.625)">
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- 네트워크 구성도처럼 장비(점) 네 개를 선으로 이은 N(Network). 64 격자(src/components/Logo.tsx와 같은 좌표)를 5배 -->
+  <g transform="translate(96 96) scale(5)">
+    <path d="M16 50V14l32 36V14" fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="16" cy="50" r="8" fill="#ffffff"/><circle cx="16" cy="14" r="8" fill="#ffffff"/><circle cx="48" cy="50" r="8" fill="#ffffff"/><circle cx="48" cy="14" r="8" fill="#ffffff"/>
+  </g>
+  </g>
+  <!-- 글자는 시스템 글꼴(외부 글꼴 없음) -->
+  <text x="410" y="200" font-family="'Pretendard','Malgun Gothic','Segoe UI',Arial,sans-serif" font-size="160" font-weight="800" fill="#f2f1ec" letter-spacing="6">ITNSA</text>
+  <text x="416" y="270" font-family="'Pretendard','Malgun Gothic','Segoe UI',Arial,sans-serif" font-size="40" font-weight="600" fill="#b4b2aa">IT Network Systems Administration</text>
+  <text x="416" y="326" font-family="'Pretendard','Malgun Gothic','Segoe UI',Arial,sans-serif" font-size="40" font-weight="600" fill="#8b86ff">IT네트워크시스템</text>
+</svg>

@@ -11,7 +11,7 @@ export async function GET() {
     const ctx = await requireCtx();
     const db = await ctx.db.read();
     const backup = {
-      app: "SIT",
+      app: "ITNSA",
       kind: "backup",
       version: 1,
       exportedAt: new Date().toISOString(),

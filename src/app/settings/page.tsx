@@ -308,13 +308,13 @@ function UserCodeSection({ code, setMsg }: { code: string; setMsg: (m: { ok: boo
         </button>
       </div>
       <p className="text-xs leading-relaxed text-muted">
-        WSC처럼 허용된 사람만 쓰는 메뉴가 필요할 때 이 코드를 SIT 관리자에게 보내 주세요. 비밀번호가 아니라서 이 코드로 로그인할 수는 없어요.
+        WSC처럼 허용된 사람만 쓰는 메뉴가 필요할 때 이 코드를 ITNSA 관리자에게 보내 주세요. 비밀번호가 아니라서 이 코드로 로그인할 수는 없어요.
       </p>
     </section>
   );
 }
 
-/** claude.ai 커넥터: Claude가 대화 중에 SIT 기록을 읽고, 답을 바로 저장하게 */
+/** claude.ai 커넥터: Claude가 대화 중에 ITNSA 기록을 읽고, 답을 바로 저장하게 */
 function ConnectorSection({
   path,
   onChange,
@@ -332,7 +332,7 @@ function ConnectorSection({
 
   async function act(action: "connector-create" | "connector-delete") {
     if (action === "connector-create" && path && !confirm("새 주소를 만들면 지금 주소는 바로 끊겨요. claude.ai에도 새 주소를 다시 넣어야 해요. 만들까요?")) return;
-    if (action === "connector-delete" && !confirm("커넥터 주소를 지울까요? claude.ai에서 SIT를 더 쓸 수 없게 돼요.")) return;
+    if (action === "connector-delete" && !confirm("커넥터 주소를 지울까요? claude.ai에서 ITNSA를 더 쓸 수 없게 돼요.")) return;
     setBusy(true);
     try {
       const c = await api<Current>("/api/settings", { method: "POST", body: { action } });
@@ -364,8 +364,8 @@ function ConnectorSection({
         </span>
       </div>
       <p className="text-sm leading-relaxed text-muted">
-        claude.ai에 SIT를 연결하면 Claude가 답한 뒤 <b className="text-ink">바로 SIT 기록에 저장</b>해요 (복사·붙여넣기 필요 없음). Claude에게
-        &quot;SIT에 저장해&quot;, &quot;SIT FHRP 내용으로 문제 내줘&quot;처럼 말하면 돼요.
+        claude.ai에 ITNSA를 연결하면 Claude가 답한 뒤 <b className="text-ink">바로 ITNSA 기록에 저장</b>해요 (복사·붙여넣기 필요 없음). Claude에게
+        &quot;ITNSA에 저장해&quot;, &quot;ITNSA FHRP 내용으로 문제 내줘&quot;처럼 말하면 돼요.
       </p>
 
       {path ? (
@@ -385,14 +385,14 @@ function ConnectorSection({
               열기
             </li>
             <li>
-              <b>사용자 지정 커넥터 추가</b> → 이름 <b>SIT</b>, 주소 칸에 붙여넣기 → <b>추가</b>
+              <b>사용자 지정 커넥터 추가</b> → 이름 <b>ITNSA</b>, 주소 칸에 붙여넣기 → <b>추가</b>
             </li>
             <li>
-              Claude 대화창 <b>+</b> → 커넥터에서 <b>SIT</b>가 켜져 있는지 확인
+              Claude 대화창 <b>+</b> → 커넥터에서 <b>ITNSA</b>가 켜져 있는지 확인
             </li>
           </ol>
           <p className="rounded-lg bg-warn-soft px-3 py-2 text-xs leading-relaxed text-warn">
-            이 주소는 비밀번호와 같아요. 주소를 아는 사람은 내 SIT 기록을 읽고 쓸 수 있으니 다른 곳에 올리지 마세요. 새어 나갔다면 <b>새 주소 만들기</b>로
+            이 주소는 비밀번호와 같아요. 주소를 아는 사람은 내 ITNSA 기록을 읽고 쓸 수 있으니 다른 곳에 올리지 마세요. 새어 나갔다면 <b>새 주소 만들기</b>로
             바꾸세요.
           </p>
           <div className="flex gap-2">

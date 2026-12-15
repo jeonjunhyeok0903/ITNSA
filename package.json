@@ -2,7 +2,7 @@
   "name": "sit",
   "version": "0.1.0",
   "private": true,
-  "description": "SIT - Study IT: AI 학습 · 플래시카드 · 서술형 퀴즈 · 날짜별 기록 · 노션 연동 · WSC 과제 생성기",
+  "description": "ITNSA - IT Network Systems Administration: AI 학습 · 플래시카드 · 서술형 퀴즈 · 날짜별 기록 · 노션 연동 · WSC 과제 생성기",
   "scripts": {
     "dev": "next dev",
     "prebuild": "node scripts/wsc-generator.mjs",

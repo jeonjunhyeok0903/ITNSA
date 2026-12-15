@@ -1,5 +1,7 @@
 # SIT (Study IT) 아이콘·로고
 
+> **2026-12-15: 서비스 이름이 ITNSA로 바뀌어 새 아이콘은 `brand/itnsa/`.** 이 폴더는 예전 시안으로만 남김.
+>
 > **2026-12-15: 사이트에서 쓰지 않음.** 주인 요청으로 로고를 예전 MySW의 굽이진 S 길(`src/components/Logo.tsx`·`src/app/icon.svg`·`src/app/pwa-icon`)로 되돌렸다. 이 폴더는 시안으로만 남김.
 
 서비스 이름 **SIT — Study IT** (IT네트워크시스템 기능반)의 아이콘. 기존 MySW 아이콘을 대신한다(2026-12-14). 같은 날 잠깐 정했던 이름 MIT(My IT)의 `brand/mit/`(M 모양)는 이것으로 바뀜.

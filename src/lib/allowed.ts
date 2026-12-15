@@ -14,4 +14,4 @@ export function isAllowedEmail(email: string | null | undefined) {
 }
 
 export const allowedHint = () => ALLOWED_DOMAINS.map((d) => `@${d}`).join(", ");
-export const notAllowedMessage = () => `SIT는 ${allowedHint()} 학교 계정으로만 가입·로그인할 수 있어요.`;
+export const notAllowedMessage = () => `ITNSA는 ${allowedHint()} 학교 계정으로만 가입·로그인할 수 있어요.`;

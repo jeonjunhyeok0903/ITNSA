@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <style>path{stroke:#4f46e5}@media (prefers-color-scheme:dark){path{stroke:#8b86ff}}</style>
-  <path d="M44 10C26 10 18 18 22 26s22 6 22 16-10 12-26 12" fill="none" stroke-width="9" stroke-linecap="round"/>
+  <style>.m{stroke:#4f46e5;fill:none}.n{fill:#4f46e5}@media (prefers-color-scheme:dark){.m{stroke:#8b86ff}.n{fill:#8b86ff}}</style>
+  <path class="m" d="M16 50V14l32 36V14" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle class="n" cx="16" cy="50" r="8"/><circle class="n" cx="16" cy="14" r="8"/><circle class="n" cx="48" cy="50" r="8"/><circle class="n" cx="48" cy="14" r="8"/>
 </svg>

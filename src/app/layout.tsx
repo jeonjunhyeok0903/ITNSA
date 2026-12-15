@@ -7,19 +7,19 @@ import { MobileNav, Sidebar } from "@/components/Sidebar";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SIT — Study IT",
+  title: "ITNSA — IT Network Systems Administration",
   description: "AI와 함께 공부하고, 플래시카드로 외우고, 서술형 퀴즈로 확인하는 나만의 학습 공간",
-  applicationName: "SIT",
-  appleWebApp: { capable: true, title: "SIT", statusBarStyle: "default" },
+  applicationName: "ITNSA",
+  appleWebApp: { capable: true, title: "ITNSA", statusBarStyle: "default" },
   openGraph: {
     type: "website",
-    siteName: "SIT — Study IT",
-    title: "SIT — Study IT",
+    siteName: "ITNSA — IT Network Systems Administration",
+    title: "ITNSA — IT Network Systems Administration",
     description: "AI와 함께 공부하고, 플래시카드로 외우고, 서술형 퀴즈로 확인하는 IT네트워크시스템 학습 공간",
     locale: "ko_KR",
-    images: [{ url: "/pwa-icon/512", width: 512, height: 512, alt: "SIT" }],
+    images: [{ url: "/pwa-icon/512", width: 512, height: 512, alt: "ITNSA" }],
   },
-  // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다 (로고 = Logo.tsx의 S 길)
+  // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다 (로고 = Logo.tsx의 점 네 개를 이은 N)
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },

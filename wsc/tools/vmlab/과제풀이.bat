@@ -1,8 +1,8 @@
 @echo off
-rem SIT WSC lab launcher - put this file in a folder with the task files and double-click (ASCII only on purpose)
-title SIT WSC lab
+rem ITNSA WSC lab launcher - put this file in a folder with the task files and double-click (ASCII only on purpose)
+title ITNSA WSC lab
 set "RUN="
-rem search order: WSC_HOME (SIT folder or its wsc folder), next to this file, Desktop, one folder below Desktop
+rem search order: WSC_HOME (SIT repo folder or its wsc folder), next to this file, Desktop, one folder below Desktop
 rem folder names: SIT\wsc, SIT-main\wsc (ZIP) since 2026-12-14, old names 2027_WSC, 2027_WSC-main
 if defined WSC_HOME if exist "%WSC_HOME%\tools\vmlab\run.ps1" set "RUN=%WSC_HOME%\tools\vmlab\run.ps1"
 if defined WSC_HOME if not defined RUN if exist "%WSC_HOME%\wsc\tools\vmlab\run.ps1" set "RUN=%WSC_HOME%\wsc\tools\vmlab\run.ps1"
