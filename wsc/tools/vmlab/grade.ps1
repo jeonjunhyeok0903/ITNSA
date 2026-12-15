@@ -101,6 +101,8 @@ function RunPart($no, $pt, [int]$k) {
   $report.Add(''); $report.Add("===== $($no)번 · 장비: $(if ($dev) { $dev } else { '?' }) =====")
   if (-not $pt.cmds.Count) { $report.Add('(명령 없음 — 화면 확인)'); return @{ r = '화면'; miss = @() } }
   $h = $P.hosts | Where-Object { $_.name -eq $dev } | Select-Object -First 1
+  # 채점 장비는 위에서 짧은 이름으로 잘랐으므로 계획의 장비 이름이 FQDN(fw.skill39.net)이어도 찾는다
+  if (-not $h -and $dev) { $h = $P.hosts | Where-Object { ($_.name -split '\.')[0] -eq $dev } | Select-Object -First 1 }
   # Hyper-V 안의 VM이면 부모 VM에서 PowerShell Direct로 실행
   $vmn = ''; if ($h -and $h.template -eq 'hyperv') { $vmn = $h.name; $h = $P.hosts | Where-Object { $_.name -eq $h.parent } | Select-Object -First 1 }
   # CML 장비(3과제): cml.js가 남긴 관리 주소로 telnet
