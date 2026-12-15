@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 서비스×난이도 블록 실행 검증: 모범답안대로 실제 서비스를 구성하고 채점스크립트를 그대로 실행해 '# 기대:'와 대조한다.
-//   node tools/blocks_test.js [seed 개수=3] [--service dns,web,pki]   (--service 없으면 dns — 예전과 같음)
+//   node tools/blocks_test.js [seed 개수=3] [--service dns,web,pki,mail]   (--service 없으면 dns — 예전과 같음)
 //   node tools/blocks_test.js 3 --service pki --pki-base <빈 폴더>     (PKI만: 컨테이너 밖에서도 그 폴더 안에만 씀)
 //   node tools/blocks_test.js 2 --service compose                      (복합 과제: named + openssl + apache2를 한 컨테이너에서)
 //   node tools/blocks_test.js --dry-compose [seed] [하|중|상]          (실행하지 않고 바꾼 답안 명령·채점 명령만 출력 — 어디서나)
@@ -15,7 +15,10 @@
 //   웹 = apache2·curl·openssl, WEB 127.0.0.2·CLI 127.0.0.4(curl --interface로 출발 주소 지정), systemctl 대신 apache2ctl.
 //   /etc/apache2·/etc/ssl/web·Document root를 지우고 다시 쓰므로 컨테이너(/.dockerenv) 안에서만 돈다(WSC_BLOCKS_TEST_FORCE=1이면 강제)
 //   PKI = openssl, 기본 경로 /etc/ssl/<기관>-RootCA·SubCA(컨테이너 안에서만) 또는 --pki-base 폴더
+//   메일: 2026-12-15 PC VMware의 Debian 13.2 VM 한 대, seed 3개 → 26/26 (postfix 3.10.5 · dovecot 2.4.1 · curl 8.14.1). 학교 서버·여러 대 VM 랩은 아직
 //   확인하지 않는 것: apt 설치·systemctl·여러 VM 사이 통신(한 컨테이너 안 루프백 주소로 대신함)
+//   메일 = postfix·dovecot-imapd·curl·openssl. MAIL 10.255.39.25·CLI 10.255.39.200을 lo에 붙인다 — 127.0.0.x면 mynetworks(127.0.0.0/8)에 들어가
+//   "외부 중계 차단"을 시험할 수 없다. /etc/postfix·/etc/dovecot·/etc/aliases·/etc/ssl/mail과 과제 사용자(minsu 등)를 지우고 다시 만든다(끝나면 설치 직후로 되돌림)
 'use strict';
 const fs = require('fs'), os = require('os'), path = require('path');
 const { spawn, spawnSync } = require('child_process');
@@ -244,6 +247,75 @@ async function testPki(seeds, check, pkiBase) {
   reset(render('pki', '상', 1, ov).files['모범답안.md']);
 }
 
+// ── 메일(Postfix + Dovecot) ── MAIL·CLI를 lo에 붙인 주소 두 개로 대신한다
+const MIPS = { net: '10.255.39', mail: '10.255.39.25', cli: '10.255.39.200' };
+const MAIL_ORIG = '/root/wsc-mail.orig';
+const MAIL_STOP = 'systemctl stop postfix dovecot 2>/dev/null || { postfix stop; doveadm stop; } >/dev/null 2>&1; true';
+// 짧은 시간에 여러 번 다시 시작하므로 systemd 시작 횟수 제한을 풀고, systemd가 없으면(컨테이너) 직접 띄운다. 뜰 때까지 잠깐 기다림
+const mailFix = b => b.replace(/^systemctl restart (postfix(?: dovecot)?)$/gm, (_, s) =>
+  `if [ -d /run/systemd/system ]; then systemctl reset-failed ${s}; systemctl restart ${s}; else postfix stop; postfix start; ${/dovecot/.test(s) ? 'doveadm stop; sleep 1; dovecot' : 'true'}; fi; sleep 1`);
+const mailHost = (host, c) => c.replace(/\bcurl /g, `curl --interface ${host === 'MAIL' ? MIPS.mail : MIPS.cli} `);
+function mailReset(md) {
+  sh(MAIL_STOP);
+  if (!fs.existsSync(MAIL_ORIG)) sh(`mkdir ${MAIL_ORIG} && cp -a /etc/postfix /etc/dovecot /etc/aliases ${MAIL_ORIG}/`); // 첫 호출 = 설치 직후 상태
+  const users = [...new Set([...md.matchAll(/^useradd .* (\S+)$/gm)].map(m => m[1]))], bins = [...new Set(md.match(/\/usr\/local\/bin\/\w+-reply\.sh/g) || [])];
+  sh(`rm -rf /etc/postfix /etc/dovecot /etc/ssl/mail ${bins.join(' ')}; cp -a ${MAIL_ORIG}/postfix ${MAIL_ORIG}/dovecot ${MAIL_ORIG}/aliases /etc/; newaliases; postsuper -d ALL; for u in ${users.join(' ')}; do userdel -r $u; rm -f /var/mail/$u; done`, 60000);
+}
+async function testMail(seeds, check) {
+  if (!inContainer()) { check('메일: 컨테이너 안에서만 실행(/etc/postfix·/etc/dovecot를 지우고 다시 씀) — tools/blocks_docker_README.md', false); return; }
+  for (const ip of [MIPS.mail, MIPS.cli]) spawnSync('ip', ['addr', 'add', `${ip}/32`, 'dev', 'lo']);
+  const L = n => ({ name: n, files: s => render('mail', n, s, MIPS).files });
+  // installed = 답안 없이 패키지 기본 설정으로 서비스만 켠 상태(기본값만으로 점수가 나는 항목이 없는지)
+  const run = (seed, ansLv, gradeLv, mutate, installed) => {
+    const g = L(gradeLv).files(seed), a = ansLv && L(ansLv).files(seed);
+    mailReset(g['모범답안.md']);
+    if (installed) sh(mailFix('systemctl restart postfix dovecot'));
+    const errs = a ? applyAnswer(a['모범답안.md'], { fix: mailFix, mutate }) : [];
+    const r = gradeLocal(g['채점스크립트.txt'], mailHost);
+    r.errs = errs;
+    return r;
+  };
+  const N = 12, only = (...xs) => Array.from({ length: N }, (_, i) => (xs.includes(i + 1) ? 'X' : 'O')).join('');
+  try {
+    for (let seed = 1; seed <= seeds; seed++) for (const level of ['하', '중', '상']) {
+      const r = run(seed, level, level);
+      check(`메일 seed ${seed} 난이도 ${level}: 정답 → ${mark(r)}`, r.every(x => x.ok), whyLocal(r));
+    }
+    let r = run(1, null, '상');
+    check(`메일 서버 꺼짐 → ${mark(r)} (전부 X여야 함)`, r.every(x => !x.ok), whyLocal(r));
+    r = run(1, null, '상', null, true);
+    check(`메일 설치만 하고 기본 설정 → ${mark(r)} (전부 X여야 함)`, r.every(x => !x.ok), whyLocal(r));
+    r = run(1, '하', '상');
+    check(`메일 '하' 답안으로 '상' 채점 → ${mark(r)} (1~4 O, 나머지 X)`, mark(r) === 'OOOOXXXXXXXX', whyLocal(r));
+    r = run(1, '중', '상');
+    check(`메일 '중' 답안으로 '상' 채점 → ${mark(r)} (1~8 O, 9~12 X)`, mark(r) === 'OOOOOOOOXXXX', whyLocal(r));
+    // 하나씩 틀린 답안(난이도 상): [이름, 파일 경로 또는 'sh', 바꿀 곳, 바꾼 글자, X가 될 번호]
+    const wrong = [
+      ['서버 이름이 틀린', 'main.cf', /^myhostname = .*$/m, 'myhostname = other.example.org', [1]],
+      ['Maildir를 안 쓴(mbox)', 'main.cf', /^home_mailbox = .*\n/m, '', [2, 3, 6, 9, 12]],
+      ['중계를 연', 'main.cf', /^mynetworks = .*$/m, `mynetworks = 127.0.0.0/8 ${MIPS.net}.0/24`, [4]],
+      ['SMTP가 기본 인증서를 쓴', 'main.cf', /^smtpd_tls_cert_file = .*\nsmtpd_tls_key_file = .*$/m, 'smtpd_tls_cert_file = /etc/ssl/certs/ssl-cert-snakeoil.pem\nsmtpd_tls_key_file = /etc/ssl/private/ssl-cert-snakeoil.key', [5]],
+      ['587 암호화를 강제 안 한', 'sh', /smtpd_tls_security_level=encrypt/, 'smtpd_tls_security_level=may', [7]],
+      ['587을 may + 평문 로그인 금지로 막은(다른 방법의 정답)', 'sh', /smtpd_tls_security_level=encrypt/, "smtpd_tls_security_level=may' 'submission/inet/smtpd_tls_auth_only=yes", []],
+      ['587 인증을 안 본', 'sh', /smtpd_relay_restrictions=permit_sasl_authenticated,reject'\n(.*)smtpd_recipient_restrictions=permit_sasl_authenticated,reject'/, "smtpd_relay_restrictions=reject_unauth_destination'\n$1smtpd_recipient_restrictions=permit'", [7]],
+      ['IMAP이 기본 인증서를 쓴', 'dovecot.conf', /cert_file = .*\n {2}key_file = .*$/m, 'cert_file = /etc/dovecot/private/dovecot.pem\n  key_file = /etc/dovecot/private/dovecot.key', [8]],
+      ['IMAP 평문 로그인을 허용한', 'dovecot.conf', /^ssl_server \{$/m, 'auth_allow_cleartext = yes\nssl = yes\nssl_server {', [8]],
+      ['별칭에 한 명만 넣은', 'aliases', /^(\w+: \w+), \w+$/m, '$1', [9]],
+      ['크기 제한이 없는', 'main.cf', /^message_size_limit = .*\n/m, '', [10]],
+      ['제목 차단이 없는', 'main.cf', /^header_checks = .*\n/m, '', [11]],
+      ['자동 회신 제목에 Re:가 없는', '-reply.sh', /Subject: Re: /, 'Subject: ', [12]],
+    ];
+    for (const [name, file, from, to, xs] of wrong) {
+      let hit = 0; // 바꿀 곳을 못 찾으면 정답을 그대로 시험하는 셈이 되므로 실패로 본다
+      r = run(1, '상', '상', (k, b) => ((file === 'sh' ? k === 'sh' : k.endsWith(file)) && from.test(b) ? (hit++, b.replace(from, to)) : b));
+      check(`메일 ${name} ${xs.length ? '오답' : '답안'} → ${mark(r)} (${xs.length ? xs.join('·') + '번만 X' : '전부 O여야 함'})`, hit > 0 && mark(r) === only(...xs), whyLocal(r));
+    }
+  } finally {
+    mailReset(L('상').files(1)['모범답안.md']);
+    for (const ip of [MIPS.mail, MIPS.cli]) spawnSync('ip', ['addr', 'del', `${ip}/32`, 'dev', 'lo']);
+  }
+}
+
 // ── 복합 과제(tools/compose.js) ── Debian 13.2 VM 한 대에서 13/14(2026-12-13) → 시험 결함 고친 뒤 병합 뒤 14/14(팀 보고)
 // 장비를 한 컨테이너의 루프백 주소로: NS1 .2 · NS2 .3 · CLI .4 · WEB .5 · CA .6 (named는 DNS 시험처럼 장비별 폴더에서 띄움)
 // 모범답안 "## 가-…"(DNS) = 파일만 모아 named 두 대 + CLI /etc/resolv.conf, "## 나-…·다-…"(PKI·웹) = 실제 경로에 적용(scp → cp, systemctl → apache2ctl)
@@ -365,9 +437,9 @@ function dryCompose(seed, level) {
   const pkiBase = opt('--pki-base');
   let fail = 0;
   const check = (name, cond, detail) => { console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}`); if (!cond) { fail++; if (detail) console.log(detail); } };
-  const T = { dns: testDns, web: testWeb, compose: testCompose, pki: (n, c) => testPki(n, c, pkiBase && path.resolve(pkiBase).replace(/\\/g, '/')) };
+  const T = { dns: testDns, web: testWeb, mail: testMail, compose: testCompose, pki: (n, c) => testPki(n, c, pkiBase && path.resolve(pkiBase).replace(/\\/g, '/')) };
   for (const s of services) {
-    if (!T[s]) { check(`알 수 없는 서비스 ${s} (dns·web·pki·compose)`, false); continue; }
+    if (!T[s]) { check(`알 수 없는 서비스 ${s} (dns·web·pki·mail·compose)`, false); continue; }
     console.log(`\n== ${s} ==`);
     await T[s](seeds, check);
   }

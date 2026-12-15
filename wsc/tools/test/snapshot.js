@@ -4,7 +4,7 @@
 //   저장하는 것
 //     packages.json·packages_none.json  랜덤 패키지(1~3과제 × seed 1~N) 뽑힘·해시·(a)~(d) 판정 — 기본 모드 / --vm-target none
 //     report.md·report_none.md           quality_report.js 보고서 그대로(compare.js가 지표 차이를 뽑음)
-//     blocks.json                        서비스 블록(dns·web·pki) × 하·중·상 × seed 1~100, 복합 과제 × 하·중·상 × seed 1~100 출력 해시
+//     blocks.json                        서비스 블록(dns·web·pki·mail) × 하·중·상 × seed 1~100, 복합 과제 × 하·중·상 × seed 1~100 출력 해시
 //     map.json                           모듈 × 채점 항목 연결(기출마다 모듈끼리 경쟁 together / 모듈 하나씩 single)
 //     meta.json                          커밋·시각·옵션
 //   시간: 패키지 두 모드를 동시에 돌려 이 PC 기준 약 4~5분(--no-packages면 수 초)
