@@ -11,6 +11,7 @@
     "typecheck": "node scripts/wsc-generator.mjs && tsc --noEmit",
     "wsc:generator": "node scripts/wsc-generator.mjs",
     "private": "node scripts/private.mjs",
+    "test:practice": "node scripts/test-practice.mjs",
     "sync:cm": "node scripts/sync-cm.mjs"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // 기출 과제지 "시스템 구성표"에서 호스트별 IP 추출 → data/hosts.json
-// 사용법: node tools/hosts.js [--show 2024-1]
+// 사용법: node tools/hosts.js [--show 2024-1] [--only 2018-1,2019-4-서울]   (--only: 그 기출만 다시 만들고 나머지는 기존 hosts.json 값 그대로)
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -63,15 +63,19 @@ function role(name) {
   return 'server';
 }
 
-const out = {};
-for (const t of cat.tasks.filter(x => x.generator !== false)) {
+const tasks = require('./units')(cat), file = path.join(ROOT, 'data/hosts.json');
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1].split(',') : null;
+if (only) for (const x of only) if (!tasks.some(t => t.id === x)) throw new Error(`--only: 없는 기출 ${x}`);
+const out = {}, old = only ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+for (const t of tasks) {
+  if (only && !only.includes(t.id)) { if (old[t.id]) out[t.id] = old[t.id]; continue; }
   let hosts = manual[t.id] || (t.section === 4 ? [] : parse(text(t.task)));
   hosts = hosts.map(h => Object.assign({ fqdn: '', ip4: [], ip6: [], dhcp: false }, h, { role: h.role || role(h.name) }));
   out[t.id] = hosts;
 }
-fs.writeFileSync(path.join(ROOT, 'data/hosts.json'), JSON.stringify(out, null, 1), 'utf8');
+fs.writeFileSync(file, JSON.stringify(out, null, 1), 'utf8');
 const show = process.argv.indexOf('--show');
-const ids = show > 0 ? [process.argv[show + 1]] : Object.keys(out);
+const ids = show > 0 ? [process.argv[show + 1]] : only || Object.keys(out);
 for (const id of ids) {
   console.log(`== ${id} (${out[id].length})${manual[id] ? ' [수동]' : ''}`);
   if (show > 0 || out[id].length < 40) console.log('  ' + out[id].map(h => `${h.name}<${h.role[0]}>${h.ip4.join(',')}${h.dhcp ? ' DHCP' : ''}`).join(' | '));

@@ -5,7 +5,9 @@
 //   modules.js 가 .mod.txt 를 읽어 모듈에 표를 붙이고, package-core.js 가 기출과 같은 표로 다시 그린다.
 // 지원: .hwp(HWP 5.x) .hwpx .docx .pdf(pdftotext -bbox-layout 좌표로 표 추정)
 // 사용법: node tools/doctables.js            → data/catalog.json 의 과제지(+채점지) 전부
-//         node tools/doctables.js <파일>     → 표준출력(확인용)
+//         node tools/doctables.js --only 2018-1,2019-2 → 그 기출만(나머지 corpus는 건드리지 않음)
+//         node tools/doctables.js <파일> [--keep-red]  → 표준출력(확인용)
+// 카탈로그에 keepRed: true인 기출(2018 — 적색이 정정·강조)은 적색도 본문으로 읽는다
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -17,7 +19,8 @@ const ROOT = path.resolve(__dirname, '..');
 const SRC = require('./originals')(); // 기출 원본 폴더(tools/originals.js)
 
 // ───── 적색(무시 대상) 판별 — extract.js 와 같은 기준 ─────
-const isRedRGB = (r, g, b) => r >= 0xb0 && g <= 0x70 && b <= 0x70;
+let keepRed = process.argv.includes('--keep-red');
+const isRedRGB = (r, g, b) => !keepRed && r >= 0xb0 && g <= 0x70 && b <= 0x70;
 const isRedHex = hex => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || ''); return !!m && isRedRGB(parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)); };
 
 // ───── 공통: 문서 빌더 (본문 줄 + 중첩 표) ─────
@@ -365,15 +368,18 @@ function srcPath(rel) {
 (async () => {
   const a = process.argv.slice(2);
   if (a[0] === '--json' && a[1]) { const r = await parse(path.resolve(a[1])); process.stdout.write(JSON.stringify(r)); return; } // vmlab/plan.js가 과제지 PDF 구성표를 읽을 때
-  if (a[0]) {
+  if (a[0] && a[0] !== '--only') {
     const r = await parse(path.resolve(a[0]));
     console.log(r.lines.join('\n'));
     r.tables.forEach((t, k) => { if (!t) return; console.log(`\n--- 표 ${k}`); for (const row of t.rows) console.log(row.map(c => c === null ? '·' : `${c.t.replace(/\n/g, '⏎')}${c.rs > 1 ? `[r${c.rs}]` : ''}${c.cs > 1 ? `[c${c.cs}]` : ''}`).join(' | ')); });
     return;
   }
   const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
-  for (const t of cat.tasks.filter(x => x.generator !== false)) {
-    for (const rel of [t.task, t.grading].filter(Boolean)) {
+  const only = a[0] === '--only' ? String(a[1] || '').split(',').filter(Boolean) : null;
+  if (only && !only.length) { console.error('--only 뒤에 기출 번호(예: 2018-1,2019-2)를 적으세요'); process.exit(1); }
+  for (const t of cat.tasks.filter(x => x.generator !== false && (!only || only.includes(x.id)))) {
+    keepRed = !!t.keepRed;
+    for (const rel of [...new Set([t.task, t.grading, ...(t.parts || []).map(p => p.task)])].filter(Boolean)) {
       const f = srcPath(rel);
       if (!f) { console.log('없음  ', rel); continue; }
       try {
