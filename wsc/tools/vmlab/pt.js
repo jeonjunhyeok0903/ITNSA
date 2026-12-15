@@ -83,6 +83,13 @@ function vlanDat(body, lines) {
   // "license boot module c2900 technology-package uck9" → 재부팅 없이 켜진 상태로(공식 솔루션 파일의 값: CURRENT_BOOT 2, NEXT_REBOOT 2, Active, In Use)
   //   (PT는 라이선스가 꺼져 있으면 파일을 열 때 telephony-service 같은 줄을 버린다)
   for (const l of lines) {
+    const ie = l.match(/^license boot level (\S+)/); // IE-2000: 기본 lanbase에는 l2nat 명령이 없다. 라이선스는 하나만 켜지고 명령 묶음 이름도 바뀐다(PT 샘플 l2nat_portChannel.pkt의 값)
+    if (ie && /<TECHNOLOGY>ie2k</.test(body)) {
+      body = body.replace(/<LICENSE>([\s\S]*?)<\/LICENSE>/g, (all, t) => { const n = (t.match(/<FEATURE_NAME>([^<]*)</) || [])[1]; if (!n) return all; const on = n === ie[1];
+        return `<LICENSE>${t.replace(/<CURRENT_BOOT>[^<]*</, `<CURRENT_BOOT>${on ? 2 : 1}<`).replace(/<NEXT_REBOOT>[^<]*</, `<NEXT_REBOOT>${on ? 2 : 0}<`).replace(/<LICENSE_STATE>[^<]*</, `<LICENSE_STATE>Active, ${on ? 'In Use' : 'Not in Use, EULA accepted'}<`)}</LICENSE>`; });
+      body = body.replace(/(<CURRENT_COMMAND_SET>2000_[\d.]+_EY)[^<]*</, (all, p) => `${p}${ie[1] === 'enhancedlanbase' ? '_enhancedlanbase' : ''}<`);
+      continue;
+    }
     const m = l.match(/^license boot module \S+ technology-package (\S+)/); if (!m) continue;
     body = body.replace(/<LICENSE>([\s\S]*?)<\/LICENSE>/g, (all, t) => !new RegExp(`<FEATURE_NAME>${m[1]}</FEATURE_NAME>`).test(t) ? all
       : `<LICENSE>${t.replace(/<CURRENT_BOOT>[^<]*</, '<CURRENT_BOOT>2<').replace(/<NEXT_REBOOT>[^<]*</, '<NEXT_REBOOT>2<').replace(/<LICENSE_STATE>[^<]*</, '<LICENSE_STATE>Active, In Use<')}</LICENSE>`);
@@ -165,35 +172,39 @@ function build() {
 function grade() {
   const f = opt('pkt'), sc = opt('script'), out = path.resolve(opt('out') || '.');
   // 활동 파일(.pka)은 파일 안의 채점 항목으로 채점한다
-  if (PKA.isActivity(decode(fs.readFileSync(f)))) { PKA.report(f, out); if (!sc || !fs.existsSync(sc)) return; console.log(''); }
-  const cs = configs(decode(fs.readFileSync(f)));
-  // running-config + vlan.dat(VLAN 이름·VTP — PT는 running-config에 안 씀)
-  const cfgOf = d => { const x = cs.find(c => c.name.toLowerCase() === (d || '').toLowerCase()); return x && (x.config || x.extra) ? [x.config, x.extra].filter(Boolean).join('\n').replace(/[ \t]+$/gm, '') : null; }; // PT는 일부 줄 끝에 공백을 남김
+  const xml = decode(fs.readFileSync(f));
+  if (PKA.isActivity(xml)) { PKA.report(f, out); if (!sc || !fs.existsSync(sc)) return; console.log(''); }
+  let cs = []; PKA.mapCurrent(xml, c => { cs = configs(c); return c; }); // .pka는 현재 네트워크만(초기·정답 네트워크에도 같은 이름 장비가 있다)
+  const scr = PKA.screens(xml); // PC·서버·공유기 화면 설정(```pt 명령과 같은 글)
+  for (const n in scr) { const x = cs.find(c => c.name === n); if (x) x.extra = [x.extra, scr[n]].filter(Boolean).join('\n'); else cs.push({ name: n, config: '', extra: scr[n] }); }
+  // running-config + vlan.dat(VLAN 이름·VTP — PT는 running-config에 안 씀) + 화면 설정
+  const cfgOf = d => { const x = cs.find(c => c.name.toLowerCase() === (d || '').toLowerCase()); return x ? [x.config, x.extra].filter(Boolean).join('\n').replace(/[ \t]+$/gm, '') : null; }; // PT는 일부 줄 끝에 공백을 남김
   // 블록: # N번 / # 배점: / # 장비: A, B / # 기대: (첫 장비) / ## 장비 B → 그 뒤 # 기대:는 B 것 (3과제 grade.ps1과 같은 형식)
   const blocks = []; let cur = null, sec = null;
   for (const l of fs.readFileSync(sc, 'utf8').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n')) {
     let m;
     if ((m = l.match(/^#\s*(\d+)번/))) { cur = { no: m[1], devs: [], cmds: [], secs: [], score: 1 }; sec = null; blocks.push(cur); continue; }
     if (!cur) continue;
-    if ((m = l.match(/^##\s*(?:장비\s*:?\s*)?(\S+)\s*$/))) { sec = { dev: m[1], expect: [] }; cur.secs.push(sec); continue; }
+    if ((m = l.match(/^##\s*(?:장비\s*:?\s*)?(\S+)\s*$/) || l.match(/^##\s*(\S.*?)\s*$/)) && (!/ /.test(m[1]) || cs.some(c => c.name === m[1]))) { sec = { dev: m[1], expect: [] }; cur.secs.push(sec); continue; }
     if ((m = l.match(/^#\s*장비\s*:\s*(.+)$/))) { cur.devs = m[1].split(/[,/ ]+/).map(x => x.trim()).filter(Boolean); continue; }
     if ((m = l.match(/^#\s*기대\s*:\s*(.+)$/))) { if (!sec) { sec = { dev: cur.devs[0] || null, expect: [] }; cur.secs.push(sec); } sec.expect.push(m[1].trim()); continue; }
     if ((m = l.match(/^#\s*없음\s*:\s*(.+)$/))) { if (!sec) { sec = { dev: cur.devs[0] || null, expect: [] }; cur.secs.push(sec); } sec.expect.push('!' + m[1].trim()); continue; }
     if ((m = l.match(/^#\s*배점\s*:\s*([\d.]+)/))) { cur.score = +m[1]; continue; }
     if (l.trim() && !/^\s*#/.test(l)) cur.cmds.push(l);
   }
-  const rep = [`# ${path.basename(f)} 채점 출력 (${new Date().toLocaleString('ko-KR')})`, '# Packet Tracer 파일의 장비별 running-config(+vlan.dat) 기준 판정 (show 결과가 필요한 항목은 PT에서 직접 확인)'];
+  const rep = [`# ${path.basename(f)} 채점 출력 (${new Date().toLocaleString('ko-KR')})`, '# Packet Tracer 파일의 장비별 running-config(+vlan.dat·PC/서버 화면 설정) 기준 판정 (show 결과가 필요한 항목은 PT에서 직접 확인)'];
   const sum = [`# ${path.basename(f)} 채점 요약  O=맞음 X=틀림 -=판정 없음 수동=직접 확인`]; let tot = 0, got = 0, man = 0;
   for (const b of blocks) {
     tot += b.score; const devs = b.secs.length ? b.secs.map(x => x.dev) : b.devs;
     rep.push('', `===== ${b.no}번 · 장비: ${devs.join(', ') || '?'} =====`, ...b.cmds.map(x => `(채점 명령) ${x}`));
     let r, miss = [];
-    if (!b.secs.length) { r = '-'; man++; rep.push('(기대 줄 없음 — PT에서 직접 확인)'); }
+    if (!b.secs.some(s => s.expect.length)) { r = '-'; // 기대 줄이 없으면 맞음으로 세지 않는다(장비 구역만 있는 번호 포함)
+      man++; rep.push('(기대 줄 없음 — PT에서 직접 확인)'); }
     else {
       let noCfg = false;
       for (const s of b.secs) {
         const c = cfgOf(s.dev); rep.push(`--- ${s.dev}`);
-        if (!c) { noCfg = true; rep.push('(파일에서 이 장비의 설정을 찾지 못함)'); continue; }
+        if (c === null) { noCfg = true; rep.push('(파일에 이 장비가 없음)'); continue; }
         for (const e of s.expect) { const neg = e.startsWith('!'), re = neg ? e.slice(1) : e; const ok = new RegExp(re, 'im').test(c) !== neg; if (!ok) miss.push(`${s.dev}: ${e}`); rep.push(`${ok ? '  ✓' : '  ✗'} ${e}`); }
       }
       r = noCfg ? '수동' : miss.length ? 'X' : 'O'; if (r === 'O') got += b.score; if (r === '수동') man++;
