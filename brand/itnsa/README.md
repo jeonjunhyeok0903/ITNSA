@@ -1,5 +1,7 @@
 # ITNSA 아이콘·로고
 
+> **2026-12-15: 사이트에서 쓰지 않음.** 주인 지시로 로고는 예전 MySW 때부터 쓰던 굽이진 S 길(`src/components/Logo.tsx`·`src/app/icon.svg`·`src/app/pwa-icon`)을 그대로 쓴다. 이 폴더는 시안으로만 남김.
+
 서비스 이름 **ITNSA — IT Network Systems Administration**(IT네트워크시스템 기능반, https://itnsa.vercel.app)의 아이콘. 2026-12-15 이름이 SIT → ITNSA로 바뀌면서 새로 그렸다(예전 MySW의 굽이진 S 길·`brand/sit/`의 S 시안 대신).
 
 - 모양: 네트워크 구성도처럼 장비(점) 네 개를 선으로 이은 **N**(Network). 16px에서도 점과 선이 보이게 굵게.
