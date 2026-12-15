@@ -11,8 +11,6 @@ IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 �
 |---|---|---|
 | `src/`·`public/`·`scripts/`·`supabase/` | 웹 사이트(Next.js, Vercel 배포) | 이 README, `DEPLOY.md` |
 | `wsc/` | 기능경기대회 과제 생성기·출제 도구·풀이 랩(예전 `2027_WSC`) | `wsc/README.md`, `wsc/CLAUDE.md`, `wsc/CONTRIBUTING.md` |
-| `brand/itnsa/` | 쓰지 않는 N 로고 시안(사이트 로고는 예전 MySW의 S 길 — `src/components/Logo.tsx`·`src/app/icon.svg`) | `brand/itnsa/README.md` |
-| `brand/sit/` | 쓰지 않는 예전 SIT 아이콘 시안 | `brand/sit/README.md` |
 
 ### 비공개 자료 (SIT-private)
 이 저장소는 공개다. 기출 원본과 그것을 그대로 옮긴 자료(공단 저작물일 수 있음), 2027 출제안, 풀이 기록, 빌드된 생성기는 **비공개 저장소 `jeonjunhyeok0903/SIT-private`**에 같은 경로로 들어 있고, 이 저장소의 `.gitignore`가 그 경로를 무시한다(목록: `scripts/private-paths.mjs` — `wsc/corpus`, `wsc/data`, `wsc/기출솔루션`, `wsc/analysis`, `wsc/tasks`, `wsc/solutions`, `wsc/기록`, `wsc/랜덤과제생성기.html`, `wsc/tools/generator/data.js`).
