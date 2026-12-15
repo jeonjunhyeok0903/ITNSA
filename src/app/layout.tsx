@@ -19,14 +19,13 @@ export const metadata: Metadata = {
     locale: "ko_KR",
     images: [{ url: "/pwa-icon/512", width: 512, height: 512, alt: "SIT" }],
   },
-  // icons를 직접 적으면 app/icon.svg·favicon.ico·apple-icon.png 자동 연결이 꺼지므로 모두 적는다 (원본 brand/sit/)
+  // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다 (로고 = Logo.tsx의 S 길)
   icons: {
     icon: [
-      { url: "/favicon.ico", sizes: "16x16 32x32 48x48" },
       { url: "/icon.svg", type: "image/svg+xml" },
       { url: "/pwa-icon/192", type: "image/png", sizes: "192x192" },
     ],
-    apple: "/apple-icon.png",
+    apple: "/pwa-icon/180",
   },
 };
 
