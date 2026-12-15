@@ -1,5 +1,5 @@
 # 학교 서버 랩의 서버 쪽 작업(libvirt) — kvm.js가 ssh로 이 글을 보내 sudo python3로 돌린다(서버에 이 파일을 남기지 않음)
-#   입력: 전역 JOB = {cmd: base|up|apply|grade|snapshot|revert|down|status, …}   출력: 진행 줄 + 마지막에 "@@RESULT <json>"
+#   입력: 전역 JOB = {cmd: base|up|apply|grade|exec|snapshot|revert|down|status, …}   출력: 진행 줄 + 마지막에 "@@RESULT <json>"
 #   게스트 제어 = QEMU 게스트 에이전트(virtio 채널) — 관리용 NIC가 없어 과제 구성이 그대로다(VMware의 vmrun과 같은 방식)
 #   지우는 것은 이름이 "wsc-lab-<과제>-"로 시작하는 VM, <dir>/lab/<과제>/ 폴더, 그 과제의 "wsc-…" 구간 네트워크뿐. 다른 VM(deb13-test 등)은 건드리지 않음
 import base64, hashlib, json, os, re, shutil, subprocess, sys, time
@@ -89,11 +89,13 @@ def need(h):
     return d
 
 
-def virt_install(name, disk, mem, nets, extra=()):
+def virt_install(name, disks, mem, nets, extra=()):
+    # 디스크는 SCSI — VMware 랩처럼 시스템 = sda, 추가 디스크 = sdb·sdc…
     # 화면 장치(VGA)가 없으면 데비안 클라우드 이미지의 GRUB이 되풀이 재시작한다(인수인계 카드 2) → vnc를 붙인다
     a = ['virt-install', '--connect', 'qemu:///system', '--name', name, '--memory', str(mem), '--vcpus', '1', '--cpu', 'host-passthrough',
-         '--import', '--os-variant', 'debian11', '--disk', 'path=%s,format=qcow2,bus=virtio' % disk, '--graphics', 'vnc,listen=127.0.0.1',
+         '--import', '--os-variant', 'debian11', '--controller', 'type=scsi,model=virtio-scsi', '--graphics', 'vnc,listen=127.0.0.1',
          '--channel', 'unix,target.type=virtio,target.name=org.qemu.guest_agent.0', '--noautoconsole', *extra]
+    for d in disks: a += ['--disk', 'path=%s,format=qcow2,bus=scsi' % d]
     for n in nets: a += ['--network', n]
     run(*a)
     return C.lookupByName(name)
@@ -155,7 +157,7 @@ def cmd_base():
     with open(tmp + '/meta-data', 'w') as f: f.write('instance-id: wsc-base\nlocal-hostname: debian\n')
     run('cloud-localds', tmp + '/seed.iso', tmp + '/user-data', tmp + '/meta-data')
     say('랩 이미지 만드는 중 (클라우드 이미지 부팅 → 정리 → 패키지 저장소)…')
-    dom = virt_install(name, disk, 1024, ['network=default,model=virtio'], ['--disk', 'path=%s/seed.iso,device=cdrom' % tmp])
+    dom = virt_install(name, [disk], 1024, ['network=default,model=virtio'], ['--disk', 'path=%s/seed.iso,device=cdrom' % tmp])
     if wait(dom, 420) < 0: die('게스트 에이전트 응답 없음 — 인터넷(apt) 확인. VM %s은 남겨 둠' % name)
     c, o = sh(dom, 'cloud-init status --wait >/dev/null; PW=%s; PKGS=%s\n' % (q(JOB['password']), q(' '.join(JOB['packages']))) + BASE_SH, 1200)
     if c: die('이미지 정리 실패(%d):\n%s\nVM %s은 남겨 둠' % (c, o[-1500:], name))
@@ -207,14 +209,16 @@ def cmd_up():
     for seg in JOB['segments']:
         n = netname(seg)
         try: net = C.networkLookupByName(n)
-        except ERR: net = C.networkDefineXML("<network ipv6='yes'><name>%s</name><bridge name='%s' stp='off' delay='0'/><mtu size='1400'/></network>" % (n, n))
+        except ERR: net = C.networkDefineXML("<network ipv6='yes'><name>%s</name><bridge name='%s' stp='off' delay='0'/></network>" % (n, n))
         if not net.isActive(): net.create()
         say('구간 %s = %s (바깥과 안 통함)' % (seg, n))
     os.makedirs(labdir(), exist_ok=True)
     for h in new:
         disk = '%s/%s.qcow2' % (labdir(), h['name'])
         run('qemu-img', 'create', '-q', '-f', 'qcow2', '-F', 'qcow2', '-b', BASE, disk, '20G')
-        virt_install(vm(h['name']), disk, h['mem'], ['network=%s,model=virtio,mac=%s' % (netname(n['segment']), mac(h['name'], i)) for i, n in enumerate(h['nics'])])
+        more = ['%s/%s-disk%d.qcow2' % (labdir(), h['name'], i + 1) for i in range(h['disks'])]
+        for f in more: run('qemu-img', 'create', '-q', '-f', 'qcow2', f, '%dG' % h['diskGB'])
+        virt_install(vm(h['name']), [disk] + more, h['mem'], ['network=%s,model=virtio,mac=%s' % (netname(n['segment']), mac(h['name'], i)) for i, n in enumerate(h['nics'])])
     bad = done = 0
     for h in hs:
         d = look(h['name'])
@@ -303,6 +307,11 @@ def cmd_grade():
         for c in p['cmds']: s += ["printf '%s\\n' " + q('$ ' + c), 'timeout %d bash -c %s </dev/null 2>&1' % (p['tmo'], q(c)), 'echo']
         out.append(sh(need(p['dev']), '\n'.join(s) + '\n', p['tmo'] * len(p['cmds']) + 20)[1])
     result({'out': out})
+
+
+def cmd_exec():
+    c, o = sh(need(JOB['host']), PRE.replace('set -e\n', '') + JOB['text'] + '\n', JOB['tmo'])
+    print(o.rstrip()); result({'code': c})
 
 
 def cmd_down():

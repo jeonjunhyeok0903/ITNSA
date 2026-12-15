@@ -70,7 +70,10 @@
     "cloudImage": "debian-13-generic-amd64-20251117-2299.qcow2",
     "baseName": "wsc-lab-base-13.2.qcow2",
     "memMB": 1024,
-    "packages": ["bind9", "bind9-dnsutils", "apache2", "curl", "openssl", "ca-certificates", "openssh-server", "openssh-client"]
+    "packages": ["bind9", "bind9-dnsutils", "apache2", "curl", "openssl", "ca-certificates", "openssh-server", "openssh-client",
+      "slapd", "ldap-utils", "sssd", "sssd-ldap", "libpam-sss", "libnss-sss", "nfs-common", "nfs-kernel-server", "rsync",
+      "kea-dhcp4-server", "kea-dhcp-ddns-server", "mdadm", "lvm2", "samba", "mariadb-server", "nftables", "iputils-ping", "expect",
+      "icinga2", "icinga2-ido-mysql", "icingaweb2", "icingaweb2-module-monitoring", "icingacli", "monitoring-plugins", "php-mysql", "libapache2-mod-php"]
   },
   "segmentPrefix": "WSC"
 }

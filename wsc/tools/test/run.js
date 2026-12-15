@@ -198,6 +198,8 @@ for (const args of [['--json'], ['--selftest']]) {
   const two = K.parseGrade('# 1번\n# 배점: 2\n## A\n# 기대: ^x$\necho x |\n  cat\n## B\n# 시간: 5\nid\n')[0];
   ok(two.score === 2 && two.parts.length === 2 && two.parts[0].cmds.length === 1 && two.parts[1].tmo === 5, '[kvm.js] 장비 두 대·이어진 줄·시간 읽기');
   ok(K.judge(two.parts[0], '$ echo x\nx\r\n').r === 'O' && K.judge(two.parts[0], '$ x\n').r === 'X' && K.judge(two.parts[0], null).r === '수동' && K.judge(two.parts[1], 'a').r === '-', '[kvm.js] 판정 O·X·수동·-');
+  const hs = [{ name: 'fw.skill39.net' }, { name: 'file' }];
+  ok(K.findHost(hs, 'fw') === hs[0] && K.findHost(hs, 'file.skill39.net') === hs[1] && !K.findHost(hs, 'x') && !K.findHost(hs, null), '[kvm.js] 장비 이름 짧은 이름·FQDN');
   ok(K.total([{ r: 'O' }, { r: 'X' }]) === 'X' && K.total([{ r: 'O' }, { r: '수동' }]) === '수동' && K.total([{ r: 'O' }, { r: '-' }]) === 'O', '[kvm.js] 번호 판정 합치기');
 }
 // 8) 생성기 화면: 모듈 수 칸에 값을 미리 넣지 않음(넣으면 요구사항 수 자동 조절이 꺼짐 — 2026-12-14 버그), .hidden이 다른 display 지정에 지지 않음, 빌드된 HTML이 최신

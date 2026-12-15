@@ -2,7 +2,8 @@
 //   node tools/vmlab/kvm.js status                    서버 여유·랩 VM 보기
 //   node tools/vmlab/kvm.js base [--force]            랩 이미지 만들기(처음 한 번 — 클라우드 이미지를 netinst에 가깝게 + 로컬 패키지 저장소)
 //   node tools/vmlab/kvm.js up <과제 폴더> [--mem MB] [--only A,B]     VM 만들기 → '풀이 시작' 스냅샷 (vmlab/계획.json이 없으면 plan.js로 만듦)
-//   node tools/vmlab/kvm.js apply <과제 폴더> [--sec 가,나]             모범답안 적용
+//   node tools/vmlab/kvm.js apply <과제 폴더> [--sec 가,나] [--answer 풀이.md]   모범답안(또는 같은 형식의 내 풀이) 적용
+//   node tools/vmlab/kvm.js exec <과제 폴더> <장비> <스크립트.sh> [--time 초]   장비 하나에서 스크립트 실행 → 출력
 //   node tools/vmlab/kvm.js grade <과제 폴더> [--items 1,3] [--attempt | --out 폴더]   채점 → 채점출력.txt·채점요약.txt
 //   node tools/vmlab/kvm.js revert|snapshot|down <과제 폴더>            되돌리기 · '풀이 시작' 다시 찍기 · 랩 지우기
 //   접속: config.local.json의 "kvm": { host, port, user, key } (저장소에 넣지 않음). 서버에 필요한 것: libvirt·virtinst·cloud-image-utils·python3-libvirt, 암호 없는 sudo
@@ -45,13 +46,15 @@ function judge(pt, out) {
   const miss = pt.expect.filter(e => !new RegExp(e, 'im').test(body));
   return { r: miss.length ? 'X' : 'O', miss };
 }
+// 채점스크립트는 짧은 이름("# 장비: fw.skill39.net" → fw)으로 읽으므로 계획의 장비 이름이 FQDN이어도 찾는다
+const findHost = (hosts, n) => n && (hosts.find(h => h.name === n) || hosts.find(h => h.name.split('.')[0].toLowerCase() === n.split('.')[0].toLowerCase()));
 const total = rs => rs.some(x => x.r === 'X') ? 'X' : rs.some(x => x.r === '수동') ? '수동' : rs.some(x => x.r === 'O') ? 'O' : '-';
 // 모범답안 → 적용 단계(문서 순서). 이 랩에서 못 하는 단계(ps·ios 등)는 수동으로
 function steps(md, hosts, secs) {
   return parse(md, hosts).filter(s => !secs || s.key === '0' || secs.includes(s.key)).flatMap(s => s.steps.map(x =>
     ['sh', 'file', 'reboot', 'manual'].includes(x.type) ? { ...x, title: s.title } : { host: x.host, type: 'manual', title: s.title, text: `${x.type} 단계는 이 랩에서 못 함 (${x.host})` }));
 }
-module.exports = { parseGrade, judge, total, steps };
+module.exports = { parseGrade, judge, total, steps, findHost };
 if (require.main === module) main().catch(e => die(e.message));
 
 // ── 명령줄 ──
@@ -59,10 +62,10 @@ function die(m) { console.error('✗ ' + m); process.exit(1); }
 
 async function main() {
   const cfg = require('./config.js')(), K = cfg.kvm || {};
-  const args = process.argv.slice(2), cmd = args[0], VAL = ['--mem', '--only', '--sec', '--items', '--out'];
+  const args = process.argv.slice(2), cmd = args[0], VAL = ['--mem', '--only', '--sec', '--items', '--out', '--answer', '--time'];
   const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : null; };
   const list = k => { const v = opt(k); return v ? v.split(',').map(s => s.trim()).filter(Boolean) : null; };
-  if (!['status', 'base', 'up', 'apply', 'grade', 'revert', 'snapshot', 'down'].includes(cmd)) die('사용법: node tools/vmlab/kvm.js status | base | up|apply|grade|revert|snapshot|down <과제 폴더>  (파일 머리말 참고)');
+  if (!['status', 'base', 'up', 'apply', 'grade', 'exec', 'revert', 'snapshot', 'down'].includes(cmd)) die('사용법: node tools/vmlab/kvm.js status | base | up|apply|grade|exec|revert|snapshot|down <과제 폴더>  (파일 머리말 참고)');
   if (!K.host) die('학교 서버 접속 정보가 없음 — tools/vmlab/config.local.json에 "kvm": { host, port, user, key } (config.local.example.json 참고)');
 
   const remote = job => {
@@ -81,7 +84,7 @@ async function main() {
   if (cmd === 'status') return remote({ cmd });
   if (cmd === 'base') return remote({ cmd, cloudImage: K.cloudImage, packages: K.packages, force: args.includes('--force') });
 
-  const dirArg = args.find((a, i) => i > 0 && !a.startsWith('--') && !VAL.includes(args[i - 1])) || die('과제 폴더를 적으세요');
+  const pos = args.filter((a, i) => i > 0 && !a.startsWith('--') && !VAL.includes(args[i - 1])), dirArg = pos[0] || die('과제 폴더를 적으세요');
   const dir = path.resolve(dirArg), planF = path.join(dir, 'vmlab', '계획.json');
   if (!fs.existsSync(planF)) process.stdout.write(execFileSync(process.execPath, [path.join(__dirname, 'plan.js'), dir], { encoding: 'utf8' }));
   const P = JSON.parse(fs.readFileSync(planF, 'utf8'));
@@ -91,11 +94,16 @@ async function main() {
   if (odd.length) die('데비안이 아닌 장비: ' + odd.map(h => `${h.name}(${h.template})`).join(', ') + ' — 계획.json에서 skip으로 바꾸거나 PC 랩을 쓰세요');
   const loose = hosts.filter(h => h.nics.some(n => !n.segment));
   if (loose.length) die('구간을 모르는 장비: ' + loose.map(h => h.name).join(', ') + ' — 계획.json의 segment를 채우세요');
-  const job = { cmd, task: P.task, segments: P.segments.map(s => s.name), hosts: hosts.map(h => ({ name: h.name, nics: h.nics, mem: +(opt('mem') || K.memMB) })) };
+  const job = { cmd, task: P.task, segments: P.segments.map(s => s.name), hosts: hosts.map(h => ({ name: h.name, nics: h.nics, mem: +(opt('mem') || h.memMB || K.memMB), disks: h.disks || 0, diskGB: h.diskGB || 1 })) };
   const read = (re, what) => { const f = fs.readdirSync(dir).find(x => re.test(x)); return f ? fs.readFileSync(path.join(dir, f), 'utf8') : die(what + ' 없음: ' + dir); };
 
+  if (cmd === 'exec') {
+    const h = findHost(P.hosts, pos[1] || '') || die('장비를 적으세요: ' + P.hosts.map(h => h.name).join(', '));
+    const r = await remote({ ...job, host: h.name, text: fs.readFileSync(pos[2] || die('스크립트 파일을 적으세요'), 'utf8').replace(/\r/g, ''), tmo: +(opt('time') || 300) });
+    process.exitCode = r.code; return;
+  }
   if (cmd === 'apply') {
-    const S = steps(read(/^모범답안.*\.md$/, '모범답안.md'), P.hosts.map(h => h.name), list('sec'));
+    const S = steps(opt('answer') ? fs.readFileSync(opt('answer'), 'utf8') : read(/^모범답안.*\.md$/, '모범답안.md'), P.hosts.map(h => h.name), list('sec'));
     if (!S.length) die('적용할 단계가 없음');
     const r = await remote({ ...job, steps: S }), man = S.filter(s => s.type === 'manual').length;
     console.log(`적용 끝: 단계 ${r.steps}개, 실패 ${r.fail.length}개${man ? `, 수동 ${man}개` : ''}`);
@@ -106,7 +114,7 @@ async function main() {
   if (cmd !== 'grade') return remote(job);
 
   const items = list('items'), B = parseGrade(read(/^채점스크립트.*\.txt$/, '채점스크립트.txt')).filter(b => !items || items.includes(b.no));
-  const { out } = await remote({ ...job, parts: B.flatMap(b => b.parts.map(p => ({ no: b.no, dev: p.dev, cmds: p.cmds, tmo: p.tmo || 20 }))) });
+  const { out } = await remote({ ...job, parts: B.flatMap(b => b.parts.map(p => ({ no: b.no, dev: (findHost(P.hosts, p.dev) || {}).name, cmds: p.cmds, tmo: p.tmo || 20 }))) });
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace('T', ' ');
   const rep = [`# ${P.task} 채점 출력 (${now}, 학교 서버 KVM)`];
   const sum = [`# ${P.task} 채점 요약 (${now}, 학교 서버 KVM)  O=맞음 X=틀림 -=판정 없음(출력만) 수동=직접 확인`];
