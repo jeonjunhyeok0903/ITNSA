@@ -72,18 +72,41 @@ async function main() {
   if (!['status', 'base', 'up', 'apply', 'grade', 'exec', 'revert', 'snapshot', 'down'].includes(cmd)) die('사용법: node tools/vmlab/kvm.js status | base | up|apply|grade|exec|revert|snapshot|down <과제 폴더>  (파일 머리말 참고)');
   if (!K.host) die('학교 서버 접속 정보가 없음 — tools/vmlab/config.local.json에 "kvm": { host, port, user, key } (config.local.example.json 참고)');
 
-  const remote = job => {
+  const remote = async job => {
     const payload = JSON.stringify({ code: fs.readFileSync(path.join(__dirname, 'kvm_host.py'), 'utf8').replace(/\r/g, ''), job: { dir: K.dir, baseName: K.baseName, password: cfg.accounts.linux.password, ...job } });
     const py = "import sys,json; j=json.load(sys.stdin); exec(compile(j['code'],'kvm_host.py','exec'),{'JOB':j['job'],'__name__':'__main__'})";
-    const a = ['-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=30', ...(K.key ? ['-i', K.key] : []), ...(K.port ? ['-p', String(K.port)] : []), `${K.user || 'ubuntu'}@${K.host}`, `sudo -n env PYTHONIOENCODING=utf-8 python3 -c "${py}"`];
-    return new Promise((ok, no) => {
-      const p = spawn('ssh', a, { stdio: ['pipe', 'pipe', 'inherit'] }); let buf = '', res = null;
-      const line = l => l.startsWith('@@RESULT ') ? res = JSON.parse(l.slice(9)) : console.log(l);
-      p.stdout.setEncoding('utf8');
-      p.stdout.on('data', d => { const L = (buf + d).split('\n'); buf = L.pop(); L.forEach(line); });
-      p.on('error', no); p.on('close', c => { if (buf) line(buf); c ? no(new Error(`서버 작업 실패(코드 ${c})`)) : ok(res); });
-      p.stdin.end(payload);
+    const ssh = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(K.key ? ['-i', K.key] : []), ...(K.port ? ['-p', String(K.port)] : []), `${K.user || 'ubuntu'}@${K.host}`];
+    const run = (script, input, onData, err) => new Promise((ok, no) => {
+      const p = spawn('ssh', [...ssh, `sudo -n bash -c ${q(script)}`], { stdio: ['pipe', 'pipe', err || 'inherit'] });
+      p.stdout.on('data', onData || (() => {})); p.stdin.on('error', () => {}); p.on('error', no); p.on('close', ok);
+      p.stdin.end(input || '');
     });
+    const q = s => "'" + s.replace(/'/g, "'\\''") + "'", wait = s => new Promise(r => setTimeout(r, s * 1000));
+    // 작업은 서버에서 따로 돌린다(연결이 끊겨도 계속) — 출력은 파일로 남기고, 끊기면 다시 붙어 받은 데부터 이어 읽는다
+    const d = '/run/wsc-job-' + require('crypto').randomBytes(6).toString('hex');
+    const start = `umask 077; [ -e ${d} ] && exit 0; mkdir ${d}.t && cat > ${d}.t/in && [ "$(stat -c %s ${d}.t/in)" = ${Buffer.byteLength(payload)} ] || { rm -rf ${d}.t; exit 9; }; mv ${d}.t ${d}; cd ${d}; : > out; `
+      + `setsid bash -c ${q(`env PYTHONIOENCODING=utf-8 python3 -c ${q(py)} < in > out 2>&1 & echo $! > pid; rm -f in; wait $!; echo $? > rc.t; mv rc.t rc`)} > /dev/null 2>&1 < /dev/null &`;
+    const TRY = 40; let c = 255;
+    for (let n = 0; n < 5 && c === 255; n++) { if (n) await wait(5); c = await run(start, payload); }
+    if (c) throw new Error(`서버에서 작업을 시작하지 못함(코드 ${c})`);
+    process.once('SIGINT', async () => { console.error('\n중단 — 서버 작업도 멈춤'); await run(`[ -f ${d}/pid ] && kill $(cat ${d}/pid); sleep 1; rm -rf ${d}`); process.exit(130); });
+    let got = 0, buf = Buffer.alloc(0), res = null, rc = null, fail = 0;
+    const line = l => l.startsWith('@@RESULT ') ? res = JSON.parse(l.slice(9)) : console.log(l);
+    const feed = x => { got += x.length; fail = 0; buf = Buffer.concat([buf, x]); let i; while ((i = buf.indexOf(10)) >= 0) { line(buf.subarray(0, i).toString('utf8')); buf = buf.subarray(i + 1); } };
+    while (rc === null) {
+      // 끝(rc 파일)까지 이어 읽고 0으로 나옴. 중간에 끊기면 ssh가 255
+      const s = await run(`cd ${d} || exit 8; (while [ ! -e rc ]; do sleep 1; done) & tail -s 0.5 --pid=$! -c +${got + 1} -f out`, '', feed, 'ignore');
+      if (s === 8) throw new Error('서버에 작업 기록이 없음(서버가 다시 켜졌을 수 있음)');
+      if (s === 0) { let o = ''; if (await run(`cat ${d}/rc`, '', x => { o += x; }, 'ignore') === 0 && o.trim()) { rc = +o; break; } }
+      if (++fail > TRY) throw new Error(`서버에 다시 붙지 못함 — 작업은 서버에서 계속 돌고 있을 수 있음(${d})`);
+      if (fail === 1) console.error('  … 서버 연결이 끊겨 다시 붙는 중(작업은 서버에서 계속 됨)');
+      await wait(Math.min(5 * fail, 20));
+    }
+    // 마지막 조각까지 받았는지 확인하고 정리
+    await run(`tail -c +${got + 1} ${d}/out; rm -rf ${d}`, '', feed, 'ignore');
+    if (buf.length) line(buf.toString('utf8'));
+    if (rc) throw new Error(`서버 작업 실패(코드 ${rc})`);
+    return res;
   };
   if (cmd === 'status') return remote({ cmd });
   if (cmd === 'base') return remote({ cmd, cloudImage: K.cloudImage, packages: K.packages, force: args.includes('--force') });
