@@ -1,0 +1,287 @@
+// 요구사항 ↔ 채점 연결표(data/spec/<기출>.js)를 읽어 과제를 뽑고 채점 항목을 만드는 부분 — Node·브라우저 겸용
+// 규칙: 채점 항목은 그 항목이 쓰는 요구사항(mods)이 모두 뽑혔을 때만 낸다. 요구사항은 앞 단계(needs)와 함께 뽑는다.
+//   → 과제지에 없는 값을 채점하지 않고, 과제지만 보고 끝까지 풀 수 있는 과제가 된다.
+// 표 형식 설명: data/spec/README.md (비공개 자료). 표가 있는 과제(지금 1과제)만 이 길로 가고 나머지는 gen-core 그대로
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./gen-core'));
+  else root.WSCSpec = factory(root.WSCGen);
+})(typeof self !== 'undefined' ? self : this, function (G) {
+  'use strict';
+  const EXAM_MIN = 240, LOW = 0.8, HIGH = 0.95; // 경기시간(분)과 예상 소요 범위(품질 기준 3)
+  const shortId = m => m.id.slice(m.task.length + 1);
+
+  // ── 조건: "m13" · "!m13" · 쉼표 = 그리고 · 슬래시 = 또는 ──
+  const cond = (c, has) => !c || String(c).split('/').some(alt => alt.split(',').every(t => { t = t.trim(); return t[0] === '!' ? !has(t.slice(1)) : has(t); }));
+  // [글] · [조건, 글] · 글 → 지금 조합에 맞는 글 목록
+  const texts = (list, has) => (list || []).map(x => Array.isArray(x) ? (x.length > 1 ? (cond(x[0], has) ? x[1] : null) : x[0]) : x).filter(x => x != null);
+
+  // ── 채점 글 → 장비별 부분 [{dev, lines:[{k, t}]}] ──
+  //   k: cmd 명령 / man 직접 입력하는 명령 / out 꼭 나와야 하는 줄 / ex 보기 출력 / re 판정 정규식 / note 사람이 하는 일
+  function parseCheck(text, has) {
+    const parts = []; let cur = null;
+    for (let l of String(text || '').replace(/\r/g, '').split('\n')) {
+      const c = /^\?([^|]+)\|(.*)$/.exec(l);
+      if (c) { if (!cond(c[1], has)) continue; l = c[2]; }
+      if (!l.trim()) continue;
+      if (l[0] === '@') { parts.push(cur = { dev: l.slice(1).trim(), lines: [] }); continue; }
+      if (!cur) parts.push(cur = { dev: '', lines: [] });
+      const m = /^(\$~|\$|>~|>|~|!)(?: (.*))?$/.exec(l);
+      if (!m) throw new Error('채점 글을 읽을 수 없음: ' + l);
+      cur.lines.push({ k: { $: 'cmd', '$~': 'man', '>': 'out', '>~': 'ex', '~': 're', '!': 'note' }[m[1]], t: m[2] || '' });
+    }
+    return parts.filter(p => p.lines.length);
+  }
+  const checkText = parts => parts.map(p => [p.dev, ...p.lines.map(x => x.t)].join('\n')).join('\n');
+
+  const itemOk = (it, has) => (it.mods || []).every(has) && (!it.any || it.any.some(has));
+  const ownerOf = (it, has) => (it.owner || []).find(has) || (it.mods || [])[0] || (it.any || []).find(has);
+  const itemMods = (it, has) => [...new Set([...(it.mods || []), ...(it.any || [])])].filter(has);
+
+  // ── 표 하나를 조합에 맞게 풀기 ──
+  // ex = { spec, mods: Map(짧은 id → 원본 모듈), grading: {total, items}, hosts: [...] }
+  function exam(data, task, byId) {
+    const spec = data.spec[task], mods = new Map();
+    for (const id of Object.keys(spec.mods)) { const m = byId.get(`${task}-${id}`); if (m) mods.set(id, m); }
+    return { task, spec, mods, grading: data.grading[task] || { total: 30, items: [] }, hosts: spec.hosts || data.hosts[task] || [] };
+  }
+  const ptsOf = (ex, no) => { const it = ex.spec.items[no]; if (it.pts) return it.pts; const g = ex.grading.items.find(x => x.no === +no); return (g && g.pts) || 1; };
+  function closure(ex, id) {
+    const s = new Set(), q = [id];
+    while (q.length) { const x = q.pop(); if (s.has(x)) continue; if (!ex.spec.mods[x] || !ex.mods.has(x)) throw new Error(`${ex.task} 연결표: 없는 모듈 ${x}`); s.add(x); q.push(...(ex.spec.mods[x].needs || [])); }
+    return s;
+  }
+  function itemsOf(ex, set) {
+    const has = id => set.has(id);
+    return Object.keys(ex.spec.items).map(Number).sort((a, b) => a - b).filter(no => itemOk(ex.spec.items[no], has));
+  }
+  const minutes = (ex, set) => itemsOf(ex, set).reduce((a, no) => a + EXAM_MIN * ptsOf(ex, no) / ex.grading.total, 0);
+
+  // ── 필요한 장비: 요구사항·채점이 쓰는 장비 + 그 사이를 잇는 라우터·방화벽 ──
+  const n4 = ip => ip.split('.').reduce((n, o) => n * 256 + +o, 0);
+  const netOf = x => { const [ip, l] = x.split('/'), len = l ? +l : 24, size = 2 ** (32 - len); return Math.floor(n4(ip) / size) * size + '/' + len; };
+  const INFRA = /^(router|firewall|isp)$/;
+  function hostSet(ex, set, gw) {
+    const has = id => set.has(id), E = new Set(), known = new Map(ex.hosts.map(h => [h.name, h]));
+    const add = n => { if (!known.has(n)) throw new Error(`${ex.task} 연결표: 구성표에 없는 장비 ${n}`); E.add(n); };
+    for (const id of set) { const m = ex.spec.mods[id]; for (const n of [...(m.on || []), ...(m.with || [])]) add(n); }
+    for (const no of itemsOf(ex, set)) { const it = ex.spec.items[no]; (it.hosts || []).forEach(add); parseCheck(it.check, has).forEach(p => p.dev && add(p.dev)); }
+    const nets = h => { const d = (ex.spec.dhcp || {})[h.name]; return new Set([...(h.ip4 || []), ...(d ? [d.ip] : h.lan ? [h.lan + '/24'] : [])].map(netOf)); };
+    const N = new Map(ex.hosts.map(h => [h.name, nets(h)]));
+    const adj = (a, b) => [...N.get(a)].some(x => N.get(b).has(x));
+    const order = ex.hosts.map(h => h.name).filter(n => E.has(n));
+    const done = new Set(order.slice(0, 1));
+    for (const t of order.slice(1)) {
+      if (done.has(t)) continue;
+      // done에서 t까지 가장 짧은 길(중간은 라우터·방화벽만)
+      const prev = new Map([...done].map(n => [n, null])); let q = [...done], hit = false;
+      while (q.length && !hit) {
+        const nq = [];
+        for (const a of q) for (const h of ex.hosts) {
+          if (prev.has(h.name) || !adj(a, h.name)) continue;
+          if (h.name === t) { prev.set(t, a); hit = true; break; }
+          if (INFRA.test(h.role)) { prev.set(h.name, a); nq.push(h.name); }
+        }
+        // 이미 고른 장비끼리 먼저 잇도록 고른 장비를 앞으로
+        q = nq.sort((a, b) => E.has(b) - E.has(a));
+      }
+      done.add(t);
+      for (let x = hit ? prev.get(t) : null; x; x = prev.get(x)) done.add(x);
+    }
+    // gw: 라우터 없는 한 구간뿐이면 그 구간의 게이트웨이를 넣는다(다른 기출 구역과 이어지는 장비가 된다). VM 수가 모자라면 빼도 풀이·채점에는 지장이 없다
+    if (gw && ![...done].some(n => INFRA.test(known.get(n).role))) {
+      const g = ex.hosts.filter(h => INFRA.test(h.role) && [...done].some(n => adj(n, h.name))).sort((a, b) => (a.role === 'isp') - (b.role === 'isp'))[0];
+      if (g) done.add(g.name);
+    }
+    return ex.hosts.map(h => h.name).filter(n => done.has(n));
+  }
+
+  // ── 뽑기 ──
+  const byIdOf = (allModules, data) => new Map([...Object.values(data.specMods || {}), ...allModules].map(m => [m.id, m]));
+  // 연결표로 뽑을 수 있는가: 고른 연도의 그 과제 기출에 모두 표가 있을 때만
+  function usable(allModules, opts, data) {
+    if (!data || !data.spec) return false;
+    const ys = (opts.years || []).map(Number), tasks = new Set(allModules.filter(m => m.section === +opts.section && ys.includes(m.year)).map(m => m.task));
+    return tasks.size > 0 && [...tasks].every(t => data.spec[t]);
+  }
+  const shuffle = (r, arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const catOf = (ex, id) => { const m = ex.mods.get(id); return G.categorize({ title: String(m.title).replace(/\s+/g, ' '), host: m.host }); };
+
+  // 반환은 gen-core.generate와 같은 모양 + spec: true. opts: section, years, seed, count(요구사항 수 — 없으면 시간에 맞춤), maxTasks, exclude(분류), skip(모듈), vmCount, core
+  function pick(allModules, opts, data) {
+    const sec = +opts.section, ys = (opts.years || []).map(Number);
+    const seed = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
+    const byId = byIdOf(allModules, data), inPool = t => [...byId.values()].some(m => m.task === t && m.section === sec && ys.includes(m.year));
+    const exams = Object.keys(data.spec).filter(inPool).sort().map(t => exam(data, t, byId));
+    const auto = new Set(data.ungradable || []), skip = new Set((opts.skip || []).filter(id => !auto.has(id))), exclude = new Set(opts.exclude || []);
+    const vm = +opts.vmCount || Infinity, want = +opts.count || 0, maxTasks = Math.max(1, +opts.maxTasks || G.DEFAULT_MAX_TASKS[sec]);
+    // 뽑는 단위 = 채점 항목을 가진 요구사항 하나 + 그것에 필요한 요구사항 전부
+    const units = new Map(exams.map(ex => [ex.task, Object.keys(ex.spec.mods).filter(id => ex.spec.mods[id].root !== false && !ex.spec.mods[id].ctx).map(id => closure(ex, id))
+      .filter(s => ![...s].some(id => skip.has(`${ex.task}-${id}`) || (!ex.spec.mods[id].ctx && exclude.has(catOf(ex, id)))) && itemsOf(ex, s).length)]));
+    const live = exams.filter(ex => units.get(ex.task).length);
+    if (!live.length) throw new Error('고른 조건에 맞는 요구사항이 없습니다');
+    const memo = new Map(), info = (ex, set) => { const k = ex.task + '|' + [...set].sort().join(); if (!memo.has(k)) memo.set(k, { min: minutes(ex, set), hosts: hostSet(ex, set).length }); return memo.get(k); };
+    const counted = (ex, set) => [...set].filter(id => !ex.spec.mods[id].ctx).length;
+    const r0 = G.rng(seed), bases = shuffle(r0, live);
+    const tries = []; let bi = 0;
+    for (let t = 0; t < 60 * bases.length; t++) {
+      // 기준 기출은 seed로 정하고, 그 기출로 시간·섞기를 못 맞출 때만 다음 기출로
+      if (t && t % 60 === 0) { if (tries.some(x => x.good)) break; bi++; }
+      const r = G.rng(seed * 131 + t * 7919 + 1), base = bases[bi];
+      const S = new Map(); // 기출 → 고른 요구사항
+      const tot = () => [...S].reduce((a, [ex, s]) => { const i = info(ex, s); a.min += i.min; a.hosts += i.hosts; a.n += counted(ex, s); return a; }, { min: 0, hosts: 0, n: 0 });
+      const grow = (ex, stop) => {
+        for (const u of shuffle(r, units.get(ex.task))) {
+          if (stop()) return;
+          const cur = S.get(ex), nx = new Set([...(cur || []), ...u]);
+          if (cur && nx.size === cur.size) continue;
+          S.set(ex, nx); const n = tot();
+          if (n.hosts > vm || (want ? n.n > want : n.min > EXAM_MIN * HIGH)) { if (cur) S.set(ex, cur); else S.delete(ex); }
+        }
+      };
+      const share = maxTasks > 1 && live.length > 1 ? 0.5 + r() * 0.25 : 1;
+      grow(base, () => { const n = tot(); return want ? n.n >= want * share : n.min >= EXAM_MIN * 0.875 * share; });
+      for (const ex of shuffle(r, live.filter(x => x !== base))) {
+        if (S.size >= maxTasks) break;
+        grow(ex, () => { const n = tot(); return want ? n.n >= want : n.min >= EXAM_MIN * LOW; });
+      }
+      if (!S.size) continue;
+      grow(base, () => { const n = tot(); return want ? n.n >= want : n.min >= EXAM_MIN * LOW; });
+      const n = tot(), ratio = n.min / EXAM_MIN, cats = new Set([...S].flatMap(([ex, s]) => [...s].filter(id => !ex.spec.mods[id].ctx).map(id => catOf(ex, id))));
+      const coreN = opts.core === false ? 0 : G.CORE[sec].filter(c => cats.has(c)).length;
+      // 시간(또는 요구한 수)에 맞는 것 > 기출을 둘 이상 섞은 것 > 핵심 분류·여러 분류
+      const off = want ? Math.abs(want - n.n) / want : ratio < LOW ? LOW - ratio : ratio > HIGH ? ratio - HIGH : 0;
+      const mix = S.size > 1 || maxTasks === 1 || live.length === 1;
+      tries.push({ good: !off && mix, score: -off * 100 + (mix ? 3 : 0) + coreN * 0.5 + cats.size * 0.25, S: new Map(S), n });
+    }
+    // 가장 좋은 조합에 가까운 것 중에서 seed로 하나(늘 같은 조합만 나오지 않게)
+    const top = Math.max(...tries.map(t => t.score)), near = tries.filter(t => t.score >= top - 1), best = near[Math.floor(G.rng(seed + 77)() * near.length)];
+    if (!best) throw new Error(`VM ${vm}대 안에서 풀 수 있는 조합이 없습니다 — VM 수를 늘리거나 제외한 분류를 줄이세요`);
+    const main = [...best.S.keys()].sort((a, b) => info(b, best.S.get(b)).min - info(a, best.S.get(a)).min);
+    const picks = main.flatMap(ex => [...ex.mods.keys()].filter(id => best.S.get(ex).has(id)).map(id => { const m = ex.mods.get(id); return { id: m.id, task: m.task, year: m.year, cat: catOf(ex, id), host: m.host, title: m.title, text: m.text, chars: m.chars, ...(m.tables ? { tables: m.tables } : {}) }; }));
+    let room = vm - best.n.hosts; const gw = {};
+    for (const ex of main) { const s = best.S.get(ex), k = hostSet(ex, s, true).length - hostSet(ex, s).length; if (k <= room) { gw[ex.task] = true; room -= k; } }
+    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(skip.size ? { skipped: [...skip].sort() } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
+      availableCats: [...new Set(live.flatMap(ex => [...ex.mods.keys()].map(id => catOf(ex, id))))].sort(), picks, estPointsEach: Math.round(G.TOTAL[sec] / picks.length * 100) / 100, total: G.TOTAL[sec] };
+  }
+
+  // ── 본문 고치기: fix(문장 바꾸기) · cells(표 칸) · renum(번호 다시 매기기) · facts(※ 문장) ──
+  function editText(p, m, has, log) {
+    let t = String(p.text || ''); const tables = p.tables ? JSON.parse(JSON.stringify(p.tables)) : undefined;
+    for (const f of m.fix || []) {
+      const [c, from, to] = f.length > 2 ? f : [null, f[0], f[1]];
+      if (!cond(c, has)) continue;
+      if (!t.includes(from)) throw new Error(`${p.id} 연결표 fix: 본문에 없는 글 "${from.slice(0, 40)}"`);
+      t = t.replace(from, () => to); log.push([p, '문장 고침', from.trim() || from, to.trim() || '(뺌)']);
+    }
+    for (const [label, from, to] of m.cells || []) {
+      const row = Object.values(tables || {}).flatMap(x => x.rows).find(r => r.some(c => c && c.t.includes(label)) && r.some(c => c && c.t === from));
+      if (!row) throw new Error(`${p.id} 연결표 cells: 표에 없는 값 ${label} ${from}`);
+      row.forEach(c => { if (c && c.t === from) c.t = to; }); log.push([p, '표 값 고침', `${label} ${from}`, to]);
+    }
+    if (m.renum) {
+      let n = 0, a = 0;
+      t = t.split('\n').map(l => l.replace(/^(\s*)(\d+|[a-z])\)/, (x, s, k) => { if (/\d/.test(k)) { a = 0; return `${s}${++n})`; } return `${s}${String.fromCharCode(97 + a++)})`; })).join('\n');
+    }
+    for (const f of texts(m.facts, has)) { t += '\n※ ' + f; log.push([p, '보충 문장', '', f]); }
+    return { text: t, tables };
+  }
+
+  // ── 출제 패키지용: 뽑은 요구사항 → 본문·채점 항목·장비 ──
+  function resolve(res, data) {
+    const tasks = [...new Set(res.picks.map(p => p.task))], S = {}, log = [], out = { hosts: {}, log, notes: [], give: [], files: [], env: [], answers: [], changed: [], explicit: {}, ctx: new Set() };
+    for (const t of tasks) {
+      const spec = data.spec[t], set = new Set(res.picks.filter(p => p.task === t).map(p => p.id.slice(t.length + 1))), has = id => set.has(id);
+      const mods = new Map(res.picks.filter(p => p.task === t).map(p => [p.id.slice(t.length + 1), p]));
+      const ex = S[t] = { task: t, spec, mods, set, has, grading: data.grading[t] || { total: 30, items: [] }, hosts: spec.hosts || data.hosts[t] || [] };
+      const keep = hostSet(ex, set, !res.gw || res.gw[t]), notes = {};
+      for (const [c, h, x] of spec.hostNotes || []) if (cond(c, has)) (notes[h] = notes[h] || []).push(x);
+      out.explicit[t] = keep;
+      out.hosts[t] = ex.hosts.filter(h => keep.includes(h.name)).map(h => {
+        const d = (spec.dhcp || {})[h.name], isDhcp = d ? has(d.by) : h.dhcp;
+        return Object.assign({}, h, d && !isDhcp ? { dhcp: false, lan: '', ip4: [d.ip] } : d ? { dhcp: true, lan: d.ip.split('/')[0], ip4: [] } : {}, { oname: h.name, fqdnNote: (spec.fqdn || {})[h.name] || '', memo: notes[h.name] || [] });
+      });
+      for (const k of ['notes', 'give', 'env']) texts(spec[k], has).forEach(x => out[k].push({ task: t, text: x }));
+      for (const [c, id, text] of spec.answers || []) if (has(id) && cond(c, has)) out.answers.push({ task: t, id: `${t}-${id}`, text });
+      for (const [c, name, text] of spec.files || []) if (cond(c, has)) out.files.push({ task: t, name, text });
+    }
+    const picks = res.picks.map(p => {
+      const ex = S[p.task], id = p.id.slice(p.task.length + 1), m = ex.spec.mods[id], e = editText(p, m, ex.has, log);
+      if (m.ctx) out.ctx.add(p.id);
+      return Object.assign({}, p, { text: e.text, ...(e.tables ? { tables: e.tables } : {}), title: m.title || p.title, on: m.on || [], ctx: !!m.ctx, cat: G.categorize({ title: String(p.title).replace(/\s+/g, ' '), host: p.host }) });
+    });
+    const mapped = picks.map(() => []), shared = {};
+    const at = (t, id) => picks.findIndex(p => p.id === `${t}-${id}`);
+    for (const t of tasks) {
+      const ex = S[t];
+      for (const no of itemsOf(ex, ex.set)) {
+        const it = ex.spec.items[no], own = ownerOf(it, ex.has), parts = parseCheck(it.check, ex.has), g = ex.grading.items.find(x => x.no === no) || {};
+        mapped[at(t, own)].push({ no, group: g.group || '', title: it.title || g.title || `${no}번`, pts: ptsOf(ex, no), host: (parts.find(p => p.dev) || {}).dev || '', parts, extra: !!it.extra,
+          detail: checkText(parts), cmds: parts.flatMap(p => p.lines.filter(x => x.k === 'cmd').map(x => x.t)), changed: it.changed || '', ...(it.sol ? { sol: it.sol } : {}) });
+        if (it.changed) out.changed.push({ task: t, no, why: it.changed });
+        for (const f of texts(it.facts, ex.has)) { const p = picks[at(t, own)]; p.text += '\n※ ' + f; log.push([p, '보충 문장', '', f]); }
+      }
+      for (const no of itemsOf(ex, ex.set)) for (const id of itemMods(ex.spec.items[no], ex.has)) {
+        const i = at(t, id); if (mapped[i].length) continue;
+        (shared[i] = shared[i] || []).push({ pick: at(t, ownerOf(ex.spec.items[no], ex.has)), no });
+      }
+    }
+    return Object.assign(out, { picks, mapped, shared, S, ungraded: picks.filter((p, i) => !mapped[i].length && !shared[i] && !p.ctx) });
+  }
+
+  // ── 모범답안 절 고르기·고치기 ──
+  //   mods[m].sol: ['2'] = 이 요구사항의 기출솔루션 절 번호(안 적으면 채점 번호로 찾음)
+  //   spec.sol['2']: [[조건, '소제목']] = 그 소제목부터 같은 단계 다음 제목 앞까지 뺌 · [[조건, 글, 바꿀 글]] = 글 바꾸기. spec.base: ['1', [조건, '2']] = "0. 기본 구성"에 넣는 절
+  function solBody(ex, no, body) {
+    let t = String(body);
+    for (const f of (ex.spec.sol || {})[no] || []) {
+      if (!cond(f[0], ex.has)) continue;
+      if (f.length > 2) { if (!t.includes(f[1])) throw new Error(`${ex.task} 연결표 sol §${no}: 없는 글 "${f[1].slice(0, 50)}"`); t = t.split(f[1]).join(f[2]); continue; }
+      const L = t.split('\n'), out = []; let cut = 0, fence = false, hit = false;
+      for (const l of L) {
+        if (/^\s*```/.test(l)) fence = !fence;
+        const m = !fence && /^(#{3,6}) (.*)$/.exec(l);
+        if (m && cut && m[1].length <= cut) cut = 0;
+        if (m && !cut && m[2].startsWith(f[1])) { cut = m[1].length; hit = true; }
+        if (!cut) out.push(l);
+      }
+      if (!hit) throw new Error(`${ex.task} 연결표 sol §${no}: 없는 소제목 "${f[1]}"`);
+      t = out.join('\n');
+    }
+    return t;
+  }
+  const solBase = (ex, no) => (ex.spec.base || []).some(b => Array.isArray(b) ? b[1] === no && cond(b[0], ex.has) : b === no);
+
+  // ── 채점 줄의 판정식 ──
+  const reEsc = s => s.replace(/[.*+?^${}()|[\]\\\/]/g, m => m === '/' ? '/' : '\\' + m);
+  // "> 글" → 그 줄이 그대로 나와야 함. 짧거나 숫자뿐인 값은 줄 전체가 같아야 하고(1.1.1.1 ↔ 1.1.1.10), 긴 줄은 앞뒤에 다른 글자가 붙지 않으면 됨
+  function expectRe(t) {
+    const s = t.trim().split(/\s+/).map(reEsc).join('\\s+');
+    return t.trim().length <= 24 || !/\s/.test(t.trim()) ? `^\\s*${s}\\s*$` : `(?<!\\S)${s}(?!\\S)`;
+  }
+  // 부분 하나의 채점스크립트 줄. dev·tx = 새 이름·주소로 바꾸는 함수
+  function scriptLines(part, dev, tx) {
+    const L = [];
+    if (dev) L.push(`# 장비: ${dev}`);
+    const sl = part.lines.filter(x => x.k === 'cmd').reduce((a, x) => a + [...x.t.matchAll(/\bsleep (\d+)/g)].reduce((b, m) => b + +m[1], 0), 0);
+    if (sl >= 5) L.push(`# 시간: ${sl + 40}`);
+    const byHand = part.lines.some(x => x.k === 'man' || x.k === 'note'); // 사람이 보는 부분에는 보기 출력도 적는다
+    for (const x of part.lines) {
+      const t = tx(x.t);
+      if (x.k === 'ex') { if (byHand) L.push(`#   ${t}`); }
+      else if (x.k === 'cmd') L.push(t); else if (x.k === 'man') L.push(`# 직접 입력: ${t}`); else if (x.k === 'note') L.push(`# 확인 방법: ${t}`);
+      else if (x.k === 'out') L.push(`# 기대: ${expectRe(t)}`); else if (x.k === 're') L.push(`# 기대: ${t}`);
+    }
+    if (dev && !part.lines.some(x => x.k === 'cmd')) L.push('# (사람이 확인)');
+    return L;
+  }
+  // 채점기준표 줄: 판정식은 빼고 사람이 보는 명령·출력·설명만
+  function gradeBody(parts, devName, tx) {
+    const b = [];
+    parts.forEach(p => {
+      if (p.dev) b.push({ dev: devName(p.dev) });
+      for (const x of p.lines) { if (x.k === 're') continue; const t = tx(x.t); b.push(x.k === 'cmd' || x.k === 'man' ? { t, cmd: true } : { t: x.k === 'note' ? `(${t.replace(/^\((.*)\)$/, '$1')})` : t }); }
+    });
+    return b;
+  }
+  return { usable, pick, resolve, solBody, solBase, parseCheck, cond, closure, exam, itemsOf, hostSet, minutes, byIdOf, expectRe, scriptLines, gradeBody, shortId };
+});

@@ -115,8 +115,8 @@ apt-get install -y -qq ifupdown cron apt-utils >/dev/null
 rm -f /etc/ssh/sshd_config.d/*cloud* /etc/sudoers.d/90-cloud-init-users
 # 클라우드 이미지는 sshd 암호 로그인을 꺼 둠 → 데비안 패키지 기본 파일로(netinst와 같음 — 과제의 sysop scp가 암호로 됨)
 cp /usr/share/openssh/sshd_config /etc/ssh/sshd_config
-# netinst에 없는 것: systemd-resolved(켜져 있으면 curl이 /etc/resolv.conf를 안 따름) · netplan · cloud-init · 자동 업데이트
-apt-get purge -y -qq systemd-resolved libnss-resolve netplan.io cloud-init cloud-guest-utils unattended-upgrades >/dev/null
+# netinst에 없는 것: systemd-resolved(켜져 있으면 curl이 /etc/resolv.conf를 안 따름) · libnss-myhostname(자기 IP의 역방향 이름이 DNS 대신 호스트명이 됨 → GSSAPI 실패) · netplan · cloud-init · 자동 업데이트
+apt-get purge -y -qq systemd-resolved libnss-resolve libnss-myhostname netplan.io cloud-init cloud-guest-utils unattended-upgrades >/dev/null
 apt-get autoremove -y -qq --purge >/dev/null
 systemctl disable systemd-networkd.service systemd-networkd.socket systemd-networkd-wait-online.service systemd-network-generator.service 2>/dev/null || true
 rm -rf /etc/netplan /etc/cloud /var/lib/cloud; mkdir -p /etc/systemd/network; rm -f /etc/systemd/network/*
@@ -159,7 +159,7 @@ def cmd_base():
     say('랩 이미지 만드는 중 (클라우드 이미지 부팅 → 정리 → 패키지 저장소)…')
     dom = virt_install(name, [disk], 1024, ['network=default,model=virtio'], ['--disk', 'path=%s/seed.iso,device=cdrom' % tmp])
     if wait(dom, 420) < 0: die('게스트 에이전트 응답 없음 — 인터넷(apt) 확인. VM %s은 남겨 둠' % name)
-    c, o = sh(dom, 'cloud-init status --wait >/dev/null; PW=%s; PKGS=%s\n' % (q(JOB['password']), q(' '.join(JOB['packages']))) + BASE_SH, 1200)
+    c, o = sh(dom, 'cloud-init status --wait >/dev/null; PW=%s; PKGS=%s\n' % (q(JOB['password']), q(' '.join(JOB['packages']))) + BASE_SH, 2400)
     if c: die('이미지 정리 실패(%d):\n%s\nVM %s은 남겨 둠' % (c, o[-1500:], name))
     info = o.strip().split('\n')[-1]
     say('  ' + info)
@@ -184,11 +184,19 @@ def setup_sh(h):
     s = ['set -e', 'hostnamectl set-hostname ' + q(n), "sed -i '/^127\\.0\\.1\\.1/d' /etc/hosts", 'echo %s >> /etc/hosts' % q('127.0.1.1 ' + n),
          'ssh-keygen -A >/dev/null', 'systemctl reset-failed ssh; systemctl restart ssh',  # 키 없이 부팅하며 연달아 실패 → 재시작 한도에 걸려 있음
          ': > /etc/network/interfaces.d/wsc', ': > /etc/resolv.conf']
+    gui = h.get('gui')  # GUI 데비안(클라이언트)은 NetworkManager가 'Wired connection 1'로 NIC를 잡는다(채점이 nmcli를 씀) — lab.ps1과 같게
+    if gui: s.append('DEBIAN_FRONTEND=noninteractive apt-get install -y -qq network-manager >/dev/null 2>&1; systemctl enable --now NetworkManager; nmcli -t -f NAME,TYPE con show | grep ":802-3-ethernet$" | cut -d: -f1 | while read -r c; do nmcli con delete "$c" >/dev/null; done')
     for i, nic in enumerate(h['nics']):
         d, m = IFN[i], mac(n, i)
         s += ["printf '[Match]\\nMACAddress=%s\\n[Link]\\nName=%s\\n' > /etc/systemd/network/10-%s.link" % (m, d, d),
               'O=$(ip -o link | grep -i %s | cut -d: -f2 | tr -d " ")' % m,
               '[ "$O" = %s ] || { ip link set "$O" down; ip link set "$O" name %s; }' % (d, d)]
+        if gui:
+            o = ['ipv4.method manual ipv4.addresses ' + ','.join(nic['ip4']) + (' ipv4.gateway ' + nic['gw4'] if nic.get('gw4') else '') if nic.get('ip4') else 'ipv4.method auto',
+                 'ipv6.method manual ipv6.addresses ' + ','.join(nic['ip6']) + (' ipv6.gateway ' + nic['gw6'] if nic.get('gw6') else '') if nic.get('ip6') else 'ipv6.method auto']
+            s.append("nmcli con add type ethernet ifname %s con-name 'Wired connection %d' %s >/dev/null" % (d, i + 1, ' '.join(o)))
+            if nic.get('ip4'): s.append("nmcli con up 'Wired connection %d' >/dev/null" % (i + 1))
+            continue
         c = ['auto ' + d]
         for k, fam, gw in (('ip4', 'inet', 'gw4'), ('ip6', 'inet6', 'gw6')):
             for j, a in enumerate(nic.get(k) or []):

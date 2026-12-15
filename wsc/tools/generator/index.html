@@ -270,6 +270,7 @@
 
 <script src="data.js"></script>
 <script src="gen-core.js"></script>
+<script src="spec-core.js"></script>
 <script src="package-core.js"></script>
 <script src="practice-core.js"></script>
 <script src="blocks-core.js"></script>
@@ -342,7 +343,7 @@
   if (TABS.includes(location.hash.slice(1))) showTab(location.hash.slice(1));
 
   // 상태
-  const st = { section: 1, years: new Set(YEARS_DEFAULT), core: true, excl: new Set(), res: null, fixIp: true, vmFit: true };
+  const st = { drop: [], section: 1, years: new Set(YEARS_DEFAULT), core: true, excl: new Set(), res: null, fixIp: true, vmFit: true };
   // VM 수 맞춤 목표: 끄면 0, 칸이 비면 기출 최대(package-core defaultVmTarget — random_task.js 기본값과 같음)
   const vmDefault = () => window.WSCPkg.defaultVmTarget(D.pkg.hosts, st.section);
   const vmWant = () => st.vmFit ? (+$('vms').value || vmDefault()) : 0;
@@ -388,6 +389,8 @@
     $('result').classList.remove('hidden');
     const ys = {}; r.picks.forEach(p => ys[p.year] = (ys[p.year] || 0) + 1);
     $('resMeta').innerHTML = `seed <b>${r.seed}</b> · ${SEC[r.section]} · 모듈 ${r.picks.length}개 (후보 ${r.poolSize}) · 연도 분포 ${Object.entries(ys).map(([y, n]) => y + '×' + n).join(', ')} · 배점 합계 ${r.total}점`
+      + (r.skipped ? ` · 뺀 요구사항 ${r.skipped.length}개(${r.skipped.map(esc).join(', ')} — 새로 뽑으면 다시 들어감)` : '')
+      + (r.spec && vmWant() ? ` · 장비 ${vmWant()}대 안에서 고름(서로 다른 장비를 합치지 않음)` : '')
       + (r.vmFit ? ` · <b>VM ${r.vmFit.want}대 맞춤</b>: 요구사항이 쓰는 장비 ${r.vmFit.hosts.length ? r.vmFit.hosts.map(k => esc(k.split('|')[1])).join(', ') : '(기반 라우터만)'} (기출 ${r.vmFit.tasks.map(esc).join(', ')})`
         + (r.picks.length < r.vmFit.wanted ? ` <span class="warn">· ${r.vmFit.want}대 안에서 쓸 수 있는 요구사항이 ${r.picks.length}개뿐(목표 ${r.vmFit.wanted}개) — VM 수를 늘리면 더 담김</span>` : '') : '')
       + (r.picks.some(p => p.year === 2022) ? ' <span class="warn">· 2022 모듈은 채점지가 없어 채점 항목 역설계 필요</span>' : '')
@@ -398,8 +401,10 @@
       const tr = document.createElement('tr');
       tr.innerHTML = `<td>${i + 1}</td><td><span class="tag">${esc(p.cat)}</span></td><td class="yr">${esc(p.task)}</td>
         <td><details><summary>${p.host ? esc(p.host) + ' › ' : ''}${esc(p.title)}</summary><pre>${esc(p.text)}</pre></details></td>
-        <td><button class="btn ghost small">다른 연도로</button></td>`;
+        <td><button class="btn ghost small">${r.spec ? '빼고 다시' : '다른 연도로'}</button></td>`;
       tr.querySelector('button').onclick = () => {
+        // 연결표 과제는 요구사항끼리 이어져 있어 하나만 바꾸면 채점이 어긋난다 → 그 요구사항을 빼고 같은 seed로 다시 뽑는다
+        if (r.spec) { st.drop.push(p.id); if (!gen(r.seed)) st.drop.pop(); return; }
         let alt = D.modules.filter(m => m.section === r.section && st.years.has(m.year) && m.cat === p.cat && m.id !== p.id);
         if (r.vmFit) { // VM 수를 정했으면 지금 장비·기출 안에서만 바꾼다
           const refs = refsOf(r.section), K = new Set(r.vmFit.hosts), T = new Set(r.vmFit.tasks);
@@ -460,17 +465,22 @@
     const vm = vmWant();
     // 모듈 수를 비우면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑고(package-core generateBalanced, 같은 seed),
     // 그 수·seed로 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음 — random_task.js와 같은 순서
-    const gopts = { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable,
+    const gopts = { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, exclude: [...st.excl], skip: D.pkg.ungradable.concat(st.drop),
       vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? refsOf(st.section) : null };
-    const bal = window.WSCPkg.generateBalanced(D.modules, gopts, D.pkg, vmOpts());
-    const safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, Object.assign({}, gopts, { count: bal.count, seed: bal.res.seed }), D.pkg, 0, vmOpts());
+    let safe;
+    try {
+      const bal = window.WSCPkg.generateBalanced(D.modules, gopts, D.pkg, vmOpts());
+      safe = window.WSCConflict.generateSafe(G, window.WSCPkg, D.modules, Object.assign({}, gopts, { count: bal.count, seed: bal.res.seed }), D.pkg, 0, vmOpts());
+    } catch (e) { console.error(e); say('genMsg', '과제를 만들지 못했습니다: ' + e.message); toast('과제를 만들지 못했습니다 — 위 안내를 보세요'); return false; }
     st.res = safe.res;
     say('genMsg', '');
     if (!safe.ok) { const m = '값이 서로 어긋나지 않는(충돌 없는) 과제를 ' + safe.tries + '번 뽑아도 못 찾았습니다(' + safe.issues.map(x => x.k).join(', ') + '). 연도를 더 켜거나 제외한 분류를 다시 켜 보세요. 아래 결과는 충돌이 남아 있는 마지막 시도입니다.'; say('genMsg', m); toast('충돌 없는 과제를 못 찾았습니다'); }
     else if (safe.tries > 1) { const m = 'seed ' + safe.res.requestedSeed + '은 충돌이 있어 seed ' + safe.res.seed + '로 대체했습니다 — 같은 과제를 다시 만들려면 seed에 ' + safe.res.seed + '을 넣으세요.'; say('genMsg', m, 'info'); toast(m); }
     render();
+    return true;
   }
   $('go').onclick = () => {
+    st.drop = [];
     if (!st.years.size) { say('genMsg', '연도를 하나도 고르지 않았습니다 — 위 "연도"에서 하나 이상 눌러 켜 주세요.'); return toast('연도를 하나 이상 선택하세요'); }
     gen($('seed').value.trim());
     reveal($('pkg'));

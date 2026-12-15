@@ -217,7 +217,7 @@
   function toRecipe(res) {
     const L = [];
     L.push(`# 랜덤 조합 레시피 — 제${res.section}과제 ${SECTION_NAME[res.section]}`, '');
-    L.push(`- seed: \`${res.seed}\` · 선택 연도: ${res.years.join(', ')} · 모듈 ${res.count}개 (후보 ${res.poolSize}개)`);
+    L.push(`- seed: \`${res.seed}\` · 선택 연도: ${res.years.join(', ')} · 모듈 ${res.count}개 (후보 ${res.poolSize}개)${res.skipped ? ` · 뺀 요구사항: ${res.skipped.join(', ')}` : ''}`);
     L.push(`- 배점 기준: 합계 ${res.total}점 (모듈당 약 ${res.estPointsEach}점 — 출제 시 조정)`);
     L.push(`- 출제 규칙: 아래 원문 문구는 거의 그대로 쓰고, 토폴로지 유형·IP 대역만 새로 설계한다. 기준 버전 Debian 13.2 / Windows Server 2025 + Windows 11, 계정 Administrator(root)/sysop, 암호 Skill39**. 도메인·시험용 사용자·장비 관리 계정·암호는 data/identity.json 규칙으로 하나로 통일(같은 역할 도메인 → 기준 기출 쪽, 사용자 userNN, 장비 관리 admin).`, '');
     L.push('| # | 분류 | 출처 | 모듈 |', '|---|---|---|---|');

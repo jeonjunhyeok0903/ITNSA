@@ -84,7 +84,8 @@ $map = if (Test-Path $mapF) { Get-Content -Raw -Encoding UTF8 $mapF | ConvertFro
 foreach ($b in $blocks) {
   foreach ($pt in $b.parts) {
     if (-not $pt.dev -and $map -and $map.($b.no)) { $pt.dev = $map.($b.no) }
-    if ($pt.dev) { $pt.dev = ($pt.dev -split '\.')[0] }
+    # 이름이 그대로 같은 장비가 있으면 그대로(fw.skill39.net ↔ fw.worldskills.org, SERVER ↔ SERVER.KVM 구분), 없으면 첫 마디로
+    if ($pt.dev -and -not ($P.hosts | Where-Object { $_.name -eq $pt.dev })) { $pt.dev = ($pt.dev -split '\.')[0] }
   }
 }
 
@@ -101,8 +102,8 @@ function RunPart($no, $pt, [int]$k) {
   $report.Add(''); $report.Add("===== $($no)번 · 장비: $(if ($dev) { $dev } else { '?' }) =====")
   if (-not $pt.cmds.Count) { $report.Add('(명령 없음 — 화면 확인)'); return @{ r = '화면'; miss = @() } }
   $h = $P.hosts | Where-Object { $_.name -eq $dev } | Select-Object -First 1
-  # 채점 장비는 위에서 짧은 이름으로 잘랐으므로 계획의 장비 이름이 FQDN(fw.skill39.net)이어도 찾는다
-  if (-not $h -and $dev) { $h = $P.hosts | Where-Object { ($_.name -split '\.')[0] -eq $dev } | Select-Object -First 1 }
+  # 첫 마디만 적힌 장비(fw)는 계획의 FQDN(fw.skill39.net)에서도 찾되, 같은 첫 마디가 두 대면 어느 것인지 모르므로 수동 확인으로 둔다
+  if (-not $h -and $dev) { $near = @($P.hosts | Where-Object { ($_.name -split '\.')[0] -eq $dev }); if ($near.Count -eq 1) { $h = $near[0] } }
   # Hyper-V 안의 VM이면 부모 VM에서 PowerShell Direct로 실행
   $vmn = ''; if ($h -and $h.template -eq 'hyperv') { $vmn = $h.name; $h = $P.hosts | Where-Object { $_.name -eq $h.parent } | Select-Object -First 1 }
   # CML 장비(3과제): cml.js가 남긴 관리 주소로 telnet

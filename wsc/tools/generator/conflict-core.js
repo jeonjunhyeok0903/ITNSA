@@ -53,7 +53,7 @@
     // 4. 같은 장비·같은 파일 두 번
     let host = ''; const f = {};
     for (const ln of (pk.solutionMd || '').split('\n')) {
-      const h = ln.match(/^#### (.+?)(?:\s+—|\s+\[|$)/); if (h) { host = h[1].trim(); continue; }
+      const h = ln.match(/^#{3,6} (.+?)(?:\s+—|\s+\[|$)/); if (h) { host = h[1].trim(); continue; }
       const m = ln.match(/^`(\/[^`\s]+)`\s*$/);
       if (m) { const k = host + '|' + m[1]; if (f[k]) out.push({ k: '같은 파일을 두 번 작성', msg: `${host} ${m[1]}` }); f[k] = 1; }
     }
@@ -69,7 +69,7 @@
     let best = null;
     for (let k = 0; k < N; k++) {
       const seed = k === 0 ? base : (base + k * 104729) % 100000000;
-      const res = G.generate(modules, Object.assign({}, opts, { seed }));
+      const res = P.pick ? P.pick(modules, Object.assign({}, opts, { seed }), pkgData) : G.generate(modules, Object.assign({}, opts, { seed }));
       res.requestedSeed = base;
       if (+res.section === 4) return { res, pk: P.buildPackage(res, pkgData, popts), tries: 1, issues: [], ok: true };
       let pk, issues;

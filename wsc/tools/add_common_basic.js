@@ -7,7 +7,7 @@ const LINUX = `### 공통 기본 설정 — 모든 Linux 호스트 (먼저 한 �
 - 패키지 설치
 \`\`\`bash
 apt install vim ssh net-tools open-vm-tools curl dnsutils tcpdump psmisc nmap rsyslog -y
-//GUI 클라이언트는 open-vm-tools-desktop 도 같이
+# GUI 클라이언트는 open-vm-tools-desktop 도 같이
 \`\`\`
 - vim · SSH 기본 설정
 \`\`\`bash

@@ -45,6 +45,7 @@ module.exports = function pathRules(DP, ENVD) {
     const P = norm(p);
     if (DEF.has(P)) return { ok: true, cat: 'default', why: DEF.get(P) };
     if (P.includes('\\')) return { ok: false, cat: 'none', why: '과제지에 없음(Windows 시스템 경로는 기본 목록만 봄)' };
+    if (/^\/tmp\/wsc-/.test(P) && (ctx.lines || []).some(l => new RegExp(`>\\s*${esc(P)}(?![\\w.-])`).test(l))) return { ok: true, cat: 'created', why: '채점이 명령 출력을 담는 임시 파일(/tmp/wsc-…)' };
     const made = (ctx.lines || []).find(l => madeBy(l).includes(P));
     if (made) {
       const dir = P.slice(0, P.lastIndexOf('/')) || '/';
