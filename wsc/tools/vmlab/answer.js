@@ -18,7 +18,8 @@ const file = args.find(a => !a.startsWith('--'));
 const hi = args.indexOf('--hosts');
 const known = hi >= 0 ? args[hi + 1].split(',').map(s => s.trim()).filter(Boolean) : null;
 
-function parse(md, known) {
+// spaced = 빈칸이 든 장비 이름(Packet Tracer "Wireless Router" 등) — 제목에서 통째로 먼저 찾는다
+function parse(md, known, spaced) {
   const lines = md.replace(/\r/g, '').split('\n');
   const sections = []; let sec = null, hosts = [], pendingPath = null;
   const isHost = t => !known || known.some(k => k.toLowerCase() === t.toLowerCase());
@@ -38,8 +39,10 @@ function parse(md, known) {
     if ((m = l.match(/^#{3,6}\s+(.+)$/))) {
       // "#### SRV1, SRV2 (설명)" / "#### SRV1 · SRV2 — 설명" → 앞쪽에서 장비 이름만
       const head = m[1].replace(/\s*\[\d+\].*$/, '').split(/[(—–:]/)[0];
-      const toks = head.split(/[,·/]|\s+/).map(s => s.trim()).filter(Boolean);
-      const hs = []; for (const t of toks) { if (isHost(t)) hs.push(canon(t)); else if (hs.length) break; }
+      const sp = [...(spaced || [])].sort((x, y) => y.length - x.length), keep = [];
+      const h2 = sp.reduce((s, n) => s.replace(new RegExp(`(^|[,·/]\\s*)${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s*([,·/]|$))`, 'gi'), (x, p) => `${p}\u0001${keep.push(n) - 1}`), head);
+      const toks = h2.split(/[,·/]|\s+/).map(s => s.trim()).filter(Boolean);
+      const hs = []; for (const t of toks) { if (t[0] === '\u0001') hs.push(keep[+t.slice(1)]); else if (isHost(t)) hs.push(canon(t)); else if (hs.length) break; }
       if (hs.length) hosts = hs; else if (/^####/.test(l)) hosts = []; // 장비 아닌 #### 제목이면 장비 지정 해제
       pendingPath = null; continue;
     }
