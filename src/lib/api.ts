@@ -7,6 +7,9 @@ export async function api<T>(url: string, init?: Omit<RequestInit, "body"> & { b
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error || `요청 실패 (${res.status})`);
+  if (!res.ok) {
+    const { error, relogin } = data as { error?: string; relogin?: boolean };
+    throw Object.assign(new Error(error || `요청 실패 (${res.status})`), { relogin: Boolean(relogin) });
+  }
   return data as T;
 }

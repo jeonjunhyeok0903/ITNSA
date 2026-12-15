@@ -1,5 +1,6 @@
 import "server-only";
 import crypto from "crypto";
+import { extractPageId } from "@notionhq/client";
 import type { Ctx } from "./context";
 import type { Settings } from "./settings";
 
@@ -73,6 +74,7 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
     body: new URLSearchParams({ ...params, resource: RESOURCE }).toString(),
   });
   const data = (await res.json().catch(() => ({}))) as TokenResponse;
+  if (res.status >= 500) throw new Error(`노션 서버가 잠시 응답하지 않아요 (${res.status}). 조금 뒤에 다시 해 주세요.`);
   if (!res.ok || !data.access_token) throw new NotionAuthError(data.error_description ?? data.error ?? `토큰 요청 실패 (${res.status})`);
   return data;
 }
@@ -96,7 +98,9 @@ async function accessToken(ctx: Ctx, force = false): Promise<string> {
     if (s.notionMcpToken && !force) return s.notionMcpToken;
     throw new NotionAuthError("노션 로그인이 필요해요. 설정에서 다시 연결해 주세요.");
   }
-  const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: s.notionMcpRefresh, client_id: s.notionMcpClientId });
+  const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: s.notionMcpRefresh, client_id: s.notionMcpClientId }).catch((err) => {
+    throw err instanceof NotionAuthError ? new NotionAuthError("노션 로그인이 만료됐어요. 다시 로그인해 주세요.") : err;
+  });
   ctx.settings = await ctx.saveSettings(tokenPatch(t, s.notionMcpRefresh));
   return t.access_token!;
 }
@@ -104,7 +108,7 @@ async function accessToken(ctx: Ctx, force = false): Promise<string> {
 // ── MCP (Streamable HTTP) ──
 type RpcResult = { result?: unknown; error?: { message: string } };
 
-async function rpc(token: string, body: object, sessionId?: string) {
+async function rpc(token: string, body: object, sessionId?: string, timeoutMs = 120_000) {
   const res = await fetch(MCP_URL, {
     method: "POST",
     headers: {
@@ -115,7 +119,7 @@ async function rpc(token: string, body: object, sessionId?: string) {
       ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (res.status === 401) throw new NotionAuthError("노션 로그인이 만료됐어요. 설정에서 다시 연결해 주세요.");
   const sid = res.headers.get("mcp-session-id") ?? sessionId;
@@ -138,17 +142,17 @@ async function rpc(token: string, body: object, sessionId?: string) {
 }
 
 /** 노션 MCP 도구를 하나 부르고 글 결과를 돌려준다 */
-export async function callNotionTool(ctx: Ctx, name: string, args: object): Promise<string> {
+export async function callNotionTool(ctx: Ctx, name: string, args: object, timeoutMs?: number): Promise<string> {
   const run = async (token: string) => {
     const init = await rpc(token, {
       jsonrpc: "2.0",
       id: 1,
       method: "initialize",
       params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "ITNSA", version: "1.0" } },
-    });
+    }, undefined, timeoutMs);
     if (init.msg?.error) throw new Error(`노션 MCP 연결 실패: ${init.msg.error.message}`);
-    await rpc(token, { jsonrpc: "2.0", method: "notifications/initialized" }, init.sid);
-    const { msg } = await rpc(token, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }, init.sid);
+    await rpc(token, { jsonrpc: "2.0", method: "notifications/initialized" }, init.sid, timeoutMs);
+    const { msg } = await rpc(token, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }, init.sid, timeoutMs);
     if (msg?.error) throw new Error(`노션 오류: ${msg.error.message}`);
     const r = msg?.result as { content?: { type: string; text?: string }[]; isError?: boolean } | undefined;
     const text = (r?.content ?? []).map((c) => c.text ?? "").join("\n");
@@ -186,16 +190,69 @@ export async function notionSelf(ctx: Ctx): Promise<string> {
 
 export type NotionPageHit = { id: string; title: string; path?: string; url?: string };
 
-export async function searchNotionPages(ctx: Ctx, query: string): Promise<NotionPageHit[]> {
-  const text = await callNotionTool(ctx, "notion-search", { query: query || "학습", page_size: 15, max_highlight_length: 0 });
+export type NotionPageSearch = {
+  pages: NotionPageHit[];
+  /** 결과에 있었지만 기록을 넣을 수 없어 뺀 표(데이터베이스) 수 */
+  databases: number;
+};
+
+/** 설정 화면에서 기다리는 요청이라 짧게 끊는다 */
+const PICKER_TIMEOUT = 30_000;
+
+function parseNotion<T>(text: string): T {
   try {
-    const j = JSON.parse(text) as { results?: { id: string; title?: string; type?: string; path?: string; url?: string }[] };
-    return (j.results ?? [])
-      .filter((r) => r.type === "page")
-      .map((r) => ({ id: r.id, title: r.title || "(제목 없음)", path: r.path, url: r.url }));
+    return JSON.parse(text) as T;
   } catch {
-    return [];
+    throw new Error("노션이 보낸 검색 결과를 읽지 못했어요. 조금 뒤에 다시 해 주세요.");
   }
+}
+
+/** 이름이 똑같은 것 → 이름에 들어 있는 것 → 본문에만 있는 것 순서 */
+function titleRank(title: string, query: string): number {
+  const norm = (s: string) => s.normalize("NFC").toLowerCase().replace(/\s+/g, "");
+  const t = norm(title);
+  const q = norm(query);
+  if (t === q) return 0;
+  if (t.startsWith(q)) return 1;
+  return t.includes(q) ? 2 : 3;
+}
+
+/** 이름으로 찾거나, 노션 페이지 링크(또는 페이지 id)를 붙여넣으면 그 페이지를 바로 찾는다 */
+export async function searchNotionPages(ctx: Ctx, query: string): Promise<NotionPageSearch> {
+  const id = extractPageId(query);
+  if (id) {
+    const page = parseNotion<{ metadata?: { type?: string }; title?: string; url?: string }>(
+      await callNotionTool(ctx, "notion-fetch", { id }, PICKER_TIMEOUT),
+    );
+    if (page.metadata?.type && page.metadata.type !== "page") return { pages: [], databases: 1 };
+    return { pages: [{ id, title: page.title || "(제목 없음)", url: page.url }], databases: 0 };
+  }
+  const j = parseNotion<{ results?: { id: string; title?: string; type?: string; path?: string; url?: string }[] }>(
+    await callNotionTool(ctx, "notion-search", { query, page_size: 25, max_highlight_length: 0 }, PICKER_TIMEOUT),
+  );
+  const results = j.results ?? [];
+  const pages = results
+    .filter((r) => r.type === "page")
+    .map((r) => ({ id: r.id, title: r.title || "(제목 없음)", path: r.path, url: r.url }))
+    .sort((a, b) => titleRank(a.title, query) - titleRank(b.title, query));
+  return { pages, databases: results.filter((r) => r.type === "database").length };
+}
+
+/** 이 페이지의 바로 위 페이지가 parentId인지 (상위 페이지를 적어 두지 않은 예전 기록 확인용) */
+export async function isChildOfPage(ctx: Ctx, pageId: string, parentId: string): Promise<boolean> {
+  try {
+    const { text } = JSON.parse(await callNotionTool(ctx, "notion-fetch", { id: pageId }, PICKER_TIMEOUT)) as { text?: string };
+    const url = text?.match(/<ancestor-path>\s*<parent-page url="([^"]+)"/)?.[1];
+    return Boolean(url) && samePageId(extractPageId(url!), parentId);
+  } catch {
+    return false;
+  }
+}
+
+/** 하이픈이 있든 없든 같은 페이지 id인지 */
+export function samePageId(a?: string | null, b?: string | null): boolean {
+  const norm = (s?: string | null) => (s ? (extractPageId(s) ?? s) : "").replace(/-/g, "").toLowerCase();
+  return Boolean(a && b) && norm(a) === norm(b);
 }
 
 /** 결과 글에서 새 페이지 id/주소를 찾는다 */

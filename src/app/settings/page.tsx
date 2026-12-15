@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
 import NotionIcon from "@/components/NotionIcon";
@@ -257,7 +257,7 @@ export default function SettingsPage() {
         </button>
       </section>
 
-      <NotionSection notion={cur.notion} onChange={(n) => setCur({ ...cur, notion: n })} setMsg={setMsg} />
+      <NotionSection notion={cur.notion} onChange={(n) => setCur({ ...cur, notion: n })} />
 
       <ConnectorSection path={cur.connectorPath} onChange={(p) => setCur({ ...cur, connectorPath: p })} setMsg={setMsg} />
 
@@ -430,50 +430,82 @@ function ClaudeMark() {
 function NotionSection({
   notion,
   onChange,
-  setMsg,
 }: {
   notion: NotionView;
   onChange: (n: NotionView) => void;
-  setMsg: (m: { ok: boolean; text: string } | null) => void;
 }) {
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<PageHit[] | null>(null);
+  const [found, setFound] = useState<{ q: string; pages: PageHit[]; databases: number } | null>(null);
   const [searching, setSearching] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** 페이지 찾기 칸을 펼쳤는지. 아직 고르지 않았으면 늘 펼쳐 둔다 */
+  const [changing, setChanging] = useState(false);
+  /** 안내는 화면 맨 위가 아니라 이 칸 안에 보여 준다 (맨 위는 스크롤해 내려오면 안 보임) */
+  const [note, setNote] = useState<{ ok: boolean; text: string; relogin?: boolean } | null>(null);
+  const request = useRef<AbortController | null>(null);
+  const picking = changing || !notion.pageId;
 
   const login = () => {
     window.location.href = "/api/notion/oauth/start";
   };
 
+  const showError = (err: unknown) =>
+    setNote({ ok: false, text: err instanceof Error ? err.message : String(err), relogin: Boolean((err as { relogin?: boolean })?.relogin) });
+
+  /** 저장됐으면 true */
   async function patch(body: Record<string, string>) {
     setBusy(true);
+    setNote(null);
     try {
       const c = await api<Current>("/api/settings", { method: "POST", body });
       onChange(c.notion);
+      return true;
     } catch (err) {
-      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      showError(err);
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
-  async function search(q = query) {
+  async function search() {
+    const q = query.trim();
+    if (!q) return;
+    // 앞서 찾던 것이 늦게 와서 새 결과를 덮지 않게 끊는다
+    request.current?.abort();
+    const mine = new AbortController();
+    request.current = mine;
     setSearching(true);
+    setFound(null);
+    setNote(null);
     try {
-      const r = await api<{ pages: PageHit[] }>(`/api/notion/pages?q=${encodeURIComponent(q)}`);
-      setHits(r.pages);
+      const r = await api<{ pages: PageHit[]; databases: number }>(`/api/notion/pages?q=${encodeURIComponent(q)}`, { signal: mine.signal });
+      if (request.current === mine) setFound({ q, ...r });
     } catch (err) {
-      setHits(null);
-      setMsg({ ok: false, text: err instanceof Error ? err.message : String(err) });
+      if (request.current === mine) showError(err);
     } finally {
-      setSearching(false);
+      if (request.current === mine) setSearching(false);
     }
+  }
+
+  function closePicker() {
+    request.current?.abort();
+    request.current = null;
+    setSearching(false);
+    setFound(null);
+    setQuery("");
+    setChanging(false);
+  }
+
+  async function pick(h: PageHit) {
+    if (h.id !== notion.pageId && !(await patch({ notionPageId: h.id, notionPageTitle: h.title }))) return;
+    closePicker();
+    setNote({ ok: true, text: `이제 "${h.title}" 페이지에 정리해 넣어요. 이미 보낸 기록은 예전 페이지에 그대로 있어요.` });
   }
 
   async function disconnect() {
     if (!confirm("노션 연결을 끊을까요? 노션에 이미 들어간 기록은 그대로 남아요.")) return;
-    await patch({ action: "notion-disconnect" });
-    setHits(null);
+    if (await patch({ action: "notion-disconnect" })) closePicker();
   }
 
   const radio = <T extends string>(name: string, value: T, cur: T, title: string, desc: string, key: string) => (
@@ -533,45 +565,79 @@ function NotionSection({
           <div className="flex flex-col gap-2">
             <span className="text-[13px] font-medium">기록을 넣을 페이지</span>
             {notion.pageId && (
-              <p className="flex items-center gap-2 rounded-lg border border-accent bg-accent-soft px-3 py-2 text-sm">
+              <div className="flex items-center gap-2 rounded-lg border border-accent bg-accent-soft py-1.5 pr-1.5 pl-3 text-sm">
                 <span>📄</span>
                 <span className="min-w-0 flex-1 truncate font-medium">{notion.pageTitle || notion.pageId}</span>
-                <span className="text-xs text-accent">선택됨</span>
-              </p>
+                <button type="button" className="btn btn-sm shrink-0" disabled={busy} onClick={() => (changing ? closePicker() : setChanging(true))}>
+                  {changing ? "취소" : "바꾸기"}
+                </button>
+              </div>
             )}
-            <form
-              className="flex gap-2"
-              onSubmit={(e) => {
-                e.preventDefault();
-                search();
-              }}
-            >
-              <input className="input min-w-0 flex-1" placeholder="페이지 이름으로 찾기 (예: 학습 기록)" value={query} onChange={(e) => setQuery(e.target.value)} />
-              <button className="btn shrink-0" disabled={searching}>
-                {searching ? "찾는 중…" : "찾기"}
-              </button>
-            </form>
-            {hits && (
-              <ul className="flex max-h-60 flex-col gap-1 overflow-y-auto">
-                {hits.length === 0 && <li className="px-1 text-xs text-muted">찾은 페이지가 없어요. 다른 이름으로 찾아보세요.</li>}
-                {hits.map((h) => (
-                  <li key={h.id}>
-                    <button
-                      className={`flex w-full flex-col items-start rounded-lg px-3 py-2 text-left hover:bg-surface-2 ${h.id === notion.pageId ? "bg-accent-soft" : ""}`}
-                      disabled={busy}
-                      onClick={async () => {
-                        await patch({ notionPageId: h.id, notionPageTitle: h.title });
-                        setHits(null);
-                        setMsg({ ok: true, text: `"${h.title}" 페이지에 정리할게요.` });
-                      }}
-                    >
-                      <span className="text-sm font-medium">📄 {h.title}</span>
-                      {h.path && <span className="text-xs text-muted">{h.path}</span>}
+            {picking && (
+              <>
+                <form
+                  className="flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    search();
+                  }}
+                >
+                  <input
+                    className="input min-w-0 flex-1"
+                    aria-label="노션 페이지 이름 또는 링크"
+                    placeholder="페이지 이름 또는 노션 링크"
+                    autoFocus={changing}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <button className="btn shrink-0" disabled={busy || !query.trim()}>
+                    찾기
+                  </button>
+                </form>
+                <p className="text-xs text-muted">이름으로 안 나오면 노션에서 페이지 링크를 복사해 붙여넣으세요.</p>
+              </>
+            )}
+            <div aria-live="polite" className="flex flex-col gap-2 empty:hidden">
+              {searching && <p className="px-1 text-sm text-muted">노션에서 찾는 중…</p>}
+              {found && (
+                <>
+                  <p className="px-1 text-xs text-muted">
+                    {found.pages.length ? `"${found.q}" 결과 ${found.pages.length}개 — 넣을 페이지를 누르세요.` : `"${found.q}"에 맞는 페이지가 없어요. 다른 이름이나 페이지 링크로 찾아보세요.`}
+                    {found.databases > 0 && ` 표(데이터베이스) ${found.databases}개는 기록을 넣을 수 없어 뺐어요.`}
+                  </p>
+                  {found.pages.length > 0 && (
+                    <ul className="flex max-h-72 flex-col gap-1 overflow-y-auto rounded-lg border border-line p-1">
+                      {found.pages.map((h) => (
+                        <li key={h.id}>
+                          <button
+                            type="button"
+                            className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-surface-2 ${h.id === notion.pageId ? "bg-accent-soft" : ""}`}
+                            disabled={busy}
+                            onClick={() => pick(h)}
+                          >
+                            <span className="flex min-w-0 flex-1 flex-col">
+                              <span className="text-sm font-medium break-words">📄 {h.title}</span>
+                              {h.path && <span className="text-xs break-words text-muted">{h.path}</span>}
+                            </span>
+                            {h.id === notion.pageId && <span className="shrink-0 text-xs text-accent">지금 페이지</span>}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+              {note && (
+                <div className={`flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm ${note.ok ? "bg-good-soft text-good" : "bg-bad-soft text-bad"}`}>
+                  <span className="min-w-0 flex-1">{note.text}</span>
+                  {note.relogin && (
+                    <button type="button" className="btn btn-sm shrink-0" onClick={login}>
+                      다시 로그인
                     </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+                  )}
+                </div>
+              )}
+            </div>
           </div>
 
           {/* ③ 넣는 방식 */}
