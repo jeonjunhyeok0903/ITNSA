@@ -7,6 +7,7 @@
   - `dns`: BIND9
   - `web`: Apache2
   - `pki`: OpenSSL 인증기관
+  - `mail`: Postfix + Dovecot(복합 과제에는 안 들어감)
 - **복합 과제** — dns·pki·web을 한 네트워크로 묶는다.
   - 장비: NS1·NS2(중 이상)·CA·WEB·CLI
   - 같은 도메인·/24 대역을 쓴다.
@@ -19,6 +20,7 @@
 | dns (항목·점수·분) | 4 · 2 · 20 | 8 · 5 · 45 | 13 · 9 · 75 |
 | web | 4 · 2 · 20 | 8 · 5 · 45 | 12 · 8.5 · 75 |
 | pki | 4 · 2 · 20 | 8 · 5 · 40 | 12 · 8.5 · 75 |
+| mail | 4 · 2 · 20 | 8 · 5 · 45 | 12 · 8.5 · 75 |
 | 복합 | 12 · 6 · 60 | 24 · 15 · 130 | 37 · 26 · 225 |
 
 - 수는 seed와 상관없이 같다.
@@ -31,7 +33,7 @@
   3. seed(비우면 무작위)를 넣고 **블록 과제 만들기**를 누른다.
   - 아래에서 미리보고(마크다운을 렌더해서 보여 줌) 파일을 내려받는다.
 - **명령줄** (같은 seed면 화면과 같은 파일):
-  - `node tools/random_task.js --block dns|web|pki --level 하|중|상 --seed 7` → `tasks/1과제/B-<서비스>-L<1~3>-<seed>/`
+  - `node tools/random_task.js --block dns|web|pki|mail --level 하|중|상 --seed 7` → `tasks/1과제/B-<서비스>-L<1~3>-<seed>/`
   - `node tools/random_task.js --compose --level 하|중|상 --seed 7` → `tasks/1과제/C-L<1~3>-<seed>/`
   - `--out <폴더>`로 다른 곳에 쓸 수 있다.
 - 블록·복합 코드를 고쳤으면 `node tools/random_task.js --build`로 화면을 다시 만든다.
@@ -60,6 +62,7 @@
 - **실행 시험**: `tools/blocks_test.js`
   - Debian 13.2 VM 한 대에서 장비를 루프백 주소로 흉내 내어 돌린다(scp는 cp로 대신).
   - PR #1 병합 뒤 결과(팀 보고): dns 13/13, web 15/15, pki 15/15, 복합 14/14 = **57/57**.
+  - 메일(2026-12-15): PC VMware의 Debian 13.2 VM 한 대에서 **26/26**. 정답 3 seed × 3난이도, 서버 꺼짐·기본 설정 그대로 → 전부 X, 낮은 난이도 답안, 하나씩 틀린 답안 12가지와 다른 방법의 정답 1가지.
   - 그 전(2026-12-13)에는 복합 13/14였다. 실패 1건은 시험 결함이라 고쳤다.
 - **실제 VM 랩**:
   - 복합 상 seed 1 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 **37/37·26/26점**이 나왔다(PR #1 병합 뒤 팀 보고, 저장소에 실행 기록 없음).
