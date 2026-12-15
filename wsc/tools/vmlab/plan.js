@@ -117,7 +117,7 @@ const hosts = rows.map(r => {
     if (/WIN/i.test(r.device) && client) tpl = 'win-client';
     else tpl = client || /GUI/i.test(r.note) ? 'debian-gui' : 'debian-cli';
   }
-  return { name: r.device, role, template: tpl, ip4: r.ip4, ip6: r.ip6, dhcp: !!r.dhcp || (client && !r.ip4.length), services: r.services.replace(/\s+/g, ' ').trim(), note: r.note, disks: /디스크/.test(r.note) ? 1 : 0 };
+  return { name: r.device, role, template: tpl, ip4: r.ip4, ip6: r.ip6, dhcp: !!r.dhcp || (client && !r.ip4.length), services: r.services.replace(/\s+/g, ' ').trim(), note: r.note, disks: /디스크/.test(r.note) ? +(/디스크\s*(\d+)\s*개/.exec(r.note) || [0, 1])[1] : 0 };
 });
 // 과제지 장비 절(### X. host…)에 "디스크를 디바이스에 추가"가 있으면 빈 디스크 1개(백업 등)
 // (PDF는 pdftotext 줄 "E. mail.worldskills.org" 가 장비 절 머리)

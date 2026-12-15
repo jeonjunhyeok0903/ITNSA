@@ -42,7 +42,7 @@ const rule = f => JSON.parse(fs.readFileSync(path.join(__dirname, 'rules', f), '
 const PR = require('./path-rules')(rule('default_paths.json'), rule('grading_env_deps.json')); // + 채점 환경 의존 목록 tools/rules/grading_env_deps.json(측정 보정 2026-12-11) // (a) 시스템 경로 판정(측정 보정 2026-12-11): 기본 경로·채점이 만드는 파일·도구 기본 이름 — tools/rules/default_paths.json
 const sysPathLog = new Map(); // 경로 → { 과제 → { 판정 → 건수 }, why } — 보고서 "시스템 경로 판정" 목록
 // random_task.js pkgData()와 같은 데이터(4과제 구성도 그림만 뺌 — 1~3과제는 쓰지 않음)
-const data = { grading: mergeGrading(rd('grading.json')), links: MG.links, ungradable: MG.ungradable, exact: MG.exact, addr: MG.addr, graders: MG.graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages: {} };
+const data = { grading: mergeGrading(rd('grading.json')), links: MG.links, ungradable: MG.ungradable, exact: MG.exact, addr: MG.addr, graders: MG.graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages: {}, ...require('./spec').load(ROOT, modules) };
 const catalog = rd('catalog.json');
 const rawGrading = rd('grading.json'); // 항목 수 기준: grading-merge 전 원본(적색 항목 포함)
 
@@ -164,11 +164,11 @@ function measure(sec, seed) {
   const allTopo = topo.hosts.map(h => h.name);
   for (const lf of leaves) {
     const task = lf.pick ? lf.pick.task : null;
-    const own = task ? (data.hosts[task] || []).map(h => h.name) : [];
+    const own = task ? ((pk.spec && data.spec && data.spec[task] && data.spec[task].hosts) || data.hosts[task] || []).map(h => h.name) : []; // 연결표 방식은 연결표의 장비 이름(2022-1은 hosts.json의 KVM·CTN이 장비가 아니라 구역)
     const refs = new Set();
     // refsB = (b)에서만 쓰는 추가 장비 언급(측정 보정 2026-12-11). (d) 겹침 검사는 refs만 써서 이 보정으로 (d) 판정이 바뀌지 않게 함
     const refsB = new Set();
-    if (lf.group && lf.group !== '공통') refs.add(lf.group);
+    if (lf.group && lf.group !== '공통') for (const g of isPresent(lf.group) ? [lf.group] : lf.group.split(/\s*,\s*/)) refs.add(g); // 여러 장비를 묶은 제목 "web01, web02"
     const body = unesc(lf.title + '\n' + lf.body);
     for (const n of new Set([...own, ...allTopo])) {
       if (COMMON.test(n.split('.')[0]) && !/\./.test(n)) {
@@ -186,7 +186,8 @@ function measure(sec, seed) {
       refs.add(t);
     }
     lf.refs = [...refs]; lf.all = ALL_REF.test(body);
-    for (const r of lf.refs) if (!isPresent(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
+    const absent = r => new RegExp(`이 과제에서는 ${reEsc(r.split('.')[0])} (?:장비|디바이스)를 구성하지 않습니다`).test(body); // 주소만 알려 주고 만들지 않는 장비라고 과제지에 밝힌 것
+    for (const r of lf.refs) if (!isPresent(r) && !absent(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
     if (!lf.refs.length && !refsB.size && !lf.all && !ALL_NET_REF.test(body)) add('b', 'unk', '요구사항에 장비 이름이 없음(대상 장비 판단 불가)', lf.title);
   }
   if (leaves.length !== res.picks.length) add('b', 'unk', '과제지 요구사항 수와 뽑은 모듈 수가 다름(나누기 실패)', `${leaves.length}/${res.picks.length}`);
@@ -262,7 +263,7 @@ function measure(sec, seed) {
     }
   }
   const allTasks = new Set(leaves.filter(lf => lf.all && lf.pick).map(lf => lf.pick.task));
-  if (allTasks.size > 1) add('d', 'unk', '여러 기출의 "모든 장비" 요구가 겹침(모순 여부 사람 확인)', [...allTasks].join('+'));
+  if (allTasks.size > 1 && !/같은 구역의 장비를 뜻합니다/.test(pk.taskMd)) add('d', 'unk', '여러 기출의 "모든 장비" 요구가 겹침(모순 여부 사람 확인)', [...allTasks].join('+'));
   for (const c of (pk.vmInfo && pk.vmInfo.conflicts) || []) add('d', 'fail', 'VM 수 맞춤으로 한 요구사항의 장비가 합쳐짐', c.to);
 
   // 2. 구조·난이도

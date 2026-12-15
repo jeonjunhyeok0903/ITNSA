@@ -144,6 +144,10 @@
    "why": "ca-certificates·openssl 기본 신뢰 인증서 폴더(update-ca-certificates가 씀)"
   },
   {
+   "path": "/etc/ssl/certs/ca-certificates.crt",
+   "why": "ca-certificates 패키지가 만드는 신뢰 인증서 묶음(데비안 13 기본 설치, update-ca-certificates가 갱신)"
+  },
+  {
    "path": "/etc/postfix",
    "why": "postfix 패키지 설정 폴더"
   },
