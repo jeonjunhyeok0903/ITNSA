@@ -43,7 +43,7 @@ if (has('build')) {
   const rawGrading = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/grading.json'), 'utf8'));
   data.refs = {};
   for (const sec of [1, 2, 3]) {
-    const f = P.moduleRefs({ grading: rawGrading, hosts: data.pkg.hosts }, sec); data.refs[sec] = {};
+    const f = P.moduleRefs({ grading: rawGrading, hosts: data.pkg.hosts, exact: data.pkg.exact }, sec); data.refs[sec] = {};
     for (const m of data.modules.filter(x => x.section === sec)) { const o = f(m); data.refs[sec][m.id] = [o.graded ? 1 : 0, ...o]; }
   }
   data.ver = require('crypto').createHash('sha1').update(JSON.stringify(data)).digest('hex').slice(0, 8);
@@ -110,7 +110,7 @@ const vmFit = section === 4 || has('no-vm-fit') ? 0 : vmArg === 'median' ? G.vms
 const popts = { vmCount: vmFit, fixedIp: !has('random-ip') };
 if (vmFit && !has('any-role')) popts.sameRoleOnly = true;
 const CC = require('./conflict-core');
-const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb }, section) : null };
+const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable, vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb, exact: JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).exact }, section) : null };
 // 요구사항 수(--count)를 안 주면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(P.generateBalanced, 같은 seed) → 그 수·seed로 충돌 검사
 const bal = P.generateBalanced(modules, genOpts, pkgData(), popts);
 const gopts = Object.assign({}, genOpts, { count: bal.count, seed: bal.res.seed });

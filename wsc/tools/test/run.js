@@ -5,6 +5,7 @@
 //   1c) 경계 장비 연쇄 탈락: 합침 때문에 방화벽·ISP가 구성도에서 사라지지 않고, 합치기 전 목표보다 많았으면 합친 뒤 목표 아래로 내려가지 않음
 //       (1b 조합 + 수정 전에 재현되던 1과제 seed 3·5(2021-1 ISP), 2과제 seed 107·165(2024-2 ISP))
 //   2) IP 대역 고정: VM 수 맞춤 없는 패키지의 구간이 고정 목록(사설 10.x·172.20+, 공인 211.100+, 연결 200.200.200.0/24) 안
+//   2b) 2018·2019 기출만 골라도 과제마다 패키지가 나오고, 요구사항마다 채점 명령·솔루션 절이 있고, 원본 암호가 남지 않음(4과제는 원본 유지), 화면 기본 연도는 2020~2025 그대로
 //   3) 학습용 실습: 모든 주제가 만들어지고, 채점 번호마다 명령·# 기대:가 있고, IOS 기본값(exec-timeout 10 0)을 요구하지 않음
 // 패키지는 메모리에서만 만든다(tasks/에 쓰지 않음)
 'use strict';
@@ -107,6 +108,25 @@ if (HAS_DATA) for (const sec of [1, 2, 3]) for (const seed of [1, 7, 42]) {
   } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
 }
 
+// 2b) 2018·2019 기출(화면에서 연도를 켰을 때 — 기본 선택은 2020~2025)
+let oldCases = 0;
+if (HAS_DATA) {
+  const MG = rd('module_grading.json'), oldData = { ...data, grading: require(path.join(ROOT, 'tools/grading-merge.js'))(rd('grading.json')), links: MG.links, exact: MG.exact, addr: MG.addr, graders: MG.graders, ungradable: MG.ungradable, solutions: rd('solutions.json') };
+  for (const sec of [1, 2, 3, 4]) for (const seed of [1, 7, 42]) {
+    oldCases++;
+    const tag = `[2018·2019] 과제${sec} seed${seed}`, vm = P.defaultVmTarget(data.hosts, sec);
+    try {
+      const res = G.generate(mods, { section: sec, years: [2018, 2019], seed, skip: MG.ungradable, vmCount: vm, hosts: vm ? data.hosts : null, hostsOf: vm ? P.moduleRefs(oldData, sec) : null });
+      const pk = quiet(() => P.buildPackage(res, oldData, { vmCount: vm, fixedIp: true, ...(vm ? { sameRoleOnly: true } : {}) }));
+      ok(res.picks.length > 0 && res.picks.every(p => p.year < 2020), `${tag}: 2018·2019 밖의 모듈이 섞임`);
+      ok(!pk.flat.some(f => f.src.placeholder), `${tag}: 채점 항목 없는 요구사항`);
+      ok(!/찾지 못했/.test(pk.solutionMd), `${tag}: 솔루션 절 없는 요구사항`);
+      if (sec < 4) { const all = pk.taskMd + pk.gradeMd + pk.scriptTxt + pk.solutionMd, m = data.identity.passwords.filter(x => new RegExp(`(?<!_)${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!_)`).test(all)).length; ok(!m, `${tag}: 원본 암호 ${m}종이 남음`); }
+    } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
+  }
+}
+ok(/YEARS_DEFAULT = YEARS\.filter\(y => y >= 2020\)/.test(fs.readFileSync(path.join(ROOT, 'tools/generator/index.html'), 'utf8')), '[화면] 처음 고른 연도가 2020~2025가 아님(같은 seed의 결과가 CLI와 달라짐)');
+
 // 3) 학습용 실습 주제
 let topics = 0;
 for (const sec of [1, 2, 3]) for (const t of X.list(sec)) {
@@ -191,6 +211,6 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   ok(!raw.length && /prefers-color-scheme:\s*dark/.test(css), `[화면] ${f}: 변수 아닌 색 ${raw.length}줄(${raw.map(x => x.trim().slice(0, 40)).join(' / ')}) 또는 어두운 화면 없음`);
   ok(/\.hidden\s*\{\s*display:\s*none\s*!important/.test(h), `[화면] ${f}: .hidden에 !important 없음 → 미리보기 닫기 버튼 줄이 남음`);
 }
-console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
+console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 2018·2019 ${oldCases}조합 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');

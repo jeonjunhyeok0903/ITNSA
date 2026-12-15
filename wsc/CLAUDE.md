@@ -17,7 +17,7 @@
 - 사용자에게는 **항상 한국어**로 설명한다.
 - **모든 작업은 무료 도구만** 사용한다 (유료 API/서비스/라이선스 금지). 문서 추출은 Node(`tools/`) + pdftotext.
 - **2020-4(4과제 인천/강원/대구)는 프로젝트에서 완전 제외** (사용자 요청, 2026-12-03). 카탈로그·corpus·생성기 모듈·분석 카드·솔루션·노션 DB 행 모두 없음. `tools/extract.js`도 `2020 전국/4과제`를 건너뛴다. 출제·분석에 쓰지 않는다.
-- **2018·2019 기출(7개)은 분석·요약까지만 넣었다**(2026-12-14): 카탈로그·corpus·분석 카드·서비스 요약·기출PDF에는 있고, 랜덤 생성기 모듈·채점 연결·솔루션에는 없다(`data/catalog.json`의 `generator: false` → modules·grading·hosts·doctables·quality_report가 건너뜀). 2018은 적색이 정정·강조라 `keepRed: true`(`.full.txt`를 읽음), 2019-1~3은 적색 추가분이 없는 제주 파일이 원안. corpus에는 글은 전부, 그림은 과제지 것만 있음(채점지 그림은 기출PDF에서 봄).
+- **2018·2019 기출(7개)도 랜덤 생성기에 들어 있다**(2026-12-15): 연도 칩 2018·2019를 켜거나 CLI `--years 2018,2019`. **처음 선택·CLI 기본값은 2020~2025 그대로**(바꾸면 같은 seed의 결과가 달라짐, run.js 2b가 검사). 모듈은 `data/modules_manual.js`, 채점 항목은 `data/grading_manual.js`(채점지가 그림 → 번호·제목·배점은 원본, 명령·기대 출력은 기출솔루션을 보고 다시 적음 — **실검증 전**. 2019-4는 원본이 PT 완성도 %뿐이라 전부 역설계)에 손으로 적고, 모듈마다 채점 번호를 `module_grading.json` exact로 고정. 2019-4는 지역별 4개(`2019-4-서울`·`경북`·`부산`·`충북`, `tools/units.js`)로 나눠 다룬다. 다시 만들 때는 그 기출만 `node tools/modules.js|grading.js|hosts.js --only 2018-1,…`(나머지는 그대로 둠). 2018·2019만 고르면 예상 소요가 80%에 못 미치는 경우가 많고(3과제 58~66%) 화면·출처.md에 경고가 나온다. quality_report의 비교 기준은 2020~2025만. 2018은 적색이 정정·강조라 `keepRed: true`(`.full.txt`를 읽음), 2019-1~3은 적색 추가분이 없는 제주 파일이 원안. corpus에는 글은 전부, 그림은 과제지 것만 있음(채점지 그림은 기출PDF에서 봄).
 - **2026년도 자료는 사용하지 않는다** (사용자 요청, 2026-12-03). `Desktop/전국기능경기대회/2026 전국`은 읽지도 인용하지도 않는다.
 - 기출 원본(`Desktop/전국기능경기대회/20xx ...`)은 **읽기 전용**. 절대 수정·이동·삭제하지 않는다.
 - **기출 파일의 적색(빨간 글씨) 표시는 무시한다** (사용자 지시, 2026-12-03). 적색은 대부분 나중에 추가·변경된 요구사항/0.10점 세부 항목이며, 빼면 과제지↔채점지가 일치한다(2024-2로 확인).
@@ -47,7 +47,7 @@
 
 ## 폴더 구조
 - `랜덤과제생성기.html` — 섹션·연도 선택 → 기출 모듈 랜덤 조합(seed 재현) + "과제별 요약" 탭. 재빌드: `node tools/modules.js && node tools/random_task.js --build` (CLI: `node tools/random_task.js --section 1 --years 2023,2024 --seed 7 --save`)
-  - 데이터: `data/modules.json`(기출 요구사항 모듈 342개), `data/services.json`(과제별 주요 서비스 요약 → `node tools/services_md.js`로 `analysis/서비스요약.md`)
+  - 데이터: `data/modules.json`(기출 요구사항 모듈 530개 — 2020~2025 370 + 2018·2019 160. 화면에는 너무 짧은 것 등을 뺀 487개), `data/services.json`(과제별 주요 서비스 요약 → `node tools/services_md.js`로 `analysis/서비스요약.md`)
   - **화면 디자인 = ITNSA(예전 SIT·MySW) 사이트 토큰** (2026-12-14): `tools/generator/index.html`의 색·모서리·버튼은 ITNSA 루트 `src/app/globals.css` 값과 같게, 밝게/어둡게는 기기 설정을 따름. 색은 `:root` 변수로만 쓰고(run.js 8번이 검사) MySW 디자인이 바뀌면 이 변수만 맞춘다. 과제지·채점기준표 미리보기와 PDF는 기출 양식 그대로(늘 흰 종이). Pretendard 글꼴은 MySW가 보여 줄 때만 붙고, 파일을 바로 열면 맑은 고딕
   - 공용 로직 `tools/gen-core.js`(분류 CATS·핵심 분류 CORE·seed 난수). 생성기에서 "Claude 요청문 복사"로 온 레시피는 `/wsc-create`로 출제안 작성
   - **출제 패키지**(생성기 화면 + CLI `node tools/random_task.js --section N --seed S --package` → `tasks/<N>과제/R-<seed>-v<VM>/`(VM 수 맞춤 끔·4과제는 `R-<seed>/`) 과제지·채점기준표 md+PDF, 채점스크립트.txt, 출처.md, 모범답안.md(초안), 토폴로지.svg/jpg): 로직 `tools/package-core.js`. 1~3과제는 섞은 기출 장비를 새 IP 대역·트리형 구성도로 다시 그림(같은 이름 장비 이름 변경, 암호 Skill39** 통일), 4과제는 기준 기출 원본 구성도. 자동 결과는 초안 — 채점 항목 연결·도메인 통일은 사람이 확인

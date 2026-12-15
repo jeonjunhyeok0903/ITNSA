@@ -107,7 +107,7 @@ const hostsOfCache = {};
 function measure(sec, seed) {
   const vm = vmTargetOf(sec);
   // random_task.js와 같은 조건: --vms N 이면 뽑기 단계(fitVm)에 hosts·hostsOf(원본 grading.json 기준 moduleRefs)를 넘긴다
-  const hostsOf = vm ? (hostsOfCache[sec] = hostsOfCache[sec] || P.moduleRefs({ grading: rawGrading, hosts: data.hosts }, sec)) : null;
+  const hostsOf = vm ? (hostsOfCache[sec] = hostsOfCache[sec] || P.moduleRefs({ grading: rawGrading, hosts: data.hosts, exact: data.exact }, sec)) : null;
   const genOpts = { section: sec, years: YEARS, seed, core: true, skip: MG.ungradable, vmCount: vm, hosts: vm ? data.hosts : null, hostsOf };
   const popts = Object.assign({ vmCount: vm, fixedIp: true }, vm && SAME_ROLE ? { sameRoleOnly: true } : {});
   const bal = process.argv.includes('--no-balance') ? null : P.generateBalanced(modules, genOpts, data, popts);
@@ -281,7 +281,8 @@ function measure(sec, seed) {
 
 // ── 기출 분포 (항목 2 근거) ──
 function pastDist(sec) {
-  const tasks = catalog.tasks.filter(t => +t.section === sec && t.generator !== false).map(t => t.id);
+  // 비교 기준은 재는 연도(YEARS, 2020~2025) 기출만 — 2018·2019를 넣으면 채점 항목 범위가 80개까지 넓어져 판정이 느슨해진다
+  const tasks = catalog.tasks.filter(t => +t.section === sec && t.generator !== false && YEARS.includes(+t.id.slice(0, 4))).map(t => t.id);
   const prepared = G.prepare(modules);
   const rows = tasks.map(t => {
     const g = data.grading[t];

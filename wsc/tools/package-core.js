@@ -843,7 +843,7 @@
     // 다른 역할의 정규 도메인으로 이미 쓰인 값은 건너뛴다(2025-1 기준 + 2020-1: other=worldskills.org를 쓰면 skill39.net→worldskills.org와 겹쳐 fw 2대가 한 이름이 됨)
     const usedDom = d => Object.values(canon).some(v => v.toLowerCase() === d.toLowerCase());
     //  섞은 기출에서 못 채우면 identity.json의 나머지 기출(이름 순)에서 채운다 — 비워 두면 원래 도메인이 그대로 남아 같은 충돌이 생김
-    const rest = Object.keys(T).filter(t => !order.includes(t)).sort();
+    const rest = Object.keys(T).filter(t => !order.includes(t) && t >= '2020').sort(); // 2018·2019는 그 기출을 섞었을 때만(order) — 넣으면 2020~2025만 고른 결과가 바뀜
     for (const role of ROLES) if (!canon[role]) for (const t of [...order, ...rest]) { const d = ((T[t] || {}).domains || {})[role]; if (d && !usedDom(d)) { canon[role] = d; break; } }
     const keep = new Set((ID.keep || []).map(s => s.toLowerCase()));
     const per = {}, log = [];
@@ -866,10 +866,10 @@
         if (dotRe) s = s.replace(dotRe, (m, p, w) => p + caseLike(w, pairs.find(q => q[0].toLowerCase() === w.toLowerCase())[1]));
         return s;
       };
-      for (const [a, b] of (T[t] || {}).users || []) log.push([t, 'user', a.replace(/\\b/g, '').replace('(\\d{2})', 'NN'), b.replace('$1', 'NN'), x => new RegExp(a).test(x)]);
+      for (const [a, b, label] of (T[t] || {}).users || []) log.push([t, 'user', label || a.replace(/\\b/g, '').replace('(\\d{2})', 'NN'), b.replace('$1', 'NN'), x => new RegExp(a).test(x)]);
     }
     const pws = (ID.passwords || []).slice().sort((a, b) => b.length - a.length);
-    const pwRe = pws.length ? new RegExp(pws.map(reEsc).join('|'), 'g') : null;
+    const pwRe = pws.length ? new RegExp(`(?<!_)(?:${pws.map(reEsc).join('|')})(?!_)`, 'g') : null; // 밑줄로 이어진 이름(2018-2 인증서 템플릿 _Skills39_RUClients)은 암호가 아니다
     const PW = ID.password || 'Skill39**';
     const fn = (task, s) => { if (s == null) return s; s = String(s); if (per[task]) s = per[task](s); return pwRe ? s.replace(pwRe, PW) : s; };
     return { fn, canon, log, pws, PW };
@@ -1077,12 +1077,21 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     }
     // 서로 다른 기출에 같은 이름 장비가 있으면 뒤 기출 쪽 이름을 바꾼다(흔한 단어 이름은 같은 장비로 합침)
     const RENAME = {};
+    // 이름·암호 통일(data/identity.json): 도메인(역할별 기준 기출 쪽), 시험용 사용자 userNN, 장비 관리 계정 admin, 암호 Skill39**
+    // 4과제는 .pka 자동채점과 맞물려 그대로 둔다
+    const U = sec === 4 ? null : makeUnify(data.identity, Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || (a === baseTask ? -1 : b === baseTask ? 1 : a.localeCompare(b))));
     if (sec !== 4) {
       const COMMON = /^(mail|file|public|private|client\d*|server|www|ns\d*|proxy|web\d*|db|dns|dc|ca|vpn|isp|inet|router|switch|host|monitor)$/i;
       const order = Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || a.localeCompare(b));
       const allNames = new Set(order.flatMap(t => (data.hosts[t] || []).map(h => h.name.toLowerCase())));
       const claimed = new Map();
       for (const t of order) for (const h of data.hosts[t] || []) {
+        if (/\./.test(h.name)) { // FQDN 이름(2019-1·2020-1의 fw 두 대씩)은 도메인을 통일한 뒤의 이름으로 겹침을 본다
+          const same = x => claimed.has(x) && claimed.get(x) !== t, uni = x => U.fn(t, x).toLowerCase();
+          let nn = h.name; for (let n = 2; same(uni(nn)); n++) nn = h.name.replace(/^[^.]+/, w => w + n);
+          if (nn !== h.name) (RENAME[t] = RENAME[t] || []).push([h.name, nn, false]);
+          claimed.set(uni(nn), t); continue;
+        }
         const k = h.name.toLowerCase();
         if (claimed.has(k) && claimed.get(k) !== t && h.role !== 'isp' && !(COMMON.test(h.name) && h.name === h.name.toLowerCase())) {
           let n = 2, nn; do { nn = h.name + (/\d$/.test(h.name) ? "-" : "") + n++; } while (allNames.has(nn.toLowerCase()) || claimed.has(nn.toLowerCase()));
@@ -1096,9 +1105,6 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       for (const [a, b, cs, ex] of RENAME[task]) o = o.replace(new RegExp(`(^|[^A-Za-z0-9-])(${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![A-Za-z0-9-])`, cs ? 'g' : 'gi'), (m, p, w) => p + (ex ? b : w === w.toLowerCase() ? b.toLowerCase() : w === w.toUpperCase() ? b.toUpperCase() : b));
       return o;
     };
-    // 이름·암호 통일(data/identity.json): 도메인(역할별 기준 기출 쪽), 시험용 사용자 userNN, 장비 관리 계정 admin, 암호 Skill39**
-    // 4과제는 .pka 자동채점과 맞물려 그대로 둔다
-    const U = sec === 4 ? null : makeUnify(data.identity, Object.keys(counts).sort((a, b) => (counts[b] - counts[a]) || (a === baseTask ? -1 : b === baseTask ? 1 : a.localeCompare(b))));
     const rm = (task, s) => sec === 4 || s == null ? s : remapText(R, task, U.fn(task, renameText(task, String(s))));
     const hostsTx = {};
     // 구성도의 장비 이름(FQDN 이름은 도메인 통일까지 — 2020-1 fw.skill39.net 등). 합침 계획에서 원본 장비를 찾을 때도 이 이름으로 맞춘다
@@ -1122,7 +1128,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     const balance = (() => {
       const gOf = t => data.grading && data.grading[t];
       const est = flat.reduce((a, f) => { const g = gOf(f.task); return a + (g && g.total ? 240 * (f.src.pts || 1) / g.total : 10); }, 0);
-      const same = Object.values(data.grading || {}).filter(g => +g.section === sec && g.items && g.items.length && g.total);
+      const same = Object.values(data.grading || {}).filter(g => +g.section === sec && g.items && g.items.length && g.total && (g.year >= 2020 || counts[g.id])); // 2018·2019는 섞었을 때만 평균에
       const avgPer = same.length ? same.reduce((a, g) => a + g.total / (g.items.filter(i => !i.extra).length || 1), 0) / same.length : 0;
       const per = flat.length ? G.TOTAL[sec] / flat.length : 0;
       const b = { estMin: Math.round(est), ratio: Math.round(est / 240 * 100) / 100, items: flat.length, perItem: Math.round(per * 100) / 100, avgPerItem: Math.round(avgPer * 100) / 100, warn: [] };
@@ -1432,6 +1438,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     }
     if (sol) O.push('', '## 모범답안 초안', '', `- 모범답안.md: 요구사항 ${picks.length}개 중 ${sol.linked}개에 기출솔루션 절을 연결, "(연결 구간 — 작성 필요)" ${sol.todo}곳`, '- 솔루션에만 나오는 주소 대역도 위 표에 함께 넣어 같은 규칙으로 바꿈');
     O.push('', '## 확인 필요', '','- NetBIOS 이름·인증서 주체(O=, OU=) 등 도메인에서 파생된 다른 이름은 자동으로 바꾸지 않음 → 출제 확정 전 확인','- 채점 항목 연결은 분류·키워드 기반 자동 연결 → 채점기준표에서 누락·중복 확인', '- 2022(채점지 없음)·2023(채점 명령이 그림) 항목은 채점 명령을 직접 보완해야 함');
+    if (Object.keys(counts).some(t => t < '2020')) O.push(sec === 4 ? '- 2019 4과제: 원본 채점은 PT 완성도(%)뿐 → 채점 항목·배점·명령이 전부 역설계(실검증 전)' : '- 2018·2019: 채점 번호·제목·배점은 원본, 명령과 기대 출력은 원본이 그림이라 기출솔루션을 보고 다시 적음(data/grading_manual.js, 실검증 전)');
 
     // 채점용 장비(data/module_grading.json graders): 과제지 구성에 없어도 되는 장비 — 채점스크립트 장비 줄 아래에 메모
     const graders = {}; for (const t of Object.keys(counts)) for (const [n, note] of Object.entries((data.graders || {})[t] || {})) graders[n.toLowerCase()] = note;
@@ -1489,7 +1496,8 @@ table.grade .cmd { font-weight: bold; }
     const cache = new Map();
     return m => {
       if (cache.has(m.id)) return cache.get(m.id);
-      const its = (mapGrading([m], data.grading, data.hosts)[0]) || [];
+      // 2018·2019는 모듈마다 채점 번호를 정해 두었으므로(exact) 그대로 쓴다. 2020~2025는 예전처럼 제목으로 찾는다(같은 seed → 같은 뽑기)
+      const its = (mapGrading([m], data.grading, data.hosts, undefined, undefined, m.year < 2020 ? data.exact : undefined)[0]) || [];
       const text = [m.title, m.host, m.text, tableText(m), ...its.map(it => `${it.host} ${it.detail}`)].join('\n'), low = text.toLowerCase();
       const out = new Set();
       for (const h of data.hosts[m.task] || []) {
