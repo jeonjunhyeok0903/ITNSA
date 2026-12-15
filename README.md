@@ -1,9 +1,9 @@
-# SIT — Study IT
+# ITNSA — IT Network Systems Administration
 
-<img src="src/app/icon.svg" width="64" alt="SIT 아이콘">
+<img src="src/app/icon.svg" width="64" alt="ITNSA 아이콘">
 
 IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 → 플래시카드로 외우고 → 서술형 퀴즈로 확인하고 → 날짜별로 기록해서 노션에 정리하고, **WSC 과제 생성기**로 기능경기대회 과제를 만들고 풀어 본다.
-(2026-12-14 MySW에서 이름을 바꾸고 2027_WSC 저장소를 `wsc/`에 기록째 합쳤다.)
+(2026-12-14 MySW에서 이름을 바꾸고 2027_WSC 저장소를 `wsc/`에 기록째 합쳤다. 2026-12-15 서비스 이름 SIT → **ITNSA**, 사이트 https://itnsa.vercel.app — GitHub 저장소 이름은 그대로 `SIT`.)
 
 ## 저장소 구성
 
@@ -11,7 +11,8 @@ IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 �
 |---|---|---|
 | `src/`·`public/`·`scripts/`·`supabase/` | 웹 사이트(Next.js, Vercel 배포) | 이 README, `DEPLOY.md` |
 | `wsc/` | 기능경기대회 과제 생성기·출제 도구·풀이 랩(예전 `2027_WSC`) | `wsc/README.md`, `wsc/CLAUDE.md`, `wsc/CONTRIBUTING.md` |
-| `brand/sit/` | 쓰지 않는 SIT 아이콘 시안(사이트 로고는 `src/components/Logo.tsx`·`src/app/icon.svg`의 S 길) | `brand/sit/README.md` |
+| `brand/itnsa/` | ITNSA 아이콘·로고 원본과 PNG(사이트 로고는 `src/components/Logo.tsx`·`src/app/icon.svg`) | `brand/itnsa/README.md` |
+| `brand/sit/` | 쓰지 않는 예전 SIT 아이콘 시안 | `brand/sit/README.md` |
 
 ### 비공개 자료 (SIT-private)
 이 저장소는 공개다. 기출 원본과 그것을 그대로 옮긴 자료(공단 저작물일 수 있음), 2027 출제안, 풀이 기록, 빌드된 생성기는 **비공개 저장소 `jeonjunhyeok0903/SIT-private`**에 같은 경로로 들어 있고, 이 저장소의 `.gitignore`가 그 경로를 무시한다(목록: `scripts/private-paths.mjs` — `wsc/corpus`, `wsc/data`, `wsc/기출솔루션`, `wsc/analysis`, `wsc/tasks`, `wsc/solutions`, `wsc/기록`, `wsc/랜덤과제생성기.html`, `wsc/tools/generator/data.js`).
@@ -84,7 +85,7 @@ ANTHROPIC_API_KEY=(발급받은 키)
 
 ### 2. 노션 연동 (선택)
 1. https://www.notion.so/profile/integrations → **새 통합 만들기**(내부) → **내부 통합 시크릿** 복사 → `NOTION_TOKEN`
-2. 노션에 학습 기록을 모아둘 페이지(예: "SIT 학습 기록")를 하나 만들기
+2. 노션에 학습 기록을 모아둘 페이지(예: "ITNSA 학습 기록")를 하나 만들기
 3. 그 페이지 오른쪽 위 `···` → **연결(Connections)** → 방금 만든 통합 추가
 4. 페이지 링크를 복사해서 `NOTION_PARENT_PAGE_ID`에 붙여넣기 (URL 그대로 넣어도 됨)
 

@@ -68,7 +68,7 @@ export default function InstallApp({ variant = "card" }: { variant?: "banner" | 
     setKind(detect());
   }
 
-  if (done) return variant === "card" ? <p className="text-sm text-good">설치했어요! 홈 화면(또는 바탕화면)의 SIT 아이콘으로 열면 돼요.</p> : null;
+  if (done) return variant === "card" ? <p className="text-sm text-good">설치했어요! 홈 화면(또는 바탕화면)의 ITNSA 아이콘으로 열면 돼요.</p> : null;
   // 홈 배너는 바로 설치할 수 있을 때 / 아이폰 / 앱 안 브라우저일 때만 (PC 수동 안내는 설정에서만)
   if (!kind || (variant === "banner" && (hidden || kind === "manual"))) {
     return variant === "card" && !kind ? <p className="text-sm text-good">✓ 지금 설치한 앱으로 쓰고 있어요.</p> : null;
@@ -77,7 +77,7 @@ export default function InstallApp({ variant = "card" }: { variant?: "banner" | 
   const body =
     kind === "prompt" ? (
       <>
-        <p className="text-sm">SIT를 앱처럼 설치하면 홈 화면 아이콘으로 바로 열리고 주소창 없이 넓게 써요.</p>
+        <p className="text-sm">ITNSA를 앱처럼 설치하면 홈 화면 아이콘으로 바로 열리고 주소창 없이 넓게 써요.</p>
         <button className="btn btn-primary btn-sm self-start" onClick={install}>
           📲 앱 설치
         </button>

@@ -1,4 +1,6 @@
-# SIT (Study IT) — 저장소 규칙
+# ITNSA — 저장소 규칙
+
+서비스 이름은 **ITNSA**(IT Network Systems Administration, 사이트 https://itnsa.vercel.app — 2026-12-15 SIT에서 바꿈). GitHub 저장소·폴더 이름은 그대로 `SIT`·`SIT-private`(환경변수 `SIT_PRIVATE_TOKEN`도 그대로).
 
 공개 저장소 하나에 두 가지가 있다.
 - **사이트**(루트 `src/`·`public/`·`scripts/`·`supabase/`): Next.js 16 + Tailwind 4 + Supabase, Vercel 배포. 인계 메모 `HANDOFF.md`, 배포 `DEPLOY.md`.
@@ -13,6 +15,6 @@
 - 실행해서 확인한 것과 확인 못 한 것을 나눠 보고한다. 실행하지 않은 것을 "됨·검증됨"이라고 쓰지 않는다.
 
 ## 사이트 쪽 메모
-- 이름은 SIT로 바꿨지만 환경변수 `MYSW_…`, 쿠키 `mysw_…`, localStorage `mysw:`, DB 함수 `mysw_…`, `data/mysw.json`은 기존 데이터·로그인을 지키려고 그대로 둔다(바꾸면 로그인·기록이 끊김).
+- 이름은 MySW → SIT → ITNSA로 바꿨지만 환경변수 `MYSW_…`, 쿠키 `mysw_…`, localStorage `mysw:`, DB 함수 `mysw_…`, `data/mysw.json`은 기존 데이터·로그인을 지키려고 그대로 둔다(바꾸면 로그인·기록이 끊김).
 - WSC 메뉴: `src/app/wsc/`(iframe) + `src/app/api/wsc/generator/route.ts`(허용된 사람만, CSP). 생성기 HTML은 `npm run build`의 prebuild `scripts/wsc-generator.mjs`가 준비(로컬 `wsc/랜덤과제생성기.html` → 없으면 `SIT_PRIVATE_TOKEN`으로 SIT-private에서 → 없으면 Vercel은 실패, 로컬은 안내 페이지). `src/wsc/generator.*`는 만들어지는 파일(커밋 안 함).
-- 확인: `npm run typecheck`, `npm run build`. 로고는 예전 MySW의 S 길 그대로(`src/components/Logo.tsx`·`src/app/icon.svg`·`src/app/pwa-icon`). `brand/sit/`는 쓰지 않는 시안.
+- 확인: `npm run typecheck`, `npm run build`. 로고는 장비(점) 네 개를 이은 N(`src/components/Logo.tsx` 한 곳에서 `src/app/pwa-icon`이 가져다 씀, 탭 아이콘 `src/app/icon.svg`는 같은 모양을 따로 적음 — 바꿀 때 둘 다). 원본·PNG는 `brand/itnsa/`, `brand/sit/`는 쓰지 않는 예전 시안.

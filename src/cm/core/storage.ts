@@ -20,7 +20,7 @@ let kv: KV = (() => {
   }
 })();
 
-/** 다른 저장소(예: SIT의 서버 저장)로 바꿔 끼울 때 사용 */
+/** 다른 저장소(예: ITNSA의 서버 저장)로 바꿔 끼울 때 사용 */
 export function setStorage(next: KV) {
   kv = next;
 }

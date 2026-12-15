@@ -4,7 +4,7 @@ import { requireCtx } from "@/lib/context";
 import { fail, json } from "@/lib/http";
 import { canUseWsc } from "@/lib/wsc";
 
-/** SIT와 같은 글꼴(app/layout.tsx와 같은 주소). 생성기 파일에는 바깥 주소를 넣지 않으므로 여기서 붙인다 */
+/** ITNSA와 같은 글꼴(app/layout.tsx와 같은 주소). 생성기 파일에는 바깥 주소를 넣지 않으므로 여기서 붙인다 */
 const FONT_CDN = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9";
 const FONT_CSS = `${FONT_CDN}/dist/web/variable/pretendardvariable-dynamic-subset.min.css`;
 /** 위 CSS가 가리키는 글꼴 파일 폴더 (CSS와 다른 곳에 있음) */

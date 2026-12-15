@@ -5,8 +5,8 @@ import type { ChatMessage, Flashcard, StudySession } from "@/lib/types";
 
 /**
  * claude.ai 커넥터(원격 MCP 서버, Streamable HTTP · JSON 응답).
- * claude.ai → 설정 → 커넥터 → "사용자 지정 커넥터 추가"에 SIT 설정 화면의 주소를 넣으면
- * Claude가 대화 중에 SIT 학습 기록을 읽고, 답을 바로 저장할 수 있다.
+ * claude.ai → 설정 → 커넥터 → "사용자 지정 커넥터 추가"에 ITNSA 설정 화면의 주소를 넣으면
+ * Claude가 대화 중에 ITNSA 학습 기록을 읽고, 답을 바로 저장할 수 있다.
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -14,8 +14,8 @@ export const maxDuration = 30;
 const SITE = process.env.NEXT_PUBLIC_SITE_URL || "https://itnsa.vercel.app";
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
-const INSTRUCTIONS = `SIT는 사용자의 개인 학습 앱이에요 (주제별 학습 대화 · 플래시카드 · 퀴즈).
-- 사용자가 "SIT에 저장해", "기록해 줘"라고 하거나, 질문에 "SIT 주제 id"가 적혀 있으면 답한 뒤 save_answer로 질문과 답을 저장하세요.
+const INSTRUCTIONS = `ITNSA는 사용자의 개인 학습 앱이에요 (주제별 학습 대화 · 플래시카드 · 퀴즈).
+- 사용자가 "ITNSA에 저장해", "기록해 줘"라고 하거나, 질문에 "ITNSA 주제 id"가 적혀 있으면 답한 뒤 save_answer로 질문과 답을 저장하세요.
 - 저장할 답은 대화에서 한 답을 그대로(마크다운 포함) 넣으세요. 요약하지 마세요.
 - 주제 id를 모르면 list_topics로 찾고, 맞는 주제가 없으면 topic 이름으로 저장하면 새 주제가 만들어져요.
 - 사용자가 원하면 add_flashcards로 복습 카드를 만들 수 있어요 (앞: 짧은 질문, 뒤: 핵심 답).`;
@@ -23,14 +23,14 @@ const INSTRUCTIONS = `SIT는 사용자의 개인 학습 앱이에요 (주제별 
 const TOOLS = [
   {
     name: "list_topics",
-    title: "SIT 학습 주제 목록",
-    description: "SIT에 있는 학습 주제(최근 순)를 보여 줘요. query를 주면 이름·카테고리로 걸러요.",
+    title: "ITNSA 학습 주제 목록",
+    description: "ITNSA에 있는 학습 주제(최근 순)를 보여 줘요. query를 주면 이름·카테고리로 걸러요.",
     inputSchema: { type: "object", properties: { query: { type: "string", description: "찾을 주제 이름 (선택)" } } },
     annotations: { readOnlyHint: true },
   },
   {
     name: "get_topic",
-    title: "SIT 주제 내용 읽기",
+    title: "ITNSA 주제 내용 읽기",
     description: "주제 하나의 학습 대화(최근 것부터 잘림)와 플래시카드를 읽어요. 이어서 설명하거나 정리할 때 쓰세요.",
     inputSchema: {
       type: "object",
@@ -41,9 +41,9 @@ const TOOLS = [
   },
   {
     name: "save_answer",
-    title: "SIT에 질문과 답 저장",
+    title: "ITNSA에 질문과 답 저장",
     description:
-      "사용자 질문과 Claude의 답을 SIT 주제의 학습 기록에 추가해요. topic_id가 있으면 그 주제에, 없으면 topic 이름이 같은 주제(없으면 새로 만듦)에 저장해요. 저장된 기록은 플래시카드·퀴즈 재료가 돼요.",
+      "사용자 질문과 Claude의 답을 ITNSA 주제의 학습 기록에 추가해요. topic_id가 있으면 그 주제에, 없으면 topic 이름이 같은 주제(없으면 새로 만듦)에 저장해요. 저장된 기록은 플래시카드·퀴즈 재료가 돼요.",
     inputSchema: {
       type: "object",
       properties: {
@@ -58,7 +58,7 @@ const TOOLS = [
   },
   {
     name: "add_flashcards",
-    title: "SIT 플래시카드 추가",
+    title: "ITNSA 플래시카드 추가",
     description: "주제에 복습용 플래시카드를 추가해요 (앞면 질문 / 뒷면 답). 이미 있는 앞면과 같은 카드는 건너뛰어요.",
     inputSchema: {
       type: "object",
@@ -131,7 +131,7 @@ async function runTool(db: McpDb, name: string, args: Record<string, unknown>): 
       s.summary?.text ? `## 요약\n${s.summary.text}` : "",
       `## 학습 대화\n${parts.reverse().join("\n\n") || "(아직 없음)"}`,
       cards.length ? `## 플래시카드 ${cards.length}장\n${cards.map((c) => `- ${c.front} → ${c.back}`).join("\n")}` : "",
-      `SIT에서 열기: ${link(s.id)}`,
+      `ITNSA에서 열기: ${link(s.id)}`,
     ]
       .filter(Boolean)
       .join("\n\n");
@@ -158,7 +158,7 @@ async function runTool(db: McpDb, name: string, args: Record<string, unknown>): 
       }
       const answerMsg: ChatMessage = { id: newId(), role: "assistant", content: answer, via: "claude.ai", createdAt: now };
       const last = s.messages.at(-1);
-      // SIT에서 이미 물어본(답을 못 받은) 같은 질문이면 그 아래에 답만 붙인다
+      // ITNSA에서 이미 물어본(답을 못 받은) 같은 질문이면 그 아래에 답만 붙인다
       if (last?.role === "user" && (!question || sameQuestion(last.content, question))) s.messages.push(answerMsg);
       else
         s.messages.push(
@@ -168,7 +168,7 @@ async function runTool(db: McpDb, name: string, args: Record<string, unknown>): 
       s.updatedAt = now;
       return { s, created };
     });
-    return `SIT "${res.s.topic}" 주제에 ${res.created ? "새 주제를 만들고 " : ""}저장했어요. 열기: ${link(res.s.id)} (주제 id: ${res.s.id})`;
+    return `ITNSA "${res.s.topic}" 주제에 ${res.created ? "새 주제를 만들고 " : ""}저장했어요. 열기: ${link(res.s.id)} (주제 id: ${res.s.id})`;
   }
 
   if (name === "add_flashcards") {
@@ -206,7 +206,7 @@ async function handle(token: string, msg: Rpc) {
       return reply({
         protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[1],
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: "sit", title: "SIT", version: "1.0.0" },
+        serverInfo: { name: "itnsa", title: "ITNSA", version: "1.0.0" },
         instructions: INSTRUCTIONS,
       });
     }

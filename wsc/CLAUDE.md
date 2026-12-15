@@ -3,6 +3,7 @@
 2027년 전국기능경기대회 **IT네트워크시스템** 직종 과제 출제를 위한 작업 공간.
 
 > **2026-12-14 SIT로 통합**: 이 폴더는 공개 저장소 **SIT**(https://github.com/jeonjunhyeok0903/SIT)의 `wsc/`다. 예전 저장소 `2027_WSC`는 읽기 전용(Archive). 기출 원본·그대로 옮긴 자료(`corpus/`·`data/`·`기출솔루션/`·`analysis/`·`tasks/`·`solutions/`·`기록/`·빌드된 생성기)는 비공개 저장소 **SIT-private**에 있고 SIT 루트에서 `npm run private -- setup`으로 같은 자리에 받는다(SIT README "비공개 자료"). 명령의 `tools/`는 `wsc/tools/`다.
+> **2026-12-15 서비스 이름 SIT → ITNSA**(사이트 https://itnsa.vercel.app). 화면·문서의 서비스 이름만 바뀜 — GitHub 저장소 `SIT`·`SIT-private`, 환경변수 `SIT_PRIVATE_TOKEN`, 폴더 `SIT\wsc`는 이름 그대로.
 기출(2020~2025 23개(2020-4 제외) + 2018·2019 7개)을 분석하고, 사용자가 지정한 기출 요소를 섞어 새 과제·채점기준표·채점스크립트·모범답안을 만들고, 리뷰하고, 사용자가 직접 풀어본 결과를 채점·오답 리뷰한다.
 
 ## ⚠ 작업 시작 전 꼭 읽기 (사람·AI 모두, 2026-12-14)
@@ -32,7 +33,7 @@
 - GitHub Flow: main 직접 push 금지 → 브랜치(`feat/`·`fix/`·`docs/`·`chore/`·`data/`) → PR → CI 통과 뒤 병합(merge commit, 쓰기 권한 있는 사람 또는 허락받은 AI). 커밋 머리말 과제 내용 개선·화면 개선·점검 도구·측정 보정·풀이 랩·문서
 - 올리기 전 `cd tools && npm test`(회귀 테스트·블록 점검·화면=CLI). 생성기·블록·복합·data를 바꾸면 `npm run build` 결과를 같이 커밋 — 빌드 파일은 손으로 고치지 않고, 충돌 나면 main을 받은 뒤 다시 빌드(빌드는 결정적: 날짜 대신 데이터 버전 해시)
 - 랜덤 패키지에 영향이 있을 수 있으면 `node tools/test/snapshot.js` 전·후 → `node tools/test/compare.js`(출력이 안 바뀌어야 하면 `--strict`). PR마다 GitHub Actions가 npm test와 빌드 일치를 봄
-- 생성기는 SIT 사이트 "WSC" 메뉴에 배포됨(2026-12-14부터 자동 — Vercel 빌드가 SIT-private의 `랜덤과제생성기.html`을 받음, 주인이 손으로 복사하지 않음. 생성기를 다시 빌드했으면 `npm run private -- add/commit/push`로 SIT-private에 올려야 배포에 반영): HTML 하나, 외부 스크립트·폰트·이미지·API 금지, 4.4MB 이하, 로그인 정보·쿠키·저장소·바깥 페이지 접근 금지
+- 생성기는 ITNSA 사이트(https://itnsa.vercel.app, 예전 SIT·MySW) "WSC" 메뉴에 배포됨(2026-12-14부터 자동 — Vercel 빌드가 SIT-private의 `랜덤과제생성기.html`을 받음, 주인이 손으로 복사하지 않음. 생성기를 다시 빌드했으면 `npm run private -- add/commit/push`로 SIT-private에 올려야 배포에 반영): HTML 하나, 외부 스크립트·폰트·이미지·API 금지, 4.4MB 이하, 로그인 정보·쿠키·저장소·바깥 페이지 접근 금지
 - 풀이 랩 PC별 경로는 `tools/vmlab/config.local.json`(커밋 안 함, 예시 config.local.example.json)
 - **이어받기**: 다른 사람·AI가 이어받을 때는 `인수인계.md` 0절(순서) → 1절(열린 브랜치) → 2절(이번 주 계획) 첫 ⏳ 항목의 작업 카드. 일을 마치면 그 표를 고친다
 
@@ -47,7 +48,7 @@
 ## 폴더 구조
 - `랜덤과제생성기.html` — 섹션·연도 선택 → 기출 모듈 랜덤 조합(seed 재현) + "과제별 요약" 탭. 재빌드: `node tools/modules.js && node tools/random_task.js --build` (CLI: `node tools/random_task.js --section 1 --years 2023,2024 --seed 7 --save`)
   - 데이터: `data/modules.json`(기출 요구사항 모듈 342개), `data/services.json`(과제별 주요 서비스 요약 → `node tools/services_md.js`로 `analysis/서비스요약.md`)
-  - **화면 디자인 = SIT(예전 MySW) 토큰** (2026-12-14): `tools/generator/index.html`의 색·모서리·버튼은 SIT 루트 `src/app/globals.css` 값과 같게, 밝게/어둡게는 기기 설정을 따름. 색은 `:root` 변수로만 쓰고(run.js 8번이 검사) MySW 디자인이 바뀌면 이 변수만 맞춘다. 과제지·채점기준표 미리보기와 PDF는 기출 양식 그대로(늘 흰 종이). Pretendard 글꼴은 MySW가 보여 줄 때만 붙고, 파일을 바로 열면 맑은 고딕
+  - **화면 디자인 = ITNSA(예전 SIT·MySW) 사이트 토큰** (2026-12-14): `tools/generator/index.html`의 색·모서리·버튼은 SIT 루트 `src/app/globals.css` 값과 같게, 밝게/어둡게는 기기 설정을 따름. 색은 `:root` 변수로만 쓰고(run.js 8번이 검사) MySW 디자인이 바뀌면 이 변수만 맞춘다. 과제지·채점기준표 미리보기와 PDF는 기출 양식 그대로(늘 흰 종이). Pretendard 글꼴은 MySW가 보여 줄 때만 붙고, 파일을 바로 열면 맑은 고딕
   - 공용 로직 `tools/gen-core.js`(분류 CATS·핵심 분류 CORE·seed 난수). 생성기에서 "Claude 요청문 복사"로 온 레시피는 `/wsc-create`로 출제안 작성
   - **출제 패키지**(생성기 화면 + CLI `node tools/random_task.js --section N --seed S --package` → `tasks/<N>과제/R-<seed>-v<VM>/`(VM 수 맞춤 끔·4과제는 `R-<seed>/`) 과제지·채점기준표 md+PDF, 채점스크립트.txt, 출처.md, 모범답안.md(초안), 토폴로지.svg/jpg): 로직 `tools/package-core.js`. 1~3과제는 섞은 기출 장비를 새 IP 대역·트리형 구성도로 다시 그림(같은 이름 장비 이름 변경, 암호 Skill39** 통일), 4과제는 기준 기출 원본 구성도. 자동 결과는 초안 — 채점 항목 연결·도메인 통일은 사람이 확인
   - **IP 대역 고정·VM 수** (2026-12-09): 기본은 고정 대역(사설 10.10→10.20→…→10.90→172.20…, 공인 211.100→211.110…, 기출 구역 잇는 INTERNET 200.200.200.0/24 — 기출 대역이 나온 순서대로 붙임; 화면 "IP 대역" 칩/CLI `--random-ip`로 seed 난수 대역). **VM 수 맞춤이 기본** (2026-12-10): 목표 = package-core `defaultVmTarget`(data/hosts.json 기출 최대 — 1·2과제 전체 장비 13·16, 3과제 서버·PC 9, 4과제 맞춤 없음, 하드코딩 없이 계산, `nested` 장비는 세지 않음) + 같은 역할끼리만 합침(`sameRoleOnly` — 라우터/방화벽/ISP/서버/클라이언트 각각, 목표에 못 미치면 멈추고 이유를 `vmInfo.stop`·출처.md에 남김). CLI `--vms N`(폴더 `R-<seed>-v<N>`), `--vms median`(기출 중앙값 gen-core `DEFAULT_VMS` 12·11·6), `--any-role`(역할 구분 없이 합침 = 예전 `--vms`, 폴더 `-any`), `--no-vm-fit` 또는 `--vms 0`(맞춤 끔 = 예전 기본, 폴더 `R-<seed>`); 화면은 "VM 수 맞춤" 칩으로 끔. 기존 `R-<seed>` 출제안에 `--topo-json`을 다시 쓸 때는 `--no-vm-fit`을 붙인다. 완성도 측정 `node tools/quality_report.js`도 같은 기본값(`--vm-target none` = 맞춤 끔). VM 수 맞춤은 **뽑기 단계에서** 그 대수 안의 장비만 가리키는 모듈을 고름(gen-core `fitVm` + package-core `moduleRefs` = 구성도와 같은 기준으로 모듈→장비, 기준 기출을 바꿔 가며 가장 많이 담기는 조합; 사이트 간 VPN(S2S·GRE)은 그 기출 라우터 2대를 잡음, 장비도 채점 항목도 없는 모듈은 뺌, 채점 항목 있는 모듈 먼저). 그 뒤 남는 장비는 같은 역할 장비로 합침(RENAME + R.exact, 뽑기가 잡은 장비는 안 합침). 한 요구사항의 서로 다른 장비가 한 장비로 합쳐지면 출처.md·화면에 ⚠ 경고. 대수가 적으면 요구사항 수가 줄어듦(2~4대 ≈ 2~7개, 6대 이상 ≈ 11~12개). hosts.manual `nested: "<호스트>"` = 다른 VM 안의 Hyper-V 중첩 VM(구성표엔 나오지만 VM 수에서 빼고 합치지 않음 — 2023-2 STG/FILE/SRV, 2022-2 vCLIENT·VDI), `alias` = 과제지 본문의 다른 이름(2022-3 PUBLIC-FW = FW1/FW2)

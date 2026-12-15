@@ -74,7 +74,7 @@ node test/compare.js ../../snap-before ../../snap-after          # 출력이 안
 - 출제안·풀이 랩: `tools/vmlab/`. 각 PC의 경로는 `tools/vmlab/config.local.json`에 적는다(예시 `config.local.example.json`, 커밋하지 않음).
 - 결과는 PR 본문과 해당 문서(BLOCKS_GUIDE 등)에 적는다. **날짜·커밋·환경·점수**를 함께 쓴다.
 
-## 4. 생성기(랜덤과제생성기.html) 규칙 — SIT 사이트 "WSC" 메뉴에 들어간다
+## 4. 생성기(랜덤과제생성기.html) 규칙 — ITNSA 사이트(https://itnsa.vercel.app) "WSC" 메뉴에 들어간다
 - **원본만 고친다.** `랜덤과제생성기.html`과 `tools/generator/*.js` 사본은 손으로 고치지 않는다.
   - 원본: `tools/generator/index.html`, `tools/*-core.js`, `tools/blocks*`, `tools/compose.js`, `data/`
   - `npm run build`로 다시 만든다.
