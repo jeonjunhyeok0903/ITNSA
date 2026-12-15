@@ -14,6 +14,25 @@ beforeEach(() => {
   w = new WindowsSim({ hostname: "DC1", disks: ["20G", "10G"] });
 });
 
+describe("자동완성 후보 (Tab은 하나씩, Ctrl+Space는 목록)", () => {
+  it("명령: 첫 후보부터 이름 순서", () => {
+    const { head, list } = w.candidates("new-netip");
+    expect(head).toBe("");
+    expect(list[0]).toBe("New-NetIPAddress");
+    expect(list.length).toBeGreaterThan(1);
+  });
+  it("앞부분은 그대로 두고 마지막 낱말만 바꾼다", () => {
+    expect(w.candidates("New-NetIPAddress -Pref")).toEqual({ head: "New-NetIPAddress ", list: ["-PrefixLength"] });
+    expect(w.candidates("Get-Process | sort-o")).toEqual({ head: "Get-Process | ", list: ["Sort-Object"] });
+  });
+  it("빈칸이 든 이름은 따옴표로 감싼다", () => {
+    expect(w.candidates("cd C:\\Program").list).toContain("'C:\\Program Files'");
+  });
+  it("후보가 없으면 빈 목록", () => {
+    expect(w.candidates("no-such-command").list).toEqual([]);
+  });
+});
+
 describe("언어", () => {
   it.each([
     ['$a = 3; "값 $a, $($a * 2)"', "값 3, 6\n"],

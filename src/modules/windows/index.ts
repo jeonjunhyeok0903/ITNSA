@@ -131,8 +131,8 @@ export class WindowsSim extends Repl<void> implements Simulator {
   }
   addDisk = (size: string) => this.sys.addDisk(size);
 
-  complete(line: string): { line: string; output?: string } {
-    if (this.question) return { line };
+  candidates(line: string): { head: string; list: string[] } {
+    if (this.question) return { head: line, list: [] };
     const last = line.match(/[^\s|;({,=]*$/)![0];
     const head = line.slice(0, line.length - last.length);
     const cmd = head.match(/(?:^|[|;({=]\s*)([\w-]+)\s+[^|;]*$/)?.[1];
@@ -154,13 +154,8 @@ export class WindowsSim extends Repl<void> implements Simulator {
       const at = this.sys.path(dir || ".");
       list = this.sys.children(at).map((f) => dir + f.path.replace(/^.*\\/, "")).filter((n) => n.toLowerCase().startsWith(low));
     }
-    if (!list.length) return { line };
-    list.sort();
-    if (list.length === 1) return { line: head + list[0] };
-    let common = list[0];
-    for (const x of list) while (!x.toLowerCase().startsWith(common.toLowerCase())) common = common.slice(0, -1);
-    if (common.length > last.length) return { line: head + common };
-    return { line, output: list.slice(0, 120).join("  ") };
+    // 빈칸이 든 이름은 PowerShell처럼 작은따옴표로 감싼다
+    return { head, list: list.sort().map((x) => (/\s/.test(x) ? `'${x}'` : x)) };
   }
 }
 

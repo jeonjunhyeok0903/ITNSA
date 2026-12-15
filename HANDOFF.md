@@ -4,7 +4,7 @@
 
 ## 지금 상태 (2026-12-14)
 
-- Cisco(CML·PT), Linux, Windows 훈련과 모의 과제 5개까지 완성. 테스트 233개 통과.
+- Cisco(CML·PT), Linux, Windows 훈련과 모의 과제 5개까지 완성. 테스트 237개 통과. PowerShell 터미널은 Tab = 첫 후보부터 하나씩(Shift+Tab 거꾸로), Ctrl+Space = 후보 목록(2026-12-15).
 - 원격 저장소: https://github.com/jeonjunhyeok0903/CM (비공개). `main`에 푸시한다.
 - MySW의 "명령어" 메뉴(`/cm`)로 합쳐서 배포했다: https://mysw.vercel.app/cm (WSC 메뉴와 같은 사람만)
 

@@ -98,6 +98,8 @@ export interface Simulator {
   exec(line: string): string;
   /** Tab 자동완성. 바뀐 줄과 (후보가 여럿이면) 목록 출력 */
   complete?(line: string): { line: string; output?: string };
+  /** 있으면 complete 대신 PowerShell 방식: Tab은 후보를 하나씩 채우고 Ctrl+Space는 목록에서 고른다. head = 바뀌지 않는 앞부분 */
+  candidates?(line: string): { head: string; list: string[] };
   /** '?' 키를 눌렀을 때 (cisco). null이면 그냥 글자로 입력 */
   help?(line: string): string | null;
   /** Ctrl+Z (cisco). 처리했으면 출력, 아니면 null */
