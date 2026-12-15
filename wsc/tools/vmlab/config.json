@@ -73,7 +73,15 @@
     "packages": ["bind9", "bind9-dnsutils", "apache2", "curl", "openssl", "ca-certificates", "openssh-server", "openssh-client",
       "slapd", "ldap-utils", "sssd", "sssd-ldap", "libpam-sss", "libnss-sss", "nfs-common", "nfs-kernel-server", "rsync",
       "kea-dhcp4-server", "kea-dhcp-ddns-server", "mdadm", "lvm2", "samba", "mariadb-server", "nftables", "iputils-ping", "expect",
-      "icinga2", "icinga2-ido-mysql", "icingaweb2", "icingaweb2-module-monitoring", "icingacli", "monitoring-plugins", "php-mysql", "libapache2-mod-php"]
+      "icinga2", "icinga2-ido-mysql", "icingaweb2", "icingaweb2-module-monitoring", "icingacli", "monitoring-plugins", "php-mysql", "libapache2-mod-php",
+      "net-tools", "psmisc", "nmap", "tcpdump", "rsyslog", "vim", "bind9-utils", "postfix", "postfix-ldap", "dovecot-imapd", 
+      "dovecot-lmtpd", "dovecot-ldap", "nginx", "keepalived", "haproxy", "ansible", "krb5-kdc", "krb5-admin-server", "krb5-kdc-ldap", "krb5-user", 
+      "libsasl2-modules-gssapi-mit", "sssd-krb5", "sssd-tools", "libnss3-tools", "iptables", "iptables-persistent", "chrony", "strongswan-swanctl", "charon-systemd", "libcharon-extra-plugins", 
+      "libstrongswan-extra-plugins", "openvpn", "easy-rsa", "wireguard-tools", "freeradius", "freeradius-utils", "fail2ban", "squid", "dnsmasq", "vsftpd", 
+      "lftp", "proftpd-core", "proftpd-mod-crypto", "proftpd-mod-ldap", "cifs-utils", "smbclient", "winbind", "libnss-winbind", "libpam-winbind", "adcli", 
+      "realmd", "docker.io", "docker-compose", "docker-registry", "prometheus", "prometheus-node-exporter", "prometheus-alertmanager", "php", "php-ldap", "postgresql", 
+      "ejabberd", "python3", "sudo", "sshpass", "traceroute", "mtr-tiny", "arping", "swaks", "parted", "git", "ssh", "samba-ad-dc", "libapache2-mod-authnz-pam", "packagekit", "vlock", "apache2-utils",
+      "ldb-tools", "freeradius-ldap", "cockpit", "network-manager-strongswan", "python3-apt"]
   },
   "segmentPrefix": "WSC"
 }

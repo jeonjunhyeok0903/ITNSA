@@ -22,7 +22,7 @@ function parseGrade(text) {
     if (!cur) continue;
     const dv = (m = l.match(/^#\s*장비\s*:\s*(.+)$/)) ? m[1].split(/[,/ ]+/)[0].trim() : (m = l.match(/^##\s+([A-Za-z][\w.-]*)\s*$/)) ? m[1] : null;
     if (dv) {
-      const lp = cur.parts[cur.parts.length - 1], d = dv.split('.')[0];
+      const lp = cur.parts[cur.parts.length - 1], d = dv;
       if (lp && !lp.dev && !lp.cmds.length) lp.dev = d; else cur.parts.push(part(d));
       continue;
     }
@@ -46,8 +46,12 @@ function judge(pt, out) {
   const miss = pt.expect.filter(e => !new RegExp(e, 'im').test(body));
   return { r: miss.length ? 'X' : 'O', miss };
 }
-// 채점스크립트는 짧은 이름("# 장비: fw.skill39.net" → fw)으로 읽으므로 계획의 장비 이름이 FQDN이어도 찾는다
-const findHost = (hosts, n) => n && (hosts.find(h => h.name === n) || hosts.find(h => h.name.split('.')[0].toLowerCase() === n.split('.')[0].toLowerCase()));
+// 장비 찾기: 이름이 그대로 같은 것 → 없으면 첫 마디(fw ↔ fw.skill39.net)가 같은 것이 한 대일 때만. 두 대면(fw.skill39.net·fw.worldskills.org, SERVER·SERVER.KVM) 못 찾은 것으로 둔다
+const findHost = (hosts, n) => {
+  if (!n) return n;
+  const lc = x => x.toLowerCase(), hit = hosts.find(h => lc(h.name) === lc(n)); if (hit) return hit;
+  const near = hosts.filter(h => lc(h.name.split('.')[0]) === lc(n.split('.')[0])); return near.length === 1 ? near[0] : undefined;
+};
 const total = rs => rs.some(x => x.r === 'X') ? 'X' : rs.some(x => x.r === '수동') ? '수동' : rs.some(x => x.r === 'O') ? 'O' : '-';
 // 모범답안 → 적용 단계(문서 순서). 이 랩에서 못 하는 단계(ps·ios 등)는 수동으로
 function steps(md, hosts, secs) {
@@ -94,7 +98,7 @@ async function main() {
   if (odd.length) die('데비안이 아닌 장비: ' + odd.map(h => `${h.name}(${h.template})`).join(', ') + ' — 계획.json에서 skip으로 바꾸거나 PC 랩을 쓰세요');
   const loose = hosts.filter(h => h.nics.some(n => !n.segment));
   if (loose.length) die('구간을 모르는 장비: ' + loose.map(h => h.name).join(', ') + ' — 계획.json의 segment를 채우세요');
-  const job = { cmd, task: P.task, segments: P.segments.map(s => s.name), hosts: hosts.map(h => ({ name: h.name, nics: h.nics, mem: +(opt('mem') || h.memMB || K.memMB), disks: h.disks || 0, diskGB: h.diskGB || 1 })) };
+  const job = { cmd, task: P.task, segments: P.segments.map(s => s.name), hosts: hosts.map(h => ({ name: h.name, gui: h.template === 'debian-gui', nics: h.nics, mem: +(opt('mem') || h.memMB || K.memMB), disks: h.disks || 0, diskGB: h.diskGB || 1 })) };
   const read = (re, what) => { const f = fs.readdirSync(dir).find(x => re.test(x)); return f ? fs.readFileSync(path.join(dir, f), 'utf8') : die(what + ' 없음: ' + dir); };
 
   if (cmd === 'exec') {
