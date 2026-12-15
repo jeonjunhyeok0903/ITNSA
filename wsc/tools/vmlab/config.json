@@ -64,5 +64,13 @@
     "winsrv": "C:/Users/sysop/Documents/OS/Window Server/ko-kr_windows_server_2025_updated_nov_2025_x64_dvd_2cfcca22.iso",
     "_메모": "Hyper-V 안에 서버를 설치하는 장비(계획.json의 hv)에 CD로 붙인다"
   },
+  "kvm": {
+    "_메모": "1과제 리눅스 랩을 학교 서버(KVM)에 — tools/vmlab/kvm.js. 접속(host·port·user·key)은 config.local.json에만 적는다. packages = 랩 이미지의 로컬 저장소에 넣을 패키지(의존 포함), 바꾸면 kvm.js base --force",
+    "dir": "/var/lib/libvirt/images/wsc",
+    "cloudImage": "debian-13-generic-amd64-20251117-2299.qcow2",
+    "baseName": "wsc-lab-base-13.2.qcow2",
+    "memMB": 1024,
+    "packages": ["bind9", "bind9-dnsutils", "apache2", "curl", "openssl", "ca-certificates", "openssh-server", "openssh-client"]
+  },
   "segmentPrefix": "WSC"
 }

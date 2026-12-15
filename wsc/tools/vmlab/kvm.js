@@ -1,0 +1,136 @@
+// 1과제 리눅스 랩을 학교 서버(KVM·libvirt)에 만들고 적용·채점한다 — VMware 랩(lab.ps1·apply.ps1·grade.ps1)의 리눅스 서버판
+//   node tools/vmlab/kvm.js status                    서버 여유·랩 VM 보기
+//   node tools/vmlab/kvm.js base [--force]            랩 이미지 만들기(처음 한 번 — 클라우드 이미지를 netinst에 가깝게 + 로컬 패키지 저장소)
+//   node tools/vmlab/kvm.js up <과제 폴더> [--mem MB] [--only A,B]     VM 만들기 → '풀이 시작' 스냅샷 (vmlab/계획.json이 없으면 plan.js로 만듦)
+//   node tools/vmlab/kvm.js apply <과제 폴더> [--sec 가,나]             모범답안 적용
+//   node tools/vmlab/kvm.js grade <과제 폴더> [--items 1,3] [--attempt | --out 폴더]   채점 → 채점출력.txt·채점요약.txt
+//   node tools/vmlab/kvm.js revert|snapshot|down <과제 폴더>            되돌리기 · '풀이 시작' 다시 찍기 · 랩 지우기
+//   접속: config.local.json의 "kvm": { host, port, user, key } (저장소에 넣지 않음). 서버에 필요한 것: libvirt·virtinst·cloud-image-utils·python3-libvirt, 암호 없는 sudo
+//   1과제 데비안 장비만 — Windows·CML·PT는 PC 랩. GUI 클라이언트도 화면 없는 데비안으로 만든다
+'use strict';
+const fs = require('fs'), path = require('path'), { spawn, execFileSync } = require('child_process');
+const { parse } = require('./answer.js');
+
+// 채점스크립트.txt → [{no, score, parts[{dev, cmds[], expect[], tmo}]}] — grade.ps1과 같은 규칙
+function parseGrade(text) {
+  const blocks = []; let cur = null;
+  const part = dev => ({ dev, cmds: [], expect: [], tmo: 0 });
+  for (const l of text.replace(/^﻿/, '').replace(/\r/g, '').split('\n')) {
+    let m;
+    if ((m = l.match(/^#\s*(\d+)번/))) { blocks.push(cur = { no: m[1], score: 1, parts: [] }); continue; }
+    if (!cur) continue;
+    const dv = (m = l.match(/^#\s*장비\s*:\s*(.+)$/)) ? m[1].split(/[,/ ]+/)[0].trim() : (m = l.match(/^##\s+([A-Za-z][\w.-]*)\s*$/)) ? m[1] : null;
+    if (dv) {
+      const lp = cur.parts[cur.parts.length - 1], d = dv.split('.')[0];
+      if (lp && !lp.dev && !lp.cmds.length) lp.dev = d; else cur.parts.push(part(d));
+      continue;
+    }
+    if (!cur.parts.length) cur.parts.push(part(null));
+    const pt = cur.parts[cur.parts.length - 1];
+    if ((m = l.match(/^#\s*기대\s*:\s*(.+)$/))) { pt.expect.push(m[1].trim()); continue; }
+    if ((m = l.match(/^#\s*배점\s*:\s*([\d.]+)/))) { cur.score = +m[1]; continue; }
+    if ((m = l.match(/^#\s*시간\s*:\s*(\d+)/))) { pt.tmo = +m[1]; continue; }
+    if (/^\s*#/.test(l) || !l.trim()) continue;
+    const n = pt.cmds.length; // 줄이 , | ` 로 끝나거나 다음 줄이 | 로 시작하면 한 명령
+    if (n && (/[,|`]\s*$/.test(pt.cmds[n - 1]) || /^\s*\|/.test(l))) pt.cmds[n - 1] = pt.cmds[n - 1].trimEnd().replace(/`+$/, '') + ' ' + l.trim();
+    else pt.cmds.push(l);
+  }
+  return blocks;
+}
+// 장비 하나의 출력 → {r: O|X|-|수동, miss[]}. out === null = 그 장비 VM이 없음
+function judge(pt, out) {
+  if (!pt.cmds.length || out === null) return { r: '수동', miss: [] };
+  if (!pt.expect.length) return { r: '-', miss: [] };
+  const body = out.replace(/\r/g, '').split('\n').filter(l => !l.startsWith('$ ')).join('\n'); // 명령 메아리 줄은 빼고
+  const miss = pt.expect.filter(e => !new RegExp(e, 'im').test(body));
+  return { r: miss.length ? 'X' : 'O', miss };
+}
+const total = rs => rs.some(x => x.r === 'X') ? 'X' : rs.some(x => x.r === '수동') ? '수동' : rs.some(x => x.r === 'O') ? 'O' : '-';
+// 모범답안 → 적용 단계(문서 순서). 이 랩에서 못 하는 단계(ps·ios 등)는 수동으로
+function steps(md, hosts, secs) {
+  return parse(md, hosts).filter(s => !secs || s.key === '0' || secs.includes(s.key)).flatMap(s => s.steps.map(x =>
+    ['sh', 'file', 'reboot', 'manual'].includes(x.type) ? { ...x, title: s.title } : { host: x.host, type: 'manual', title: s.title, text: `${x.type} 단계는 이 랩에서 못 함 (${x.host})` }));
+}
+module.exports = { parseGrade, judge, total, steps };
+if (require.main === module) main().catch(e => die(e.message));
+
+// ── 명령줄 ──
+function die(m) { console.error('✗ ' + m); process.exit(1); }
+
+async function main() {
+  const cfg = require('./config.js')(), K = cfg.kvm || {};
+  const args = process.argv.slice(2), cmd = args[0], VAL = ['--mem', '--only', '--sec', '--items', '--out'];
+  const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : null; };
+  const list = k => { const v = opt(k); return v ? v.split(',').map(s => s.trim()).filter(Boolean) : null; };
+  if (!['status', 'base', 'up', 'apply', 'grade', 'revert', 'snapshot', 'down'].includes(cmd)) die('사용법: node tools/vmlab/kvm.js status | base | up|apply|grade|revert|snapshot|down <과제 폴더>  (파일 머리말 참고)');
+  if (!K.host) die('학교 서버 접속 정보가 없음 — tools/vmlab/config.local.json에 "kvm": { host, port, user, key } (config.local.example.json 참고)');
+
+  const remote = job => {
+    const payload = JSON.stringify({ code: fs.readFileSync(path.join(__dirname, 'kvm_host.py'), 'utf8').replace(/\r/g, ''), job: { dir: K.dir, baseName: K.baseName, password: cfg.accounts.linux.password, ...job } });
+    const py = "import sys,json; j=json.load(sys.stdin); exec(compile(j['code'],'kvm_host.py','exec'),{'JOB':j['job'],'__name__':'__main__'})";
+    const a = ['-o', 'BatchMode=yes', '-o', 'ServerAliveInterval=30', ...(K.key ? ['-i', K.key] : []), ...(K.port ? ['-p', String(K.port)] : []), `${K.user || 'ubuntu'}@${K.host}`, `sudo -n env PYTHONIOENCODING=utf-8 python3 -c "${py}"`];
+    return new Promise((ok, no) => {
+      const p = spawn('ssh', a, { stdio: ['pipe', 'pipe', 'inherit'] }); let buf = '', res = null;
+      const line = l => l.startsWith('@@RESULT ') ? res = JSON.parse(l.slice(9)) : console.log(l);
+      p.stdout.setEncoding('utf8');
+      p.stdout.on('data', d => { const L = (buf + d).split('\n'); buf = L.pop(); L.forEach(line); });
+      p.on('error', no); p.on('close', c => { if (buf) line(buf); c ? no(new Error(`서버 작업 실패(코드 ${c})`)) : ok(res); });
+      p.stdin.end(payload);
+    });
+  };
+  if (cmd === 'status') return remote({ cmd });
+  if (cmd === 'base') return remote({ cmd, cloudImage: K.cloudImage, packages: K.packages, force: args.includes('--force') });
+
+  const dirArg = args.find((a, i) => i > 0 && !a.startsWith('--') && !VAL.includes(args[i - 1])) || die('과제 폴더를 적으세요');
+  const dir = path.resolve(dirArg), planF = path.join(dir, 'vmlab', '계획.json');
+  if (!fs.existsSync(planF)) process.stdout.write(execFileSync(process.execPath, [path.join(__dirname, 'plan.js'), dir], { encoding: 'utf8' }));
+  const P = JSON.parse(fs.readFileSync(planF, 'utf8'));
+  if (P.section !== 1) die(`제${P.section}과제 — 학교 서버 랩은 1과제(리눅스)만. PC 랩(run.ps1)을 쓰세요`);
+  const only = list('only'), hosts = P.hosts.filter(h => h.template !== 'skip' && (!only || only.includes(h.name)));
+  const odd = hosts.filter(h => !/^debian-/.test(h.template));
+  if (odd.length) die('데비안이 아닌 장비: ' + odd.map(h => `${h.name}(${h.template})`).join(', ') + ' — 계획.json에서 skip으로 바꾸거나 PC 랩을 쓰세요');
+  const loose = hosts.filter(h => h.nics.some(n => !n.segment));
+  if (loose.length) die('구간을 모르는 장비: ' + loose.map(h => h.name).join(', ') + ' — 계획.json의 segment를 채우세요');
+  const job = { cmd, task: P.task, segments: P.segments.map(s => s.name), hosts: hosts.map(h => ({ name: h.name, nics: h.nics, mem: +(opt('mem') || K.memMB) })) };
+  const read = (re, what) => { const f = fs.readdirSync(dir).find(x => re.test(x)); return f ? fs.readFileSync(path.join(dir, f), 'utf8') : die(what + ' 없음: ' + dir); };
+
+  if (cmd === 'apply') {
+    const S = steps(read(/^모범답안.*\.md$/, '모범답안.md'), P.hosts.map(h => h.name), list('sec'));
+    if (!S.length) die('적용할 단계가 없음');
+    const r = await remote({ ...job, steps: S }), man = S.filter(s => s.type === 'manual').length;
+    console.log(`적용 끝: 단계 ${r.steps}개, 실패 ${r.fail.length}개${man ? `, 수동 ${man}개` : ''}`);
+    fs.writeFileSync(path.join(dir, 'vmlab', '적용결과.json'), JSON.stringify(r, null, 1));
+    if (r.fail.length) process.exitCode = 1;
+    return;
+  }
+  if (cmd !== 'grade') return remote(job);
+
+  const items = list('items'), B = parseGrade(read(/^채점스크립트.*\.txt$/, '채점스크립트.txt')).filter(b => !items || items.includes(b.no));
+  const { out } = await remote({ ...job, parts: B.flatMap(b => b.parts.map(p => ({ no: b.no, dev: p.dev, cmds: p.cmds, tmo: p.tmo || 20 }))) });
+  const now = new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 16).replace('T', ' ');
+  const rep = [`# ${P.task} 채점 출력 (${now}, 학교 서버 KVM)`];
+  const sum = [`# ${P.task} 채점 요약 (${now}, 학교 서버 KVM)  O=맞음 X=틀림 -=판정 없음(출력만) 수동=직접 확인`];
+  let i = 0, got = 0, all = 0, left = 0, nO = 0;
+  for (const b of B) {
+    const rs = b.parts.map(p => {
+      const o = out[i++], j = judge(p, o);
+      rep.push('', `===== ${b.no}번 · 장비: ${p.dev || '?'} =====`, o === null ? '(VM 없음 — 수동 확인)\n' + p.cmds.map(c => '  $ ' + c).join('\n') : o.trimEnd(),
+        `[판정] ${j.r}${j.miss.length ? '  (안 맞음: ' + j.miss.join(' / ') + ')' : ''}`);
+      return { ...j, dev: p.dev };
+    });
+    const r = rs.length ? total(rs) : '수동';
+    all += b.score; if (r === 'O') { got += b.score; nO++; } if (r === '-' || r === '수동') left++;
+    sum.push(`${b.no.padStart(4)}번  ${r}  ${[...new Set(rs.map(x => x.dev))].join(',').padEnd(10)} ${String(b.score).padStart(4)}점  ${rs.flatMap(x => x.miss.map(m => x.dev + ': ' + m)).join(' / ')}`.trimEnd());
+  }
+  sum.push(`합계(자동 판정): ${nO}/${B.length}항목 · ${got} / ${all}점   (판정 없음·수동 ${left}개)`);
+  let dst = opt('out');
+  if (!dst && args.includes('--attempt')) {
+    const sol = path.join(__dirname, '..', '..', 'solutions', path.basename(dir)); let n = 1;
+    while (fs.existsSync(dst = path.join(sol, `시도-${String(n).padStart(2, '0')}`))) n++;
+  }
+  if (!dst) dst = path.join(dir, 'vmlab', '채점-' + now.replace(/[-:]/g, '').replace(' ', '-'));
+  fs.mkdirSync(dst, { recursive: true });
+  fs.writeFileSync(path.join(dst, '채점출력.txt'), rep.join('\n') + '\n');
+  fs.writeFileSync(path.join(dst, '채점요약.txt'), sum.join('\n') + '\n');
+  console.log('\n' + sum.join('\n') + '\n저장: ' + dst);
+}
