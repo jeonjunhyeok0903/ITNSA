@@ -12,7 +12,7 @@ next-env.d.ts
 # 학습 데이터 (개인 기록)
 /data/
 
-# WSC 비공개 자료 — 비공개 저장소 SIT-private에 있다(받는 법: README "비공개 자료", 목록: scripts/private-paths.mjs)
+# WSC 비공개 자료 — 비공개 저장소 ITNSA-private에 있다(받는 법: README "비공개 자료", 목록: scripts/private-paths.mjs)
 /.private.git/
 /wsc/corpus/
 /wsc/data/

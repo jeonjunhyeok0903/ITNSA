@@ -8,7 +8,7 @@
 const fs = require('fs'), vm = require('vm'), path = require('path'), os = require('os'), { execFileSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const HTML = path.join(ROOT, '랜덤과제생성기.html');
-if (!fs.existsSync(HTML)) { console.log('빌드된 생성기(랜덤과제생성기.html, SIT-private) 없음 → 화면=CLI 비교를 건너뜀'); process.exit(0); }
+if (!fs.existsSync(HTML)) { console.log('빌드된 생성기(랜덤과제생성기.html, ITNSA-private) 없음 → 화면=CLI 비교를 건너뜀'); process.exit(0); }
 const html = fs.readFileSync(HTML, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 const pick = re => { const s = scripts.filter(x => re.test(x)); if (s.length !== 1) throw new Error(`화면에서 스크립트 ${re}를 ${s.length}개 찾음(1개여야 함)`); return s[0]; };

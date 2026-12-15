@@ -1,8 +1,8 @@
 # PR·main에 올라온 코드를 자동으로 확인한다. VM·배포 화면 확인은 하지 않는다.
 #   site: 사이트 타입 검사(생성기는 안내 페이지로 대신)
 #   test: WSC 회귀 테스트(wsc/tools npm test) — 공개 자료만으로 도는 검사(블록·복합·실습·화면 소스)
-#   test-private: 비밀값 SIT_PRIVATE_TOKEN이 있을 때만(이 저장소 브랜치의 PR·main — fork PR에서는 GitHub가 비밀값을 안 줌)
-#                 SIT-private를 받아 전체 npm test + 생성기 빌드(4.4MB 이하)
+#   test-private: 비밀값 ITNSA_PRIVATE_TOKEN(없으면 예전 이름 SIT_PRIVATE_TOKEN)이 있을 때만(이 저장소 브랜치의 PR·main — fork PR에서는 GitHub가 비밀값을 안 줌)
+#                 ITNSA-private를 받아 전체 npm test + 생성기 빌드(4.4MB 이하)
 # 잡 이름 test는 main 보호 규칙(Rulesets)의 필수 검사다 — 이름을 바꾸면 규칙도 같이.
 name: test
 on:
@@ -43,18 +43,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      HAS_TOKEN: ${{ secrets.SIT_PRIVATE_TOKEN != '' }}
+      HAS_TOKEN: ${{ (secrets.ITNSA_PRIVATE_TOKEN || secrets.SIT_PRIVATE_TOKEN) != '' }}
     steps:
       - name: 비밀값 없음 → 건너뜀
         if: env.HAS_TOKEN != 'true'
-        run: echo "SIT_PRIVATE_TOKEN이 없어(fork PR 또는 아직 등록 전) 비공개 자료 검사를 건너뜁니다."
+        run: echo "ITNSA_PRIVATE_TOKEN이 없어(fork PR 또는 아직 등록 전) 비공개 자료 검사를 건너뜁니다."
       - uses: actions/checkout@v4
         if: env.HAS_TOKEN == 'true'
       - uses: actions/checkout@v4
         if: env.HAS_TOKEN == 'true'
         with:
-          repository: jeonjunhyeok0903/SIT-private
-          token: ${{ secrets.SIT_PRIVATE_TOKEN }}
+          repository: jeonjunhyeok0903/ITNSA-private
+          token: ${{ secrets.ITNSA_PRIVATE_TOKEN || secrets.SIT_PRIVATE_TOKEN }}
           path: _private
           persist-credentials: false
       - name: 비공개 자료를 제자리에
@@ -77,7 +77,7 @@ jobs:
           size=$(stat -c %s ../랜덤과제생성기.html)
           echo "생성기 $size bytes"
           [ "$size" -le 4613734 ] || { echo "::error::생성기가 4.4MB를 넘음 — Vercel 응답 제한(4.5MB)"; exit 1; }
-          # SIT-private에 올라 있는 생성기(사이트가 배포하는 것)가 지금 코드로 빌드한 것과 같은지 — 다르면 경고만
+          # ITNSA-private에 올라 있는 생성기(사이트가 배포하는 것)가 지금 코드로 빌드한 것과 같은지 — 다르면 경고만
           # (두 저장소라 올리는 순서에 따라 잠깐 다를 수 있음. 병합 뒤 wsc/tools에서 npm run build → npm run private -- add/commit/push)
           git diff --no-index --quiet --ignore-cr-at-eol "$RUNNER_TEMP/committed.html" ../랜덤과제생성기.html \
-            || echo "::warning::SIT-private의 랜덤과제생성기.html이 지금 코드로 빌드한 결과와 다릅니다 — 다시 빌드해서 SIT-private에 올리세요"
+            || echo "::warning::ITNSA-private의 랜덤과제생성기.html이 지금 코드로 빌드한 결과와 다릅니다 — 다시 빌드해서 ITNSA-private에 올리세요"
