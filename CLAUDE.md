@@ -15,4 +15,4 @@
 ## 사이트 쪽 메모
 - 이름은 SIT로 바꿨지만 환경변수 `MYSW_…`, 쿠키 `mysw_…`, localStorage `mysw:`, DB 함수 `mysw_…`, `data/mysw.json`은 기존 데이터·로그인을 지키려고 그대로 둔다(바꾸면 로그인·기록이 끊김).
 - WSC 메뉴: `src/app/wsc/`(iframe) + `src/app/api/wsc/generator/route.ts`(허용된 사람만, CSP). 생성기 HTML은 `npm run build`의 prebuild `scripts/wsc-generator.mjs`가 준비(로컬 `wsc/랜덤과제생성기.html` → 없으면 `SIT_PRIVATE_TOKEN`으로 SIT-private에서 → 없으면 Vercel은 실패, 로컬은 안내 페이지). `src/wsc/generator.*`는 만들어지는 파일(커밋 안 함).
-- 확인: `npm run typecheck`, `npm run build`. 아이콘 원본 `brand/sit/`(로고 코드 `src/components/Logo.tsx`).
+- 확인: `npm run typecheck`, `npm run build`. 로고는 예전 MySW의 S 길 그대로(`src/components/Logo.tsx`·`src/app/icon.svg`·`src/app/pwa-icon`). `brand/sit/`는 쓰지 않는 시안.
