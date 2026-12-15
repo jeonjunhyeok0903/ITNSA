@@ -1,22 +1,11 @@
-/** ITNSA 로고: 장비(점) 네 개를 선으로 이은 N(Network) — 2026-12-15 새로 그림(예전 MySW S 길 대신). 색은 글자색(currentColor)을 따른다 */
-export const LOGO_PATH = "M16 50V14l32 36V14";
-export const LOGO_STROKE = 7;
-/** 장비 점 [x, y] — 반지름 LOGO_NODE_R */
-export const LOGO_NODES: ReadonlyArray<readonly [number, number]> = [
-  [16, 50],
-  [16, 14],
-  [48, 50],
-  [48, 14],
-];
-export const LOGO_NODE_R = 8;
+/** 사이트 로고: 굽이진 길(S) — 예전 MySW 때부터 쓰던 로고를 그대로 쓴다(주인 지시, 이름이 바뀌어도 로고는 유지). 색은 글자색(currentColor)을 따른다 */
+export const LOGO_PATH = "M44 10C26 10 18 18 22 26s22 6 22 16-10 12-26 12";
+export const LOGO_STROKE = 9;
 
 export default function Logo({ size = 24, className = "" }: { size?: number; className?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden>
-      <path d={LOGO_PATH} stroke="currentColor" strokeWidth={LOGO_STROKE} strokeLinecap="round" strokeLinejoin="round" />
-      {LOGO_NODES.map(([x, y]) => (
-        <circle key={`${x}-${y}`} cx={x} cy={y} r={LOGO_NODE_R} fill="currentColor" />
-      ))}
+      <path d={LOGO_PATH} stroke="currentColor" strokeWidth={LOGO_STROKE} strokeLinecap="round" />
     </svg>
   );
 }
