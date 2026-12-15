@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/api";
@@ -10,7 +11,13 @@ import Icon from "@/components/Icon";
 import { formatKoreanDate } from "@/lib/date";
 import type { Flashcard, Quiz, StudySession } from "@/lib/types";
 
-type Tab = "study" | "cards" | "quiz";
+// 시뮬레이터 코드가 커서 실습 탭을 처음 열 때만 받는다
+const PracticePanel = dynamic(() => import("@/components/PracticePanel"), {
+  ssr: false,
+  loading: () => <p className="p-8 text-sm text-muted">실습 화면을 여는 중이에요…</p>,
+});
+
+type Tab = "study" | "cards" | "quiz" | "practice";
 
 export default function Workspace({
   session,
@@ -18,6 +25,7 @@ export default function Workspace({
   initialQuizzes,
   categories = [],
   connector = false,
+  practice = false,
 }: {
   session: StudySession;
   initialCards: Flashcard[];
@@ -25,8 +33,11 @@ export default function Workspace({
   categories?: string[];
   /** claude.ai 커넥터 주소를 만들어 뒀는지 */
   connector?: boolean;
+  /** 실습 탭을 보여 줄지 (명령어 메뉴를 쓸 수 있는 사람만) */
+  practice?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("study");
+  const [practiceOpened, setPracticeOpened] = useState(false);
   const [cards, setCards] = useState(initialCards);
   const [quizzes, setQuizzes] = useState(initialQuizzes);
   const [hasStudied, setHasStudied] = useState(session.messages.some((m) => m.role === "assistant"));
@@ -66,7 +77,10 @@ export default function Workspace({
 
   const tabBtn =(t: Tab, label: React.ReactNode, extra = "") => (
     <button
-      onClick={() => setTab(t)}
+      onClick={() => {
+        setTab(t);
+        if (t === "practice") setPracticeOpened(true);
+      }}
       className={`rounded-lg px-2.5 py-1.5 text-[13px] font-medium transition-colors sm:px-3.5 ${
         tab === t ? "elevated bg-surface text-ink" : "text-muted hover:text-ink"
       } ${extra}`}
@@ -78,7 +92,7 @@ export default function Workspace({
   return (
     <div className="flex h-[calc(100dvh-3.5rem)] flex-col lg:h-dvh">
       {/* Header (Figma: Header) */}
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3 sm:px-8 sm:py-4">
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3 sm:px-8 sm:py-4">
         <Link href="/" className="-ml-1 rounded-lg p-1 text-muted hover:text-ink lg:hidden" aria-label="홈으로">
           <Icon name="arrowLeft" />
         </Link>
@@ -128,10 +142,12 @@ export default function Workspace({
         >
           <Icon name="trash" size={18} />
         </button>
-        <div className="flex shrink-0 gap-0.5 rounded-[10px] bg-surface-2 p-1">
+        {/* 탭이 4개면 휴대폰에서 제목이 눌리지 않게 아랫줄로 내린다 */}
+        <div className={`flex shrink-0 gap-0.5 rounded-[10px] bg-surface-2 p-1 ${practice ? "max-sm:w-full max-sm:*:flex-1" : ""}`}>
           {tabBtn("study", <><span className="hidden sm:inline">① </span>학습</>)}
           {tabBtn("cards", `카드 ${cards.length}`, "lg:hidden")}
           {tabBtn("quiz", <><span className="hidden sm:inline">② </span>퀴즈</>)}
+          {practice && tabBtn("practice", <><span className="hidden sm:inline">③ </span>실습</>)}
         </div>
       </header>
 
@@ -148,7 +164,12 @@ export default function Workspace({
             cardFronts={new Set(cards.map((c) => c.front.trim()))}
           />
         </div>
-        <div className={`h-full ${tab === "quiz" ? "hidden" : "flex"}`}>
+        {practiceOpened && (
+          <div className={`h-full ${tab === "practice" ? "block" : "hidden"}`}>
+            <PracticePanel topic={session.topic} category={category} />
+          </div>
+        )}
+        <div className={`h-full ${tab === "quiz" || tab === "practice" ? "hidden" : "flex"}`}>
           <section className={`min-w-0 flex-1 ${tab === "cards" ? "hidden lg:block" : "block"}`}>
             <StudyChat
               sessionId={session.id}
