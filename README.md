@@ -11,7 +11,7 @@ IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 �
 |---|---|---|
 | `src/`·`public/`·`scripts/`·`supabase/` | 웹 사이트(Next.js, Vercel 배포) | 이 README, `DEPLOY.md` |
 | `wsc/` | 기능경기대회 과제 생성기·출제 도구·풀이 랩(예전 `2027_WSC`) | `wsc/README.md`, `wsc/CLAUDE.md`, `wsc/CONTRIBUTING.md` |
-| `brand/itnsa/` | ITNSA 아이콘·로고 원본과 PNG(사이트 로고는 `src/components/Logo.tsx`·`src/app/icon.svg`) | `brand/itnsa/README.md` |
+| `brand/itnsa/` | 쓰지 않는 N 로고 시안(사이트 로고는 예전 MySW의 S 길 — `src/components/Logo.tsx`·`src/app/icon.svg`) | `brand/itnsa/README.md` |
 | `brand/sit/` | 쓰지 않는 예전 SIT 아이콘 시안 | `brand/sit/README.md` |
 
 ### 비공개 자료 (ITNSA-private)

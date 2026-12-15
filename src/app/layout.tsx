@@ -19,7 +19,7 @@ export const metadata: Metadata = {
     locale: "ko_KR",
     images: [{ url: "/pwa-icon/512", width: 512, height: 512, alt: "ITNSA" }],
   },
-  // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다 (로고 = Logo.tsx의 점 네 개를 이은 N)
+  // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다 (로고 = Logo.tsx의 굽이진 S 길, 예전 MySW 로고 그대로)
   icons: {
     icon: [
       { url: "/icon.svg", type: "image/svg+xml" },

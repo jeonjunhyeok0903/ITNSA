@@ -16,5 +16,5 @@
 
 ## 사이트 쪽 메모
 - 이름은 MySW → SIT → ITNSA로 바꿨지만 환경변수 `MYSW_…`, 쿠키 `mysw_…`, localStorage `mysw:`, DB 함수 `mysw_…`, `data/mysw.json`은 기존 데이터·로그인을 지키려고 그대로 둔다(바꾸면 로그인·기록이 끊김).
-- WSC 메뉴: `src/app/wsc/`(iframe) + `src/app/api/wsc/generator/route.ts`(허용된 사람만, CSP). 생성기 HTML은 `npm run build`의 prebuild `scripts/wsc-generator.mjs`가 준비(로컬 `wsc/랜덤과제생성기.html` → 없으면 `ITNSA_PRIVATE_TOKEN`으로 ITNSA-private에서 → 없으면 Vercel은 실패, 로컬은 안내 페이지). `src/wsc/generator.*`는 만들어지는 파일(커밋 안 함).
-- 확인: `npm run typecheck`, `npm run build`. 로고는 장비(점) 네 개를 이은 N(`src/components/Logo.tsx` 한 곳에서 `src/app/pwa-icon`이 가져다 씀, 탭 아이콘 `src/app/icon.svg`는 같은 모양을 따로 적음 — 바꿀 때 둘 다). 원본·PNG는 `brand/itnsa/`, `brand/sit/`는 쓰지 않는 예전 시안.
+- WSC 메뉴: `src/app/wsc/`(iframe) + `src/app/api/wsc/generator/route.ts`(허용된 사람만, CSP). 생성기 HTML은 `npm run build`의 prebuild `scripts/wsc-generator.mjs`가 준비(로컬 `wsc/랜덤과제생성기.html` → 없으면 `ITNSA_PRIVATE_TOKEN`(없으면 예전 이름 `SIT_PRIVATE_TOKEN`)으로 ITNSA-private에서 → 없으면 Vercel은 실패, 로컬은 안내 페이지). `src/wsc/generator.*`는 만들어지는 파일(커밋 안 함).
+- 확인: `npm run typecheck`, `npm run build`. **로고는 예전 MySW 때부터 쓰던 굽이진 S 길 그대로**(주인 지시 — 이름이 바뀌어도 로고는 바꾸지 않는다). `src/components/Logo.tsx` 한 곳에서 `src/app/pwa-icon`이 가져다 쓰고, 탭 아이콘 `src/app/icon.svg`는 같은 모양을 따로 적음. `brand/itnsa/`(N)·`brand/sit/`(점·선 S)는 쓰지 않는 시안.
