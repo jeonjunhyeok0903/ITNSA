@@ -130,6 +130,7 @@
 - **Linux: Debian 13.2** (bind9 9.20, Dovecot 2.4, Postfix 3.10, OpenSSL 3.5, Kea DHCP — isc-dhcp-server 없음)
 - **Windows: Server 2025, Client Windows 11** (기출의 2016/2019/2022 기능 중 2025에서 제거·변경된 것은 대체 방법을 명시)
 - **2과제(Windows) 솔루션은 같은 작업을 GUI 절차와 CLI(PowerShell) 절차로 둘 다** 적는다. 형식: 항목마다 `GUI` 단계 목록 → `CLI` 코드 블록.
+- **솔루션은 따라 치는 사람 기준으로 쓴다** (사용자 지시, 2026-12-16): 선배 솔루션처럼 장비 → 할 일 → 명령·파일 → 바로 **확인**(기대 출력) 순서. 자세한 형식은 `기출솔루션/README.md` "단계별 형식", 본보기 2025년 네 과제(1 Linux · 2 Windows · 3 CML · 4 Packet Tracer).
 - 기출 솔루션 위치: `기출솔루션/<연도-과제>/솔루션.md` (+ 필요 시 configs/). 기출 과제지의 IP·이름은 그대로 사용.
 - **기본 계정 통일**: 관리자 `Administrator`(Windows) / `root`(Linux), 기본 사용자 `sysop`, **비밀번호는 전부 `Skill39**`**. 기출에 다른 암호(Passw0rd$, Skills2022**, Skill39!@# 등)가 있어도 솔루션·출제안은 Skill39**로 통일하고 솔루션 머리말에 원본 암호를 한 줄 메모.
 
