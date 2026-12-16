@@ -85,7 +85,7 @@ async function main() {
     // 작업은 서버에서 따로 돌린다(연결이 끊겨도 계속) — 출력은 파일로 남기고, 끊기면 다시 붙어 받은 데부터 이어 읽는다
     const d = '/run/wsc-job-' + require('crypto').randomBytes(6).toString('hex');
     const start = `umask 077; [ -e ${d} ] && exit 0; mkdir ${d}.t && cat > ${d}.t/in && [ "$(stat -c %s ${d}.t/in)" = ${Buffer.byteLength(payload)} ] || { rm -rf ${d}.t; exit 9; }; mv ${d}.t ${d}; cd ${d}; : > out; `
-      + `setsid bash -c ${q(`env PYTHONIOENCODING=utf-8 python3 -c ${q(py)} < in > out 2>&1 & echo $! > pid; rm -f in; wait $!; echo $? > rc.t; mv rc.t rc`)} > /dev/null 2>&1 < /dev/null &`;
+      + `setsid bash -c ${q(`umask 022; env PYTHONIOENCODING=utf-8 python3 -c ${q(py)} < in > out 2>&1 & echo $! > pid; rm -f in; wait $!; echo $? > rc.t; mv rc.t rc`)} > /dev/null 2>&1 < /dev/null &`;
     const TRY = 40; let c = 255;
     for (let n = 0; n < 5 && c === 255; n++) { if (n) await wait(5); c = await run(start, payload); }
     if (c) throw new Error(`서버에서 작업을 시작하지 못함(코드 ${c})`);
