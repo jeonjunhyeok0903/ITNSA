@@ -8,6 +8,8 @@
 - 원격 저장소: https://github.com/jeonjunhyeok0903/CM (비공개). `main`에 푸시한다.
 - MySW의 "명령어" 메뉴(`/cm`)로 합쳐서 배포했다: https://mysw.vercel.app/cm (WSC 메뉴와 같은 사람만)
 
+- 2026-12-18: "서비스 퀴즈"(`#/quiz`) 추가 — 1과제 주제별(Template·Basic Configuration·FW & NAT·CA) 랜덤 문제, 유형 5개(작성·객관식·빈칸·순서·예측), 해설 ①~⑤, 기록. 코드 `src/core/quiz`, 문제 `src/data/quiz.json`, 테스트 `tests/quiz.test.ts`. 주제를 늘릴 때는 quiz.json에 topics·questions만 넣는다(문제 형식은 `src/core/quiz/types.ts` 주석). 새 문제는 `checkQuizFile` 테스트가 "모범 답안이 정답으로 채점되는지"까지 검사한다. 실제 장비에서 확인 못 한 정답은 `"check": "확인 필요"`.
+
 ## 고치고 배포하는 순서
 
 1. CM에서 고치고 `npm test`, `npm run build` 확인 후 `main`에 커밋

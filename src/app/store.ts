@@ -3,6 +3,10 @@ import { useMemo, useSyncExternalStore } from "react";
 import { loadNotes } from "@/core/notes";
 import { loadCustom, mergeProblems } from "@/core/problems";
 import { loadProgress } from "@/core/progress";
+import { mergeQuiz } from "@/core/quiz/pick";
+import { loadQuizCustom, loadRecords } from "@/core/quiz/records";
+import type { QuizFile } from "@/core/quiz/types";
+import quizData from "@/data/quiz.json";
 import { storeVersion, subscribe } from "@/core/storage";
 import { BUILTIN } from "@/modules";
 
@@ -20,6 +24,16 @@ export function useNotes() {
 export function useProgress() {
   const v = useVersion();
   return useMemo(loadProgress, [v]);
+}
+
+/** 기본 퀴즈 + 이 기기에서 가져온 퀴즈 파일 */
+export function useQuiz(): QuizFile {
+  const v = useVersion();
+  return useMemo(() => mergeQuiz(quizData as unknown as QuizFile, loadQuizCustom()), [v]);
+}
+export function useQuizRecords() {
+  const v = useVersion();
+  return useMemo(loadRecords, [v]);
 }
 
 const onHash = (fn: () => void) => {
