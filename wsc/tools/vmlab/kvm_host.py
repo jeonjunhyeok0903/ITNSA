@@ -51,7 +51,7 @@ def put(dom, path, text):
     finally: agent(dom, 'guest-file-close', {'handle': h})
 
 
-def sh(dom, text, limit=600):
+def sh(dom, text, limit=1800):  # 과제에서 VM 안에 VM을 설치하면 10분이 넘는다
     """스크립트를 파일로 넣고 실행 → (종료 코드, 출력). 시간이 지나면 코드 124. 에이전트는 umask 0으로 돌아서 022로 맞춘다"""
     f = '/root/.wsc-step.sh'
     put(dom, f, text)

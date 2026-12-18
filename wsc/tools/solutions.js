@@ -24,7 +24,10 @@ function parseTags(s) {
 }
 const stripTags = s => s.replace(/\\~/g, '~').replace(/\s*(\[[^\]\n]{1,12}\]\s*(~\s*\[[^\]\n]{1,12}\]\s*)?)+\s*$/, '').trim();
 
-function parse(md) {
+// 3과제는 "0. 연결 · 주소"·"13. VM 설정" 같은 절에 실제 장비 설정(#### 장비 + 코드)이 들어 있다 → 제목이 SKIP에 걸려도 남긴다(표만 있는 절은 그대로 뺌)
+const hasConfig = s => /^\d+\./.test(s.title) && !/채점 확인|실검증|검증 결과|issue/.test(s.title) && /\n#### .+\n(?:(?!#{1,4} ).*\n)*?```/.test('\n' + s.body.join('\n') + '\n');
+
+function parse(md, net) {
   const lines = md.replace(/\r/g, '').split('\n');
   const secs = []; let cur = null, fence = false;
   for (const l of lines) {
@@ -39,7 +42,7 @@ function parse(md) {
     }
     if (cur) cur.body.push(l);
   }
-  return secs.filter(s => !s.skip).map(s => {
+  return secs.filter(s => !s.skip || (net && hasConfig(s))).map(s => {
     let body = s.body.join('\n').replace(/^\n+|\s+$/g, '');
     body = body.replace(/\n-{3,}\s*$/, '');
     // 하위 제목(###)에 붙은 채점 번호도 이 절 소속으로 합친다
@@ -72,7 +75,7 @@ for (const d of fs.readdirSync(DIR).sort()) {
   const head = (/^# (.*)$/m.exec(md) || [])[1] || d;
   const parts = tasks.filter(t => t.region && t.id === `${d}-${t.region}`);
   if (parts.length) { for (const t of parts) out[t.id] = { title: `${head} — ${t.region}`, secs: parseRegion(md, t.region, MANUAL[t.id].sections) }; continue; }
-  out[d] = { title: head, secs: parse(md) };
+  out[d] = { title: head, secs: parse(md, /-3$/.test(d)) };
 }
 fs.writeFileSync(path.join(ROOT, 'data/solutions.json'), JSON.stringify(out), 'utf8');
 const n = Object.values(out).reduce((a, t) => a + t.secs.length, 0);
