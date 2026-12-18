@@ -212,7 +212,10 @@
       out.explicit[t] = ex.keep = keep;
       out.hosts[t] = ex.hosts.filter(h => keep.includes(h.name)).map(h => {
         const d = (spec.dhcp || {})[h.name], isDhcp = d ? has(d.by) : h.dhcp;
-        return Object.assign({}, h, d && !isDhcp ? { dhcp: false, lan: '', ip4: [d.ip] } : d ? { dhcp: true, lan: d.ip.split('/')[0], ip4: [] } : {}, { oname: h.name, fqdnNote: (spec.fqdn || {})[h.name] || '', memo: notes[h.name] || [] });
+        // 3과제 표(net): 인터페이스 주소표에 있는 장비는 고른 요구사항의 주소만 구성표에 — 안 뽑은 구간 주소가 남지 않게
+        const na = spec.net && (spec.net.addrs || []).filter(a => a[0] === h.name), nsel = na && na.length ? na.filter(a => cond(a[3], has)).flatMap(a => [].concat(a[2])).map(x => (/^([0-9a-fA-F.:]+(?:\/\d+)?)(?:\s+\(.*\))?$/.exec(String(x).trim()) || [])[1]).filter(x => x && (/^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(x) || x.includes(':'))) : null;
+        const nip = nsel ? { ip4: nsel.filter(x => !x.includes(':')), ...(h.ip6 ? { ip6: nsel.filter(x => x.includes(':')) } : {}) } : {};
+        return Object.assign({}, h, nip, d && !isDhcp ? { dhcp: false, lan: '', ip4: [d.ip] } : d ? { dhcp: true, lan: d.ip.split('/')[0], ip4: [] } : {}, { oname: h.name, fqdnNote: (spec.fqdn || {})[h.name] || '', memo: notes[h.name] || [] });
       });
       for (const k of ['notes', 'give', 'env']) texts(spec[k], has).forEach(x => out[k].push({ task: t, text: x }));
       for (const [c, id, text] of spec.answers || []) if (has(id) && cond(c, has)) out.answers.push({ task: t, id: `${t}-${id}`, text });
