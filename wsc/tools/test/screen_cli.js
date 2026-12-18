@@ -13,7 +13,7 @@ if (!fs.existsSync(HTML)) { console.log('빌드된 생성기(랜덤과제생성�
 const html = fs.readFileSync(HTML, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 const pick = re => { const s = scripts.filter(x => re.test(x)); if (s.length !== 1) throw new Error(`화면에서 스크립트 ${re}를 ${s.length}개 찾음(1개여야 함)`); return s[0]; };
-const ctx = {}; ctx.self = ctx; ctx.window = ctx; vm.createContext(ctx);
+const ctx = {}; ctx.self = ctx; ctx.window = ctx; Object.assign(ctx, { atob, TextDecoder }); vm.createContext(ctx);
 for (const re of [/root\.WSCGen = factory/, /root\.WSCBlocksCore = factory/, /\/\/ ── tools\/blocks\/dns\.js ──/, /root\.WSCCompose = factory/]) vm.runInContext(pick(re), ctx);
 const BK = ctx.WSCBlocks, BC = ctx.WSCBlocksCore, G = ctx.WSCGen, C = ctx.WSCCompose;
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-screen-cli-'));
@@ -37,7 +37,7 @@ try {
   console.log(`복합 과제 화면=CLI 같음 ${ok2} / 다름 ${bad2} (seed ${SEEDS.length} × 난이도 3)`);
   bad += bad2; if (nb === 0) bad++;
   // 랜덤 과제: 화면에 심은 데이터(D)와 코어로 화면 gen()과 같은 옵션·순서로 만든 것 = CLI가 쓴 파일
-  for (const re of [/root\.WSCSpec = factory/, /root\.WSCPkg = factory/, /root\.WSCConflict = factory/, /window\.WSC_DATA ?=/]) vm.runInContext(pick(re), ctx);
+  for (const re of [/root\.WSCInflate = factory/, /root\.WSCSpec = factory/, /root\.WSCNet = factory/, /root\.WSCPkg = factory/, /root\.WSCConflict = factory/, /window\.WSC_DATA ?=/]) vm.runInContext(pick(re), ctx);
   const D = ctx.WSC_DATA, P = ctx.WSCPkg; let ok3 = 0, bad3 = 0;
   for (const [section, seed] of [[1, 1], [1, 7], [1, 12], [1, 42], [1, 901], [2, 7], [3, 7]]) {
     const vmCount = P.defaultVmTarget(D.pkg.hosts, section), vo = { vmCount, fixedIp: true, sameRoleOnly: true };

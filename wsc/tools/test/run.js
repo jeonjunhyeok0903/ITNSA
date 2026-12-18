@@ -145,7 +145,7 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     for (let k = 0; k < 60; k++) { const s = new Set(); for (const i of ids) if (rng() < 0.35) for (const x of SP.closure(ex, i)) s.add(x); if (s.size) sets.push(s); }
     for (const s of sets) {
       specCases++;
-      try { SP.resolve({ section: 1, picks: [...s].map(i => Object.assign({}, ex.mods.get(i))) }, sd); } catch (e) { bad.add(e.message); }
+      try { SP.resolve({ section: +t.slice(5), picks: [...s].map(i => Object.assign({}, ex.mods.get(i))) }, sd); } catch (e) { bad.add(e.message); }
       const e2 = { ...ex, has: x => s.has(x), set: s };
       for (const x of secs) try { SP.solBody(e2, String(x.no), x.body); } catch (e) { bad.add(e.message); }
     }
@@ -179,6 +179,16 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     ok(!b.picks.some(p => p.id === id), `[연결표] 뺀 요구사항 ${id}이 다시 나옴`);
     ok((b.skipped || []).length === 1, '[연결표] 뺀 요구사항이 결과(skipped)에 남지 않음');
   } catch (e) { fails.push(`[연결표] 빼고 다시: 예외 ${e.message}`); }
+}
+
+// 2d) 모범답안이 그 과제지로 풀 수 있는 답인지: 주소·이름·장비가 과제지에 있고, 채점 번호마다 푸는 절이 있고, bash 문법이 맞음
+let answerPk = 0;
+if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
+  const AC = require(path.join(ROOT, 'tools/answer_check.js')), a = AC.run({ seeds: 20 }), m = AC.selftest();
+  answerPk = a.packages;
+  ok(a.packages > 100, `[모범답안] 검사한 답안이 ${a.packages}개뿐`);
+  ok(!a.issues.length, `[모범답안] ${a.issues.slice(0, 6).map(x => `${x.k} ${x.v} (${x.head} — ${x.where[0]})`).join(' / ')}`);
+  ok(!m.length, `[모범답안] 검사기가 못 잡음: ${m.join(', ')}`);
 }
 
 // 3) 학습용 실습 주제
@@ -269,6 +279,6 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   ok(!raw.length && /prefers-color-scheme:\s*dark/.test(css), `[화면] ${f}: 변수 아닌 색 ${raw.length}줄(${raw.map(x => x.trim().slice(0, 40)).join(' / ')}) 또는 어두운 화면 없음`);
   ok(/\.hidden\s*\{\s*display:\s*none\s*!important/.test(h), `[화면] ${f}: .hidden에 !important 없음 → 미리보기 닫기 버튼 줄이 남음`);
 }
-console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 2018·2019 ${oldCases}조합 · 실습 주제 ${topics}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
+console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 2018·2019 ${oldCases}조합 · 실습 주제 ${topics}개 · 답안 검사 ${answerPk}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');
