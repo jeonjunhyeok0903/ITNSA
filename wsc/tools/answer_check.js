@@ -15,7 +15,7 @@ const P = require('./package-core'), SP = require('./spec-core'), C = require('.
 const ROOT = path.resolve(__dirname, '..'), YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
 
 // 과제 주소가 아닌 것: 루프백·전체·마스크·멀티캐스트, libvirt·docker 기본 망, 공인 DNS·루트 서버
-const SPECIAL = /^(0\.|127\.|22[4-9]\.|23\d\.|255\.|192\.168\.122\.|172\.1[78]\.|1\.1\.1\.1$|8\.8\.)/;
+const SPECIAL = /^(0\.|2\.5\.29\.|1\.3\.6\.1\.|127\.|22[4-9]\.|23\d\.|255\.|192\.168\.122\.|172\.1[78]\.|1\.1\.1\.1$|8\.8\.)/;
 const n4 = s => s.split('.').reduce((a, b) => a * 256 + +b, 0);
 const plain = h => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\\(.)/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').toLowerCase();
 
@@ -54,7 +54,7 @@ function check(pk, hostDB, pwds) {
       if (sz > 1 && nets.some(([a, s]) => a < n4(ip) + sz && n4(ip) < a + s)) continue;
       iss.push({ k: '주소', v: ip, line: b.line, head: b.head, text: lineAt(b.text, m.index) });
     }
-    for (const m of b.text.toLowerCase().matchAll(/(?<![a-z0-9@._-])(?<!(?<!\/)\/)[a-z0-9-]+(?:\.[a-z0-9-]+){2,}(?![a-z0-9-])/g)) {
+    for (const m of b.text.toLowerCase().matchAll(/(?<![a-z0-9@._$}-])(?<!(?<!\/)\/)[a-z0-9-]+(?:\.[a-z0-9-]+){2,}(?![a-z0-9-])/g)) {
       const w = m[0]; if (!doms.has(w.split('.').slice(-2).join('.')) || /\.(crt|key|csr|pem|conf|cnf|crl)$/.test(w)) continue;
       const ln = lineAt(b.text, m.index); if (!known(w) && !(/^ns\d?\./.test(w) && /\b(SOA|NS)\b/.test(ln))) iss.push({ k: '이름', v: w, line: b.line, head: b.head, text: lineAt(b.text, m.index) });
     }
