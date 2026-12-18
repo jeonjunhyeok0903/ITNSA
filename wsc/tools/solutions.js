@@ -28,7 +28,8 @@ const stripTags = s => s.replace(/\\~/g, '~').replace(/\s*(\[[^\]\n]{1,12}\]\s*(
 const hasConfig = s => /^\d+\./.test(s.title) && !/채점 확인|실검증|검증 결과|issue/.test(s.title) && /\n#### .+\n(?:(?!#{1,4} ).*\n)*?```/.test('\n' + s.body.join('\n') + '\n');
 
 function parse(md, net) {
-  const lines = md.replace(/\r/g, '').split('\n');
+  // 노션에만 넣는 화면 캡처 줄("<!-- 화면: 이름 | 설명 -->")은 모범답안에 필요 없음
+  const lines = md.replace(/\r/g, '').replace(/^[ \t]*<!-- 화면: .*-->[ \t]*\n/gm, '').split('\n');
   const secs = []; let cur = null, fence = false;
   for (const l of lines) {
     if (/^\s*(```|~~~)/.test(l)) fence = !fence;
@@ -64,6 +65,24 @@ function parseRegion(md, region, sections) {
   return secs;
 }
 
+// 단계별 형식("**확인**" 칸이 있는 솔루션)은 본문에도 원본 채점 번호 [n]과 "9장" 같은 절 번호가 나온다.
+// 패키지에서는 번호가 달라지므로 [n]은 지우고, 절 번호는 절 이름으로 바꾼다(연결표 과제는 package-core가 새 번호로 바꾸니 그대로)
+function bodyRefs(id, secs, md) {
+  if (!/^\*\*확인\*\*/m.test(md)) return secs;
+  const spec = fs.existsSync(path.join(ROOT, 'data/spec', `${id}.js`));
+  const name = {}; for (const m of md.matchAll(/^## (\d+)\. (.*)$/gm)) name[m[1]] = stripTags(m[2]).split(/ [—(]/)[0].trim();
+  for (const s of secs) {
+    let f = false;
+    s.body = s.body.split('\n').map(l => {
+      if (/^\s*(```|~~~)/.test(l)) { f = !f; return l; }
+      if (f || /^#/.test(l)) return l;
+      l = l.replace(/ *\[\d+\](\s*~\s*\[\d+\])?/g, '');
+      return spec ? l : l.replace(/(?<![\d.-])(\d{1,2})장(?![가-힣]*\d)/g, (m, n) => name[n] ? `"${name[n]}" 절` : m);
+    }).join('\n');
+  }
+  return secs;
+}
+
 const tasks = require('./units')(JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8')));
 const MANUAL = require(path.join(ROOT, 'data/grading_manual.js'));
 const out = {};
@@ -75,7 +94,7 @@ for (const d of fs.readdirSync(DIR).sort()) {
   const head = (/^# (.*)$/m.exec(md) || [])[1] || d;
   const parts = tasks.filter(t => t.region && t.id === `${d}-${t.region}`);
   if (parts.length) { for (const t of parts) out[t.id] = { title: `${head} — ${t.region}`, secs: parseRegion(md, t.region, MANUAL[t.id].sections) }; continue; }
-  out[d] = { title: head, secs: parse(md, /-3$/.test(d)) };
+  out[d] = { title: head, secs: bodyRefs(d, parse(md, /-3$/.test(d)), md) };
 }
 fs.writeFileSync(path.join(ROOT, 'data/solutions.json'), JSON.stringify(out), 'utf8');
 const n = Object.values(out).reduce((a, t) => a + t.secs.length, 0);
