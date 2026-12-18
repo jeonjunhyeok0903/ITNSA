@@ -30,6 +30,7 @@
   .chip:hover { border-color:var(--acc); color:var(--acc); }
   .chip.on { background:var(--acc-soft); border-color:var(--acc); color:var(--acc); font-weight:600; }
   .chip.off { text-decoration:line-through; color:var(--muted); background:var(--card-2); }
+  .chip.focus { background:var(--acc); border-color:var(--acc); color:var(--card); font-weight:700; }
   input[type=number], input[type=text] { border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:10px; padding:8px 12px; font:inherit; width:130px; outline:none; }
   input::placeholder { color:var(--muted); opacity:1; }
   input:focus { border-color:var(--acc); box-shadow:0 0 0 3px var(--acc-soft); }
@@ -136,7 +137,7 @@
         <div class="field"><label>IP 대역</label><div class="chips"><button type="button" class="chip on" id="fixIp" aria-pressed="true">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</button></div></div>
       </div>
       <details class="help"><summary>VM 수 맞춤·IP 대역이 뭔가요?</summary><div>기본으로 VM 수를 기출 최대 대수(1·2과제 전체 장비, 3과제 서버·PC)에 맞춰, 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 장비는 같은 역할끼리만 합침, 4과제는 맞춤 없음). 칩을 끄면 맞춤 없이 뽑습니다. 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></details>
-      <div class="field" style="margin-top:14px"><label>포함할 분류 (색칠된 것 = 포함, 클릭하면 회색 취소선 = 제외)</label><div class="chips" id="cats"></div></div>
+      <div class="field" style="margin-top:14px"><label>분류 (누를 때마다 포함 → ★ 집중 = 연습하고 싶은 분류를 먼저 담음 → 회색 취소선 = 제외)</label><div class="chips" id="cats"></div></div>
       <div class="actions stick"><button class="btn" id="go">랜덤 과제 생성</button><span class="meta" style="margin:0;align-self:center">같은 seed = 같은 과제. seed를 비우면 매번 다른 과제가 나옵니다.</span></div>
       <div class="alerts" id="genMsg" role="alert"></div>
     </div>
@@ -346,7 +347,7 @@
   if (TABS.includes(location.hash.slice(1))) showTab(location.hash.slice(1));
 
   // 상태
-  const st = { drop: [], section: 1, years: new Set(YEARS_DEFAULT), core: true, excl: new Set(), res: null, fixIp: true, vmFit: true };
+  const st = { drop: [], section: 1, years: new Set(YEARS_DEFAULT), core: true, excl: new Set(), focus: new Set(), res: null, fixIp: true, vmFit: true };
   // VM 수 맞춤 목표: 끄면 0, 칸이 비면 기출 최대(package-core defaultVmTarget — random_task.js 기본값과 같음)
   const vmDefault = () => window.WSCPkg.defaultVmTarget(D.pkg.hosts, st.section);
   const vmWant = () => st.vmFit ? (+$('vms').value || vmDefault()) : 0;
@@ -368,7 +369,7 @@
   }
   // 고정 칩(#core·#vmFit·#fixIp)은 클래스만 바뀌므로 누를 때마다 aria-pressed를 맞춤
   document.addEventListener('click', () => setTimeout(() => document.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', c.classList.contains('on') ? 'true' : 'false'))));
-  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); $('count').value = ''; countHint(); $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; vmHint(); drawSections(); drawCats(); }); }
+  function drawSections() { $('sections').innerHTML = ''; for (const s of [1, 2, 3, 4]) chip($('sections'), SEC[s], st.section === s, () => { st.section = s; st.excl.clear(); st.focus.clear(); $('count').value = ''; countHint(); $('maxTasks').value = G.DEFAULT_MAX_TASKS[s]; vmHint(); drawSections(); drawCats(); }); }
   function drawYears() { $('years').innerHTML = ''; for (const y of YEARS) chip($('years'), y + (y === 2022 ? ' (채점지X)' : ''), st.years.has(y), () => { st.years.has(y) ? st.years.delete(y) : st.years.add(y); drawYears(); drawCats(); }); }
   function pool() { return D.modules.filter(m => m.section === st.section && st.years.has(m.year)); }
   function drawCats() {
@@ -377,7 +378,9 @@
     if (cats.length && $('genMsg')) say('genMsg', '');
     for (const c of cats) {
       const n = pool().filter(m => m.cat === c).length;
-      chip($('cats'), `${c} ${n}`, !st.excl.has(c), () => { st.excl.has(c) ? st.excl.delete(c) : st.excl.add(c); drawCats(); }, st.excl.has(c) ? 'off' : '');
+      // 누를 때마다 포함 → ★ 집중(먼저 담음) → 제외 → 포함
+      const f = st.focus.has(c), x = st.excl.has(c);
+      chip($('cats'), `${f ? '★ ' : ''}${c} ${n}`, !x, () => { if (x) st.excl.delete(c); else if (f) { st.focus.delete(c); st.excl.add(c); } else st.focus.add(c); drawCats(); }, x ? 'off' : f ? 'focus' : '');
     }
   }
   $('core').onclick = () => { st.core = !st.core; $('core').classList.toggle('on', st.core); $('core').textContent = st.core ? '매년 나온 핵심 분류 반드시 포함' : '핵심 분류 강제 안 함'; };
@@ -473,7 +476,7 @@
     const vm = vmWant();
     // 모듈 수를 비우면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑고(package-core generateBalanced, 같은 seed),
     // 그 수·seed로 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패하면 seed를 바꿔 다시 뽑음 — random_task.js와 같은 순서
-    const gopts = { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, verifiedOnly: !!st.ver, exclude: [...st.excl], skip: D.pkg.ungradable.concat(st.drop),
+    const gopts = { section: st.section, years: [...st.years], count: $('count').value, maxTasks: $('maxTasks').value, seed, core: st.core, verifiedOnly: !!st.ver, exclude: [...st.excl], focus: [...st.focus], skip: D.pkg.ungradable.concat(st.drop),
       vmCount: vm, hosts: vm ? D.pkg.hosts : null, hostsOf: vm ? refsOf(st.section) : null };
     let safe;
     try {

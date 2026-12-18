@@ -126,10 +126,13 @@
     const units = new Map(exams.map(ex => [ex.task, Object.keys(ex.spec.mods).filter(id => ex.spec.mods[id].root !== false && !ex.spec.mods[id].ctx).map(id => closure(ex, id))
       .filter(s => !(opts.verifiedOnly && [...s].some(id => !verified(ex, id)))).filter(s => ![...s].some(id => skip.has(`${ex.task}-${id}`) || (!ex.spec.mods[id].ctx && exclude.has(catOf(ex, id)))) && itemsOf(ex, s).length)]));
     const live = exams.filter(ex => units.get(ex.task).length);
+    // 집중 분류(opts.focus): 그 분류가 든 묶음을 먼저 담고, 그런 기출을 기준으로 — 없으면 결과가 예전과 같다
+    const focus = new Set(opts.focus || []), hasF = (ex, u) => focus.size && [...u].some(id => !ex.spec.mods[id].ctx && focus.has(catOf(ex, id))) ? 1 : 0;
     if (!live.length) throw new Error(opts.verifiedOnly ? '고른 연도에는 답안을 VM에서 확인한 요구사항이 아직 없습니다 — "답안 확인된 것만"을 끄거나 연도를 바꾸세요' : '고른 조건에 맞는 요구사항이 없습니다');
     const memo = new Map(), info = (ex, set) => { const k = ex.task + '|' + [...set].sort().join(); if (!memo.has(k)) { const hs = hostSet(ex, set); memo.set(k, { min: minutes(ex, set), hosts: vms(ex, hs), nodes: ex.spec.net ? hs.length - vms(ex, hs) : 0 }); } return memo.get(k); };
     const counted = (ex, set) => [...set].filter(id => !ex.spec.mods[id].ctx).length;
     const r0 = G.rng(seed), bases = shuffle(r0, live);
+    if (focus.size) bases.sort((a, b) => units.get(b.task).filter(u => hasF(b, u)).length - units.get(a.task).filter(u => hasF(a, u)).length);
     const tries = []; let bi = 0;
     for (let t = 0; t < 60 * bases.length; t++) {
       // 기준 기출은 seed로 정하고, 그 기출로 시간·섞기를 못 맞출 때만 다음 기출로
@@ -138,7 +141,8 @@
       const S = new Map(); // 기출 → 고른 요구사항
       const tot = () => [...S].reduce((a, [ex, s]) => { const i = info(ex, s); a.min += i.min; a.hosts += i.hosts; a.nodes += i.nodes; a.n += counted(ex, s); return a; }, { min: 0, hosts: 0, nodes: 0, n: 0 });
       const grow = (ex, stop) => {
-        for (const u of shuffle(r, units.get(ex.task))) {
+        const order = shuffle(r, units.get(ex.task)); if (focus.size) order.sort((a, b) => hasF(ex, b) - hasF(ex, a));
+        for (const u of order) {
           if (stop()) return;
           const cur = S.get(ex), nx = new Set([...(cur || []), ...u]);
           if (cur && nx.size === cur.size) continue;
@@ -160,7 +164,8 @@
       // 시간(또는 요구한 수)에 맞는 것 > 기출을 둘 이상 섞은 것 > 핵심 분류·여러 분류
       const off = want ? Math.abs(want - n.n) / want : ratio < LOW ? LOW - ratio : ratio > HIGH ? ratio - HIGH : 0;
       const mix = S.size > 1 || maxTasks === 1 || live.length === 1;
-      tries.push({ good: !off && mix, score: -off * 100 + (mix ? 3 : 0) + coreN * 0.5 + cats.size * 0.25, S: new Map(S), n });
+      const fN = focus.size ? [...focus].filter(c => cats.has(c)).length : 0;
+      tries.push({ good: !off && mix, score: -off * 100 + (mix ? 3 : 0) + coreN * 0.5 + cats.size * 0.25 + fN * 5, S: new Map(S), n });
     }
     // 가장 좋은 조합에 가까운 것 중에서 seed로 하나(늘 같은 조합만 나오지 않게)
     const top = Math.max(...tries.map(t => t.score)), near = tries.filter(t => t.score >= top - 1), best = near[Math.floor(G.rng(seed + 77)() * near.length)];
@@ -169,7 +174,7 @@
     const picks = main.flatMap(ex => [...ex.mods.keys()].filter(id => best.S.get(ex).has(id)).map(id => { const m = ex.mods.get(id); return { id: m.id, task: m.task, year: m.year, cat: catOf(ex, id), host: m.host, title: m.title, text: m.text, chars: m.chars, ...(m.tables ? { tables: m.tables } : {}) }; }));
     let room = vm - best.n.hosts; const gw = {};
     for (const ex of main) { const s = best.S.get(ex), k = vms(ex, hostSet(ex, s, true)) - vms(ex, hostSet(ex, s)); if (k <= room) { gw[ex.task] = true; room -= k; } }
-    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(opts.verifiedOnly ? { verifiedOnly: true } : {}), ...(skip.size ? { skipped: [...skip].sort() } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
+    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(opts.verifiedOnly ? { verifiedOnly: true } : {}), ...(skip.size ? { skipped: [...skip].sort() } : {}), ...(focus.size ? { focus: [...focus] } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
       availableCats: [...new Set(live.flatMap(ex => [...ex.mods.keys()].map(id => catOf(ex, id))))].sort(), picks, estPointsEach: Math.round(G.TOTAL[sec] / picks.length * 100) / 100, total: G.TOTAL[sec] };
   }
 

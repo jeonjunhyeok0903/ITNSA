@@ -77,7 +77,7 @@
   const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
   function shuffle(r, arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
-  // opts: { section, years:[..], count, seed, core:true, exclude:[cat...], skip:[모듈 id...] }
+  // opts: { section, years:[..], count, seed, core:true, exclude:[cat...], focus:[cat...](먼저 담을 분류), skip:[모듈 id...] }
   function generate(allModules, opts) {
     const section = +opts.section;
     const seed = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
@@ -86,8 +86,9 @@
     const byCat = {};
     for (const m of pool) (byCat[m.cat] = byCat[m.cat] || []).push(m);
     const count = +opts.count || DEFAULT_COUNT[section];
-    const chosenCats = [];
-    if (opts.core !== false) for (const c of CORE[section]) if (byCat[c]) chosenCats.push(c);
+    const chosenCats = [], focus = (opts.focus || []).filter(c => byCat[c]);
+    for (const c of focus) chosenCats.push(c); // 집중 분류(먼저 담음) — 없으면 예전과 같다
+    if (opts.core !== false) for (const c of CORE[section]) if (byCat[c] && !chosenCats.includes(c)) chosenCats.push(c);
     for (const c of shuffle(r, Object.keys(byCat).filter(c => c !== '기타' && !chosenCats.includes(c)))) {
       if (chosenCats.length >= count) break;
       chosenCats.push(c);
@@ -102,7 +103,7 @@
     picks = picks.map(p => {
       if (kept.has(p.task)) return p;
       const alt = byCat[p.cat].filter(m => kept.has(m.task));
-      return alt.length ? pick(r, alt) : CORE[section].includes(p.cat) ? p : null;
+      return alt.length ? pick(r, alt) : CORE[section].includes(p.cat) || focus.includes(p.cat) ? p : null;
     }).filter(Boolean);
     // 빠진 만큼 남긴 기출의 다른 분류로 채운다
     for (const c of shuffle(r, Object.keys(byCat).filter(c => c !== '기타' && !picks.some(p => p.cat === c)))) {
@@ -124,7 +125,7 @@
     // VM(장비) 수 지정: 요구사항이 가리키는 장비가 그 대수 안에 들어오도록 모듈을 다시 고른다
     let vmFit = null;
     if (+opts.vmCount > 0 && opts.hosts) {
-      const f = fitVm(r, section, pool, byCat, chosenCats, count, +opts.vmCount, opts.hosts, opts.core !== false, +opts.maxTasks || DEFAULT_MAX_TASKS[section], opts.hostsOf);
+      const f = fitVm(r, section, pool, byCat, chosenCats, count, +opts.vmCount, opts.hosts, opts.core !== false, +opts.maxTasks || DEFAULT_MAX_TASKS[section], opts.hostsOf, opts.focus);
       picks = f.picks; vmFit = f.info;
     }
     const per = Math.round((TOTAL[section] / Math.max(1, picks.length)) * 100) / 100;
@@ -164,7 +165,8 @@
     return n + (hasRouter && ![...K].some(k => kindOf(k) === 'router') ? 1 : 0);
   }
   // hostsOf: 모듈 → 장비 집합(package-core moduleRefs — 구성도와 같은 기준). 없으면 본문에서 직접 찾는다
-  function fitVm(r, sec, pool, byCat, chosenCats, count, want, hostsDB, useCore, maxTasks, hostsOf) {
+  function fitVm(r, sec, pool, byCat, chosenCats, count, want, hostsDB, useCore, maxTasks, hostsOf, focus) {
+    focus = (focus || []).filter(c => byCat[c]);
     const H = new Map(); for (const m of pool) H.set(m.id, hostsOf ? hostsOf(m) : moduleHosts(m, hostsDB[m.task] || [], sec));
     // 사이트 간 VPN(S2S·GRE)은 본문에 장비 이름이 없어도 라우터 두 대가 있어야 성립 → 그 기출의 라우터 2대(ISP 아닌 것 먼저)를 장비로 잡는다.
     // 라우터가 2대 안 되는 기출의 S2S 모듈은 쓰지 않는다(3과제는 라우터가 CML 장비라 해당 없음)
@@ -178,8 +180,8 @@
       const ns = new Set([...H.get(m.id), ...add.map(h => m.task + '|' + h.name)]); ns.graded = H.get(m.id).graded; H.set(m.id, ns);
     }
     const tasksOf = (K, extra) => new Set([...[...K].map(k => k.split('|')[0]), ...(extra || [])]);
-    // 분류 순서: 핵심 분류 → 나머지(seed 순서)
-    const cats = [...(useCore ? CORE[sec].filter(c => byCat[c]) : []), ...chosenCats.filter(c => !(useCore && CORE[sec].includes(c))),
+    // 분류 순서: 집중 분류 → 핵심 분류 → 나머지(seed 순서)
+    const cats = [...focus, ...(useCore ? CORE[sec].filter(c => byCat[c] && !focus.includes(c)) : []), ...chosenCats.filter(c => !focus.includes(c) && !(useCore && CORE[sec].includes(c))),
       ...shuffle(r, Object.keys(byCat).filter(c => c !== '기타' && !chosenCats.includes(c)))];
     const tries = [];
     // 기준 기출을 바꿔 가며 해 보고, 요구사항을 가장 많이 담은 조합에 가까운 것(1개 차이까지) 중에서 seed로 하나 고른다
@@ -207,8 +209,11 @@
       }
       tries.push({ n: picks.length, picks, K, tasks: new Set(picks.map(p => p.task)) });
     }
-    const top = Math.max(...tries.map(t => t.n));
-    const best = shuffle(r, tries.filter(t => t.n >= top - 1 && t.n > 0))[0] || tries[0];
+    // 집중 분류가 있으면 그것을 가장 많이 담은 조합 안에서만 고른다
+    const fN = t => focus.filter(c => t.picks.some(p => p.cat === c)).length, fTop = focus.length ? Math.max(...tries.map(fN)) : 0;
+    const pool2 = focus.length ? tries.filter(t => fN(t) === fTop) : tries;
+    const top = Math.max(...pool2.map(t => t.n));
+    const best = shuffle(r, pool2.filter(t => t.n >= top - 1 && t.n > 0))[0] || pool2[0];
     const info = { want, hosts: [...best.K], tasks: [...best.tasks], cost: vmCost(best.K, best.tasks, hostsDB, sec), wanted: count };
     return { picks: best.picks, info };
   }
