@@ -1,4 +1,4 @@
-/* 훈련 화면 전용 스타일. ITNSA처럼 토큰과 버튼이 이미 있는 앱에는 이 파일만 가져간다 */
+/* 훈련 화면 전용 스타일. MySW처럼 토큰과 버튼이 이미 있는 앱에는 이 파일만 가져간다 */
 .cm {
   --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "D2Coding", ui-monospace, monospace;
   word-break: keep-all;

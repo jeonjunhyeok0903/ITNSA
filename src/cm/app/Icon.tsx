@@ -1,4 +1,4 @@
-/** 선 아이콘 (ITNSA Icon.tsx와 같은 24px 그리드, stroke 2) */
+/** 선 아이콘 (MySW Icon.tsx와 같은 24px 그리드, stroke 2) */
 const PATHS = {
   home: <path d="M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" />,
   router: (
@@ -37,6 +37,12 @@ const PATHS = {
     <>
       <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
       <path d="M14 2v4a2 2 0 0 0 2 2h4M10 13H8M16 17H8M16 13h-2" />
+    </>
+  ),
+  quiz: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .8-1 1.5v.2M12 17h.01" />
     </>
   ),
   arrowLeft: <path d="m12 19-7-7 7-7M19 12H5" />,

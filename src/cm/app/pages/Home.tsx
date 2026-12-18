@@ -58,6 +58,16 @@ export default function Home({ problems }: { problems: Problem[] }) {
         })}
       </section>
 
+      <a href="#/quiz" className="card flex items-center gap-4 p-5 transition-colors hover:border-accent">
+        <Icon name="quiz" size={26} className="text-accent" />
+        <div className="min-w-0 flex-1">
+          <p className="font-bold">
+            서비스 퀴즈 <span className="ml-1 text-xs font-medium text-muted">1과제</span>
+          </p>
+          <p className="text-sm text-muted">Template · Basic Configuration · FW & NAT · CA 랜덤 문제 (작성 · 객관식 · 빈칸 · 순서 · 예측)</p>
+        </div>
+      </a>
+
       {notes.length > 0 && (
         <section className="card p-5">
           <div className="flex items-center justify-between gap-3">
