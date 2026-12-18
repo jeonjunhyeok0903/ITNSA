@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 import ManagePage from "./pages/Manage";
 import NotesPage from "./pages/Notes";
 import ProblemPage from "./pages/Problem";
+import QuizPage from "./pages/Quiz";
 import TrackPage from "./pages/Track";
 import { useNotes, useProblems, useRoute } from "./store";
 
@@ -20,6 +21,7 @@ export default function App({ embedded = false }: { embedded?: boolean }) {
   if (page === "track" && trackInfo(arg)) body = <TrackPage info={trackInfo(arg)!} problems={problems.filter((p) => p.track === arg)} />;
   else if (page === "free" && trackInfo(arg)) body = <FreePage key={arg} info={trackInfo(arg)!} device={sub} />;
   else if (problem) body = <ProblemPage key={problem.id} problem={problem} problems={problems} mode={sub} />;
+  else if (page === "quiz") body = <QuizPage />;
   else if (page === "notes") body = <NotesPage problems={problems} />;
   else if (page === "manage") body = <ManagePage problems={problems} />;
   else body = <Home problems={problems} />;
@@ -45,6 +47,7 @@ function Sidebar({ section, embedded }: { section: string; embedded: boolean }) 
   const nav: { id: string; href: string; label: string; icon: IconName; badge?: string }[] = [
     { id: "home", href: "#/", label: "홈", icon: "home" },
     ...TRACK_LIST.map((t) => ({ id: t.id, href: `#/track/${t.id}`, label: t.label, icon: t.icon, badge: t.exam })),
+    { id: "quiz", href: "#/quiz", label: "서비스 퀴즈", icon: "quiz", badge: "1과제" },
     { id: "notes", href: "#/notes", label: "오답 노트", icon: "review", badge: notes.length ? String(notes.length) : undefined },
     { id: "manage", href: "#/manage", label: "문제 관리", icon: "file" },
   ];

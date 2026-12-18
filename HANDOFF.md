@@ -143,6 +143,7 @@
   - `.gitignore`의 `data/`가 `src/cm/data`까지 빼서 첫 배포가 실패했음 → `/data/`(맨 위 폴더만)로 바꿈. 자세한 인계는 CM 저장소의 `HANDOFF.md`
 - 2026-12-15: **학습 화면 "③ 실습" 탭** — 배운 개념을 브라우저 터미널에서 바로 쳐 보고 채점(개념 한 줄 → 구성도 → 할 일 → 채점 → 틀린 까닭). 명령어 메뉴를 쓸 수 있는 사람에게만 보임(`canUseWsc`)
   - 짧은 실습 30개(Cisco 17·Linux 8·Windows 5)는 `src/lib/practiceData.ts`, 주제 → 실습 고르기와 채점은 `src/lib/practice.ts`, 화면은 `src/components/PracticePanel.tsx`. 시뮬레이터·채점은 `src/cm`의 것을 그대로 씀(`src/cm`은 안 고침)
+- 2026-12-18: **명령어 메뉴에 "서비스 퀴즈"(`/cm#/quiz`)** — CM `be14e45`를 `sync:cm`으로 가져옴(브랜치 `feat/cm-quiz`). 1과제 Linux 주제별(Template·Basic Configuration·FW & NAT·CA) 랜덤 문제, 유형 5개(작성·객관식·빈칸·순서·예측), 해설 ①~⑤, 기록(`cm:quiz`, 이 기기에만). 문제는 `src/cm/data/quiz.json`(직접 만든 문제라 공개해도 됨). 주제·문제 추가·채점 테스트는 CM 저장소에서(`src/data/quiz.json`, `tests/quiz.test.ts`). 이 동기화에 CM의 PowerShell Tab 수정(`ac629af`, PR #21과 같은 내용)도 함께 들어감
   - 실습을 더하거나 고치면 **`npm run test:practice`**: 정답이 단계마다 통과하는지, 아무것도 안 했을 때 0점인지, 확인 명령이 되는지, 주제 이름으로 알맞은 실습이 골라지는지 본다. `-- --show`는 확인 명령의 출력까지 보여 줌
   - 한계: 장비 한 대만 흉내 내므로 통신·이웃 관계는 확인 못 함. 설정 결과의 글자를 비교하므로 뜻만 같고 적는 방식이 다르면(`--dports 22,80`, 존 파일의 `IN` 생략) 틀렸다고 나올 수 있음. 실습을 고를 때는 주제 이름과 카테고리만 봄(대화 내용은 안 봄)
   - 끝낸 실습은 이 기기(localStorage `mysw:practice-done`)에만 저장
