@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 랜덤 과제 조합 (CLI)
 // 사용법:
-//   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--skip 2021-1-m04,…(뺄 요구사항)] [--all-modules] [--save]
+//   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--skip 2021-1-m04,…(뺄 요구사항)] [--verified(답안을 VM에서 확인한 요구사항만 — 연결표가 있는 과제)] [--all-modules] [--save]
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
 //   node tools/random_task.js --block dns|web|pki|mail --level 하|중|상 [--seed N] [--out 폴더] : 서비스×난이도 블록(tools/blocks.js와 같은 결과) → tasks/1과제/B-<서비스>-L<1~3>-<seed>/
@@ -52,6 +52,7 @@ if (has('build')) {
   const T = f => path.join(__dirname, f), copy = (a, b) => fs.writeFileSync(T(b), src(T(a)), 'utf8');
   copy('gen-core.js', 'generator/gen-core.js');
   copy('spec-core.js', 'generator/spec-core.js');
+  copy('net-core.js', 'generator/net-core.js');
   copy('package-core.js', 'generator/package-core.js');
   copy('practice-core.js', 'generator/practice-core.js');
   copy('conflict-core.js', 'generator/conflict-core.js');
@@ -62,10 +63,14 @@ if (has('build')) {
   copy('compose.js', 'generator/compose.js'); // 복합 과제(서비스 블록 탭)
   // 더블클릭 한 번으로 열리도록 데이터·로직을 한 파일에 인라인한 배포본
   const tpl = src(T('generator/index.html'));
+  // 데이터는 압축해서 넣는다(사이트 응답 한도 4.5MB) — 화면에서 tools/inflate.js가 푼다
+  const raw = Buffer.from(JSON.stringify(data)), packed = require('zlib').deflateRawSync(raw, { level: 9 });
+  if (!raw.equals(Buffer.from(require('./inflate').inflate(packed, raw.length)))) { console.error('데이터 압축을 풀었을 때 원본과 다릅니다 — tools/inflate.js 확인'); process.exit(1); }
   const inline = tpl
-    .replace('<script src="data.js"></script>', () => '<script>window.WSC_DATA = ' + JSON.stringify(data).replace(/<\/script/gi, '<\\/script') + ';</script>')
+    .replace('<script src="data.js"></script>', () => '<script>' + src(T('inflate.js')) + '</script>\n<script>window.WSC_DATA = WSCInflate.json("' + packed.toString('base64') + `", ${raw.length});</script>`)
     .replace('<script src="gen-core.js"></script>', () => '<script>' + src(T('gen-core.js')) + '</script>')
     .replace('<script src="spec-core.js"></script>', () => '<script>' + src(T('spec-core.js')) + '</script>')
+    .replace('<script src="net-core.js"></script>', () => '<script>' + src(T('net-core.js')) + '</script>')
     .replace('<script src="package-core.js"></script>', () => '<script>' + src(T('package-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="practice-core.js"></script>', () => '<script>' + src(T('practice-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="conflict-core.js"></script>', () => '<script>' + src(T('conflict-core.js')) + '</script>')
@@ -112,7 +117,7 @@ const vmFit = section === 4 || has('no-vm-fit') ? 0 : vmArg === 'median' ? G.vms
 const popts = { vmCount: vmFit, fixedIp: !has('random-ip') };
 if (vmFit && !has('any-role')) popts.sameRoleOnly = true;
 const CC = require('./conflict-core');
-const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), maxTasks: arg('max-tasks'), skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable.concat(arg('skip') ? arg('skip').split(',') : []), vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb, exact: JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).exact }, section) : null };
+const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), verifiedOnly: has('verified'), maxTasks: arg('max-tasks'), focus: arg('focus') ? arg('focus').split(',').map(s => s.trim()).filter(Boolean) : [], skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable.concat(arg('skip') ? arg('skip').split(',') : []), vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb, exact: JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).exact }, section) : null };
 // 요구사항 수(--count)를 안 주면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(P.generateBalanced, 같은 seed) → 그 수·seed로 충돌 검사
 const bal = P.generateBalanced(modules, genOpts, pkgData(), popts);
 const gopts = Object.assign({}, genOpts, { count: bal.count, seed: bal.res.seed });
@@ -146,6 +151,7 @@ if (has('package')) {
   w('레시피.md', md); w('과제지.md', pk.taskMd); w('채점기준표.md', pk.gradeMd); w('채점스크립트.txt', pk.scriptTxt); w('출처.md', pk.sourceMd);
   if (pk.solutionMd) w('모범답안.md', pk.solutionMd);
   if (pk.svg) w('토폴로지.svg', pk.svg);
+  if (pk.yaml) w('토폴로지.yaml', pk.yaml);
   { const tj = topoJson(pk); if (tj) w('토폴로지.json', tj); }
   if (pk.topoImg) fs.writeFileSync(path.join(dir, '토폴로지.jpg'), Buffer.from(pk.topoImg.split(',')[1], 'base64'));
   console.log(`패키지: ${path.relative(ROOT, dir)} (기준 기출 ${pk.baseTask}, 채점 항목 ${pk.flat.length}개)`);

@@ -39,11 +39,23 @@ interface Props {
 
 const MAX_ROWS = 3000;
 
+/** PowerShell 자동완성에서 지금 고른 후보. menu면 목록을 펼친 상태(Ctrl+Space) */
+interface Pick {
+  before: string;
+  beforeAt: number;
+  head: string;
+  tail: string;
+  list: string[];
+  at: number;
+  menu: boolean;
+}
+
 export default function Terminal({ sim, onSubmit, onChange, prompt, intro, className = "", ref }: Props) {
   const [rows, setRows] = useState<Row[]>([]);
   const [line, setLine] = useState("");
   const [cursor, setCursor] = useState(0);
   const [composing, setComposing] = useState("");
+  const [pick, setPick] = useState<Pick | null>(null);
   const [focused, setFocused] = useState(false);
   const [size, setSize] = useState({ rows: 24, cols: 80, ch: 8.4 });
   const [, redraw] = useState(0);
@@ -72,6 +84,7 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
     setRows([]);
     setLine("");
     setCursor(0);
+    setPick(null);
     history.current = [];
     historyAt.current = 0;
     print(intro ?? sim.banner?.() ?? "", intro ? "info" : undefined);
@@ -81,7 +94,7 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
   useLayoutEffect(() => {
     const el = box.current;
     if (el && !screen) el.scrollTop = el.scrollHeight;
-  }, [rows, line, screen, shownPrompt]);
+  }, [rows, line, screen, shownPrompt, pick]);
 
   useEffect(() => {
     const el = box.current;
@@ -100,6 +113,41 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
   const edit = (text: string, at = text.length) => {
     setLine(text);
     setCursor(Math.max(0, Math.min(at, text.length)));
+    setPick(null);
+  };
+
+  const choose = (p: Pick, to: number) => {
+    const at = ((to % p.list.length) + p.list.length) % p.list.length;
+    edit(p.head + p.list[at] + p.tail, p.head.length + p.list[at].length);
+    setPick({ ...p, at });
+  };
+  /** 목록을 글자 칸에 맞춰 위에서 아래로 채운다 (PowerShell과 같은 순서). 화면보다 길면 고른 줄 근처만 */
+  const menuGrid = (p: Pick) => {
+    const width = Math.min(size.cols, Math.max(...p.list.map((x) => x.length)) + 2);
+    const high = Math.ceil(p.list.length / Math.max(1, Math.floor(size.cols / width)));
+    const show = Math.min(high, Math.max(3, size.rows - 3));
+    const top = Math.max(0, Math.min(high - show, (p.at % high) - Math.floor(show / 2)));
+    return { width, high, top, show };
+  };
+  /** 펼친 목록에서 쓰는 키. 처리했으면 true. 그 밖의 키는 고른 것을 남기고 평소대로 */
+  const menuKey = (p: Pick, key: string, ctrl: boolean, shift: boolean) => {
+    const { high } = menuGrid(p);
+    const n = p.list.length;
+    if (ctrl ? key === " " : key === "Tab") choose(p, p.at + (shift ? -1 : 1));
+    else if (ctrl) return false;
+    else if (key === "ArrowDown") choose(p, p.at + 1);
+    else if (key === "ArrowUp") choose(p, p.at - 1);
+    else if (key === "ArrowRight") choose(p, p.at + high < n ? p.at + high : p.at % high);
+    else if (key === "ArrowLeft") choose(p, p.at >= high ? p.at - high : p.at + high * Math.floor((n - 1 - p.at) / high));
+    else if (key === "Enter") setPick(null);
+    else if (key === "Escape") edit(p.before, p.beforeAt);
+    else return false;
+    return true;
+  };
+  const startPick = (menu: boolean, back = false) => {
+    const { head, list } = sim.candidates!(line.slice(0, cursor));
+    if (!list.length) return;
+    choose({ before: line, beforeAt: cursor, head, tail: line.slice(cursor), list, at: 0, menu: menu && list.length > 1 }, back ? -1 : 0);
   };
 
   const submit = (text: string) => {
@@ -185,8 +233,14 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
       return;
     }
     const stop = () => e.preventDefault();
+    if (pick?.menu && menuKey(pick, key, ctrl, shift)) return stop();
+    if (pick && key !== "Tab") setPick(null); // 다른 키를 누르면 고른 후보로 정해진다
     if (ctrl) {
       switch (key.toLowerCase()) {
+        case " ":
+          if (fileLine || !sim.candidates) return;
+          stop();
+          return startPick(true);
         case "a": stop(); return setCursor(0);
         case "e": stop(); return setCursor(line.length);
         case "u": stop(); return edit(line.slice(cursor), 0);
@@ -225,6 +279,7 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
       case "Tab": {
         stop();
         if (fileLine) return insert("\t");
+        if (sim.candidates) return pick ? choose(pick, pick.at + (shift ? -1 : 1)) : startPick(false, shift);
         const r = sim.complete?.(line.slice(0, cursor));
         if (!r) return;
         if (r.output) {
@@ -287,6 +342,7 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
             <span className={fileLine ? "term-hint" : undefined}>{shownPrompt}</span>
             <WithCaret text={shown} at={caret} on={focused} />
           </div>
+          {pick?.menu && <PickMenu pick={pick} {...menuGrid(pick)} />}
         </>
       )}
       <textarea
@@ -316,6 +372,27 @@ export default function Terminal({ sim, onSubmit, onChange, prompt, intro, class
           if (text) insert(text);
         }}
       />
+    </div>
+  );
+}
+
+function PickMenu({ pick, width, high, top, show }: { pick: Pick; width: number; high: number; top: number; show: number }) {
+  return (
+    <div role="listbox" aria-label="자동완성 후보">
+      {Array.from({ length: show }, (_, r) => (
+        <div key={r} className="term-row">
+          {pick.list.map((x, i) =>
+            i % high === top + r ? (
+              <span key={i}>
+                <span role="option" aria-selected={i === pick.at} className={i === pick.at ? "term-status" : undefined}>
+                  {x}
+                </span>
+                {" ".repeat(Math.max(0, width - x.length))}
+              </span>
+            ) : null,
+          )}
+        </div>
+      ))}
     </div>
   );
 }

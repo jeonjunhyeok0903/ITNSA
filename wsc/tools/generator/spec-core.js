@@ -59,7 +59,9 @@
   // ── 필요한 장비: 요구사항·채점이 쓰는 장비 + 그 사이를 잇는 라우터·방화벽 ──
   const n4 = ip => ip.split('.').reduce((n, o) => n * 256 + +o, 0);
   const netOf = x => { const [ip, l] = x.split('/'), len = l ? +l : 24, size = 2 ** (32 - len); return Math.floor(n4(ip) / size) * size + '/' + len; };
-  const INFRA = /^(router|firewall|isp)$/;
+  const INFRA = /^(router|firewall|isp)$/, NODE_MAX = 20; // NODE_MAX: 개인용 CML이 한 번에 켜는 노드 수
+  // 다른 VM 안에서 도는 장비는 대수에 안 셈. 배선이 있는 과제(3과제)는 라우터·스위치가 CML 노드이므로 서버·PC만 센다
+  const vms = (ex, names) => names.filter(n => { const h = ex.hosts.find(x => x.name === n) || {}; return !h.nested && (!ex.spec.net || /^(server|client)$/.test(h.role)); }).length;
   function hostSet(ex, set, gw) {
     const has = id => set.has(id), E = new Set(), known = new Map(ex.hosts.map(h => [h.name, h]));
     const add = n => { if (!known.has(n)) throw new Error(`${ex.task} 연결표: 구성표에 없는 장비 ${n}`); E.add(n); };
@@ -67,7 +69,10 @@
     for (const no of itemsOf(ex, set)) { const it = ex.spec.items[no]; (it.hosts || []).forEach(add); parseCheck(it.check, has).forEach(p => p.dev && add(p.dev)); }
     const nets = h => { const d = (ex.spec.dhcp || {})[h.name]; return new Set([...(h.ip4 || []), ...(d ? [d.ip] : h.lan ? [h.lan + '/24'] : [])].map(netOf)); };
     const N = new Map(ex.hosts.map(h => [h.name, nets(h)]));
-    const adj = (a, b) => [...N.get(a)].some(x => N.get(b).has(x));
+    // 배선표(net)가 있으면 선으로 이어진 장비끼리, 없으면 같은 대역의 주소를 가진 장비끼리 이웃
+    const L = ex.spec.net && new Set(ex.spec.net.links.filter(l => cond(l[4], has)).flatMap(l => [l[0] + '|' + l[2], l[2] + '|' + l[0]]));
+    const adj = L ? (a, b) => L.has(a + '|' + b) : (a, b) => [...N.get(a)].some(x => N.get(b).has(x));
+    const pass = L ? /^(router|firewall|isp|switch)$/ : INFRA;
     const order = ex.hosts.map(h => h.name).filter(n => E.has(n));
     const done = new Set(order.slice(0, 1));
     for (const t of order.slice(1)) {
@@ -79,7 +84,7 @@
         for (const a of q) for (const h of ex.hosts) {
           if (prev.has(h.name) || !adj(a, h.name)) continue;
           if (h.name === t) { prev.set(t, a); hit = true; break; }
-          if (INFRA.test(h.role)) { prev.set(h.name, a); nq.push(h.name); }
+          if (pass.test(h.role)) { prev.set(h.name, a); nq.push(h.name); }
         }
         // 이미 고른 장비끼리 먼저 잇도록 고른 장비를 앞으로
         q = nq.sort((a, b) => E.has(b) - E.has(a));
@@ -106,7 +111,10 @@
   const shuffle = (r, arr) => { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
   const catOf = (ex, id) => { const m = ex.mods.get(id); return G.categorize({ title: String(m.title).replace(/\s+/g, ' '), host: m.host }); };
 
-  // 반환은 gen-core.generate와 같은 모양 + spec: true. opts: section, years, seed, count(요구사항 수 — 없으면 시간에 맞춤), maxTasks, exclude(분류), skip(모듈), vmCount, core
+  // 그 요구사항의 모범답안을 실제 VM에서 그대로 적용해 채점까지 확인했는가(표의 verified: { when, how, mods })
+  const verified = (ex, id) => !!ex.spec.verified && ex.spec.verified.mods.includes(id);
+
+  // 반환은 gen-core.generate와 같은 모양 + spec: true. opts: section, years, seed, count(요구사항 수 — 없으면 시간에 맞춤), maxTasks, exclude(분류), skip(모듈), vmCount, core, verifiedOnly(답안을 VM에서 확인한 요구사항만)
   function pick(allModules, opts, data) {
     const sec = +opts.section, ys = (opts.years || []).map(Number);
     const seed = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
@@ -116,32 +124,37 @@
     const vm = +opts.vmCount || Infinity, want = +opts.count || 0, maxTasks = Math.max(1, +opts.maxTasks || G.DEFAULT_MAX_TASKS[sec]);
     // 뽑는 단위 = 채점 항목을 가진 요구사항 하나 + 그것에 필요한 요구사항 전부
     const units = new Map(exams.map(ex => [ex.task, Object.keys(ex.spec.mods).filter(id => ex.spec.mods[id].root !== false && !ex.spec.mods[id].ctx).map(id => closure(ex, id))
-      .filter(s => ![...s].some(id => skip.has(`${ex.task}-${id}`) || (!ex.spec.mods[id].ctx && exclude.has(catOf(ex, id)))) && itemsOf(ex, s).length)]));
+      .filter(s => !(opts.verifiedOnly && [...s].some(id => !verified(ex, id)))).filter(s => ![...s].some(id => skip.has(`${ex.task}-${id}`) || (!ex.spec.mods[id].ctx && exclude.has(catOf(ex, id)))) && itemsOf(ex, s).length)]));
     const live = exams.filter(ex => units.get(ex.task).length);
-    if (!live.length) throw new Error('고른 조건에 맞는 요구사항이 없습니다');
-    const memo = new Map(), info = (ex, set) => { const k = ex.task + '|' + [...set].sort().join(); if (!memo.has(k)) memo.set(k, { min: minutes(ex, set), hosts: hostSet(ex, set).length }); return memo.get(k); };
+    // 집중 분류(opts.focus): 그 분류가 든 묶음을 먼저 담고, 그런 기출을 기준으로 — 없으면 결과가 예전과 같다
+    const focus = new Set(opts.focus || []), hasF = (ex, u) => focus.size && [...u].some(id => !ex.spec.mods[id].ctx && focus.has(catOf(ex, id))) ? 1 : 0;
+    if (!live.length) throw new Error(opts.verifiedOnly ? '고른 연도에는 답안을 VM에서 확인한 요구사항이 아직 없습니다 — "답안 확인된 것만"을 끄거나 연도를 바꾸세요' : '고른 조건에 맞는 요구사항이 없습니다');
+    const memo = new Map(), info = (ex, set) => { const k = ex.task + '|' + [...set].sort().join(); if (!memo.has(k)) { const hs = hostSet(ex, set); memo.set(k, { min: minutes(ex, set), hosts: vms(ex, hs), nodes: ex.spec.net ? hs.length - vms(ex, hs) : 0 }); } return memo.get(k); };
     const counted = (ex, set) => [...set].filter(id => !ex.spec.mods[id].ctx).length;
     const r0 = G.rng(seed), bases = shuffle(r0, live);
+    if (focus.size) bases.sort((a, b) => units.get(b.task).filter(u => hasF(b, u)).length - units.get(a.task).filter(u => hasF(a, u)).length);
     const tries = []; let bi = 0;
     for (let t = 0; t < 60 * bases.length; t++) {
       // 기준 기출은 seed로 정하고, 그 기출로 시간·섞기를 못 맞출 때만 다음 기출로
       if (t && t % 60 === 0) { if (tries.some(x => x.good)) break; bi++; }
       const r = G.rng(seed * 131 + t * 7919 + 1), base = bases[bi];
       const S = new Map(); // 기출 → 고른 요구사항
-      const tot = () => [...S].reduce((a, [ex, s]) => { const i = info(ex, s); a.min += i.min; a.hosts += i.hosts; a.n += counted(ex, s); return a; }, { min: 0, hosts: 0, n: 0 });
+      const tot = () => [...S].reduce((a, [ex, s]) => { const i = info(ex, s); a.min += i.min; a.hosts += i.hosts; a.nodes += i.nodes; a.n += counted(ex, s); return a; }, { min: 0, hosts: 0, nodes: 0, n: 0 });
       const grow = (ex, stop) => {
-        for (const u of shuffle(r, units.get(ex.task))) {
+        const order = shuffle(r, units.get(ex.task)); if (focus.size) order.sort((a, b) => hasF(ex, b) - hasF(ex, a));
+        for (const u of order) {
           if (stop()) return;
           const cur = S.get(ex), nx = new Set([...(cur || []), ...u]);
           if (cur && nx.size === cur.size) continue;
           S.set(ex, nx); const n = tot();
-          if (n.hosts > vm || (want ? n.n > want : n.min > EXAM_MIN * HIGH)) { if (cur) S.set(ex, cur); else S.delete(ex); }
+          if (n.hosts > vm || n.nodes > NODE_MAX || (want ? n.n > want : n.min > EXAM_MIN * HIGH)) { if (cur) S.set(ex, cur); else S.delete(ex); }
         }
       };
       const share = maxTasks > 1 && live.length > 1 ? 0.5 + r() * 0.25 : 1;
       grow(base, () => { const n = tot(); return want ? n.n >= want * share : n.min >= EXAM_MIN * 0.875 * share; });
       for (const ex of shuffle(r, live.filter(x => x !== base))) {
         if (S.size >= maxTasks) break;
+        if (ex.spec.forest && [...S.keys()].some(x => x.spec.forest === ex.spec.forest)) continue; // 같은 이름의 AD 포리스트를 만드는 기출끼리는 섞지 않는다
         grow(ex, () => { const n = tot(); return want ? n.n >= want : n.min >= EXAM_MIN * LOW; });
       }
       if (!S.size) continue;
@@ -151,7 +164,8 @@
       // 시간(또는 요구한 수)에 맞는 것 > 기출을 둘 이상 섞은 것 > 핵심 분류·여러 분류
       const off = want ? Math.abs(want - n.n) / want : ratio < LOW ? LOW - ratio : ratio > HIGH ? ratio - HIGH : 0;
       const mix = S.size > 1 || maxTasks === 1 || live.length === 1;
-      tries.push({ good: !off && mix, score: -off * 100 + (mix ? 3 : 0) + coreN * 0.5 + cats.size * 0.25, S: new Map(S), n });
+      const fN = focus.size ? [...focus].filter(c => cats.has(c)).length : 0;
+      tries.push({ good: !off && mix, score: -off * 100 + (mix ? 3 : 0) + coreN * 0.5 + cats.size * 0.25 + fN * 5, S: new Map(S), n });
     }
     // 가장 좋은 조합에 가까운 것 중에서 seed로 하나(늘 같은 조합만 나오지 않게)
     const top = Math.max(...tries.map(t => t.score)), near = tries.filter(t => t.score >= top - 1), best = near[Math.floor(G.rng(seed + 77)() * near.length)];
@@ -159,8 +173,8 @@
     const main = [...best.S.keys()].sort((a, b) => info(b, best.S.get(b)).min - info(a, best.S.get(a)).min);
     const picks = main.flatMap(ex => [...ex.mods.keys()].filter(id => best.S.get(ex).has(id)).map(id => { const m = ex.mods.get(id); return { id: m.id, task: m.task, year: m.year, cat: catOf(ex, id), host: m.host, title: m.title, text: m.text, chars: m.chars, ...(m.tables ? { tables: m.tables } : {}) }; }));
     let room = vm - best.n.hosts; const gw = {};
-    for (const ex of main) { const s = best.S.get(ex), k = hostSet(ex, s, true).length - hostSet(ex, s).length; if (k <= room) { gw[ex.task] = true; room -= k; } }
-    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(skip.size ? { skipped: [...skip].sort() } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
+    for (const ex of main) { const s = best.S.get(ex), k = vms(ex, hostSet(ex, s, true)) - vms(ex, hostSet(ex, s)); if (k <= room) { gw[ex.task] = true; room -= k; } }
+    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(opts.verifiedOnly ? { verifiedOnly: true } : {}), ...(skip.size ? { skipped: [...skip].sort() } : {}), ...(focus.size ? { focus: [...focus] } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
       availableCats: [...new Set(live.flatMap(ex => [...ex.mods.keys()].map(id => catOf(ex, id))))].sort(), picks, estPointsEach: Math.round(G.TOTAL[sec] / picks.length * 100) / 100, total: G.TOTAL[sec] };
   }
 
@@ -195,10 +209,13 @@
       const ex = S[t] = { task: t, spec, mods, set, has, grading: data.grading[t] || { total: 30, items: [] }, hosts: spec.hosts || data.hosts[t] || [] };
       const keep = hostSet(ex, set, !res.gw || res.gw[t]), notes = {};
       for (const [c, h, x] of spec.hostNotes || []) if (cond(c, has)) (notes[h] = notes[h] || []).push(x);
-      out.explicit[t] = keep;
+      out.explicit[t] = ex.keep = keep;
       out.hosts[t] = ex.hosts.filter(h => keep.includes(h.name)).map(h => {
         const d = (spec.dhcp || {})[h.name], isDhcp = d ? has(d.by) : h.dhcp;
-        return Object.assign({}, h, d && !isDhcp ? { dhcp: false, lan: '', ip4: [d.ip] } : d ? { dhcp: true, lan: d.ip.split('/')[0], ip4: [] } : {}, { oname: h.name, fqdnNote: (spec.fqdn || {})[h.name] || '', memo: notes[h.name] || [] });
+        // 3과제 표(net): 인터페이스 주소표에 있는 장비는 고른 요구사항의 주소만 구성표에 — 안 뽑은 구간 주소가 남지 않게
+        const na = spec.net && (spec.net.addrs || []).filter(a => a[0] === h.name), nsel = na && na.length ? na.filter(a => cond(a[3], has)).flatMap(a => [].concat(a[2])).map(x => (/^([0-9a-fA-F.:]+(?:\/\d+)?)(?:\s+\(.*\))?$/.exec(String(x).trim()) || [])[1]).filter(x => x && (/^\d+\.\d+\.\d+\.\d+(\/\d+)?$/.test(x) || x.includes(':'))) : null;
+        const nip = nsel ? { ip4: nsel.filter(x => !x.includes(':')), ...(h.ip6 ? { ip6: nsel.filter(x => x.includes(':')) } : {}) } : {};
+        return Object.assign({}, h, nip, d && !isDhcp ? { dhcp: false, lan: '', ip4: [d.ip] } : d ? { dhcp: true, lan: d.ip.split('/')[0], ip4: [] } : {}, { oname: h.name, fqdnNote: (spec.fqdn || {})[h.name] || '', memo: notes[h.name] || [] });
       });
       for (const k of ['notes', 'give', 'env']) texts(spec[k], has).forEach(x => out[k].push({ task: t, text: x }));
       for (const [c, id, text] of spec.answers || []) if (has(id) && cond(c, has)) out.answers.push({ task: t, id: `${t}-${id}`, text });
@@ -209,6 +226,7 @@
       if (m.ctx) out.ctx.add(p.id);
       return Object.assign({}, p, { text: e.text, ...(e.tables ? { tables: e.tables } : {}), title: m.title || p.title, on: m.on || [], ctx: !!m.ctx, cat: G.categorize({ title: String(p.title).replace(/\s+/g, ' '), host: p.host }) });
     });
+    out.verify = picks.map(p => { const ex = S[p.task]; return { task: p.task, title: p.title, ok: verified(ex, p.id.slice(p.task.length + 1)), ...(ex.spec.verified ? { when: ex.spec.verified.when, how: ex.spec.verified.how } : {}) }; });
     const mapped = picks.map(() => []), shared = {};
     const at = (t, id) => picks.findIndex(p => p.id === `${t}-${id}`);
     for (const t of tasks) {
@@ -231,10 +249,13 @@
   // ── 모범답안 절 고르기·고치기 ──
   //   mods[m].sol: ['2'] = 이 요구사항의 기출솔루션 절 번호(안 적으면 채점 번호로 찾음)
   //   spec.sol['2']: [[조건, '소제목']] = 그 소제목부터 같은 단계 다음 제목 앞까지 뺌 · [[조건, 글, 바꿀 글]] = 글 바꾸기. spec.base: ['1', [조건, '2']] = "0. 기본 구성"에 넣는 절
+  //   조건의 "@장비"는 그 장비가 시스템 구성표에 있는지를 본다(예: '!@SITE1SRV')
+  const solHosts = ex => new Set(ex.keep || hostSet(ex, ex.set));
   function solBody(ex, no, body) {
-    let t = String(body);
+    let t = String(body), hs = null;
+    const on = n => (hs = hs || solHosts(ex)).has(n), has = x => x[0] === '@' ? on(x.slice(1)) : ex.has(x);
     for (const f of (ex.spec.sol || {})[no] || []) {
-      if (!cond(f[0], ex.has)) continue;
+      if (!cond(f[0], has)) continue;
       if (f.length > 2) { if (!t.includes(f[1])) throw new Error(`${ex.task} 연결표 sol §${no}: 없는 글 "${f[1].slice(0, 50)}"`); t = t.split(f[1]).join(f[2]); continue; }
       const L = t.split('\n'), out = []; let cut = 0, fence = false, hit = false;
       for (const l of L) {
@@ -247,7 +268,22 @@
       if (!hit) throw new Error(`${ex.task} 연결표 sol §${no}: 없는 소제목 "${f[1]}"`);
       t = out.join('\n');
     }
-    return t;
+    return trimHosts(t, new Set(ex.hosts.map(h => h.name)), on);
+  }
+  // "#### A, B, C — 설명"과 표 첫 칸 "| A, B |"에서 구성표에 없는 장비 이름을 뺀다(모두 없으면 그 절·줄째로)
+  function trimHosts(t, all, on) {
+    const out = []; let fence = false, cut = 0;
+    for (const l of t.split('\n')) {
+      if (/^\s*```/.test(l)) fence = !fence;
+      const m = !fence && (/^(#{3,6} )(.+?)((?: — | \(|  \[).*)?$/.exec(l) || /^(\| )([^|]+?)( \|.*)$/.exec(l));
+      if (m && m[1][0] === '#' && cut && m[1].length <= cut) cut = 0;
+      if (cut) continue;
+      const names = m ? m[2].split(/, | · /) : [];
+      if (!m || !names.every(n => all.has(n))) { out.push(l); continue; }
+      const keep = names.filter(on);
+      if (keep.length) out.push(m[1] + keep.join(', ') + (m[3] || '')); else if (m[1][0] === '#') cut = m[1].length;
+    }
+    return out.join('\n');
   }
   const solBase = (ex, no) => (ex.spec.base || []).some(b => Array.isArray(b) ? b[1] === no && cond(b[0], ex.has) : b === no);
 
@@ -283,5 +319,5 @@
     });
     return b;
   }
-  return { usable, pick, resolve, solBody, solBase, parseCheck, cond, closure, exam, itemsOf, hostSet, minutes, byIdOf, expectRe, scriptLines, gradeBody, shortId };
+  return { usable, verified, pick, resolve, solBody, solBase, parseCheck, cond, closure, exam, itemsOf, hostSet, minutes, byIdOf, expectRe, scriptLines, gradeBody, shortId };
 });

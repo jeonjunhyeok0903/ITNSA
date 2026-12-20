@@ -90,7 +90,7 @@ mkdir -p /etc/kea
 IF=$(ip -o -4 addr show | awk '$4 ~ /^${c.I.replace(/\./g, '\\.')}\\// {print $2}')
 cat > /etc/kea/kea-dhcp4.conf <<EOF
 { "Dhcp4": {
-  "interfaces-config": { "interfaces": [ "$IF" ] },
+  "interfaces-config": { "interfaces": [ "$IF" ], "service-sockets-max-retries": 60, "service-sockets-retry-wait-time": 2000 },
   "lease-database": { "type": "memfile", "persist": true, "name": "/var/lib/kea/kea-leases4.csv" },
   "valid-lifetime": 3600,
   "subnet4": [ { "id": 1, "subnet": "10.10.10.0/24",

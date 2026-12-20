@@ -81,7 +81,10 @@
       "lftp", "proftpd-core", "proftpd-mod-crypto", "proftpd-mod-ldap", "cifs-utils", "smbclient", "winbind", "libnss-winbind", "libpam-winbind", "adcli", 
       "realmd", "docker.io", "docker-compose", "docker-registry", "prometheus", "prometheus-node-exporter", "prometheus-alertmanager", "php", "php-ldap", "postgresql", 
       "ejabberd", "python3", "sudo", "sshpass", "traceroute", "mtr-tiny", "arping", "swaks", "parted", "git", "ssh", "samba-ad-dc", "libapache2-mod-authnz-pam", "packagekit", "vlock", "apache2-utils",
-      "ldb-tools", "freeradius-ldap", "cockpit", "network-manager-strongswan", "python3-apt"]
+      "ldb-tools", "freeradius-ldap", "cockpit", "network-manager-strongswan", "python3-apt",
+      "qemu-system-x86", "qemu-utils", "libvirt-daemon-system", "libvirt-clients", "virtinst", "cockpit-machines", "xorriso", "cpio", "stress-ng", "thunderbird",
+      "php-mbstring", "php-bcmath", "php-xml", "php-gd", "php-curl", "fonts-dejavu", "fping", "libopenipmi0t64", "libodbc2", "libsnmp40t64",
+      "libevent-core-2.1-7t64", "libevent-extra-2.1-7t64", "libevent-pthreads-2.1-7t64", "libssh-4", "libcares2", "lsof", "tcptraceroute", "network-manager-openvpn", "cron", "dnsutils"]
   },
   "segmentPrefix": "WSC"
 }
