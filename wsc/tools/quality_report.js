@@ -188,7 +188,9 @@ function measure(sec, seed) {
     }
     lf.refs = [...refs]; lf.all = ALL_REF.test(body);
     const absent = r => new RegExp(`이 과제에서는 ${reEsc(r.split('.')[0])} (?:장비|디바이스)를 구성하지 않습니다`).test(body); // 주소만 알려 주고 만들지 않는 장비라고 과제지에 밝힌 것
-    for (const r of lf.refs) if (!isPresent(r) && !absent(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
+    // 측정 보정(2026-12-21): 이름이 DNS 레코드 값("ROAD-DC2.road.com")이나 제품 이름("Windows Defender")으로만 나오면 장비를 가리키는 것이 아님
+    const onlyAsName = r => !word(r).test(body.replace(new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(r)}(?=\\.[A-Za-z0-9-]+\\.[A-Za-z]{2,})`, 'g'), '$1').replace(/Windows\s+Defender/gi, ''));
+    for (const r of lf.refs) if (!isPresent(r) && !absent(r) && !onlyAsName(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
     if (!lf.refs.length && !refsB.size && !lf.all && !ALL_NET_REF.test(body)) add('b', 'unk', '요구사항에 장비 이름이 없음(대상 장비 판단 불가)', lf.title);
   }
   if (leaves.length !== res.picks.length) add('b', 'unk', '과제지 요구사항 수와 뽑은 모듈 수가 다름(나누기 실패)', `${leaves.length}/${res.picks.length}`);
