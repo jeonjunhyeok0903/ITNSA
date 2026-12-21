@@ -1,0 +1,128 @@
+/* 훈련 화면 전용 스타일. MySW처럼 토큰과 버튼이 이미 있는 앱에는 이 파일만 가져간다 */
+.cm {
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, "D2Coding", ui-monospace, monospace;
+  word-break: keep-all;
+}
+
+@layer components {
+  .tag {
+    display: inline-block;
+    border-radius: 6px;
+    padding: 1px 7px;
+    font-size: 12px;
+    font-weight: 600;
+    background: var(--surface-2);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+  }
+}
+
+/* 문제 설명 */
+.rich {
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.rich > * + * {
+  margin-top: 0.7em;
+}
+.rich ul {
+  list-style: disc;
+  padding-left: 1.3em;
+}
+.rich code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--surface-2);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+.rich table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.rich th,
+.rich td {
+  border: 1px solid var(--border);
+  padding: 5px 9px;
+  text-align: left;
+}
+.rich th {
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+/* 터미널: 밝은 테마에서도 항상 어두운 화면 */
+.term {
+  position: relative;
+  overflow-y: auto;
+  background: #101214;
+  color: #d6dade;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 20px;
+  padding: 12px 14px;
+  cursor: text;
+  word-break: break-all;
+}
+.term-row {
+  white-space: pre-wrap;
+  min-height: 20px;
+}
+.term-screen .term-row {
+  white-space: pre;
+  overflow: hidden;
+}
+.term-ruler {
+  position: absolute;
+  visibility: hidden;
+  white-space: pre;
+}
+.term-input {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  width: 1px;
+  height: 20px;
+  opacity: 0;
+  resize: none;
+  border: 0;
+  padding: 0;
+}
+.term-caret {
+  background: #d6dade;
+  color: #101214;
+}
+.term-caret-off {
+  background: transparent;
+  color: inherit;
+  box-shadow: inset 0 0 0 1px #6b737c;
+}
+.term-ok {
+  color: #7fd6a2;
+}
+.term-bad {
+  color: #ff9a9a;
+}
+.term-info,
+.term-dim {
+  color: #8b949e;
+}
+.term-hint {
+  color: #a8a4ff;
+}
+.term-comment {
+  color: #79a8c9;
+}
+.term-status {
+  background: #d6dade;
+  color: #101214;
+}
+.term-bar {
+  color: #b8c0c8;
+}
