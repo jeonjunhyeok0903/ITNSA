@@ -959,7 +959,7 @@
   }
   function buildSolution(c) {
     // 연결표 과제는 기출솔루션 절에서 이 조합에 없는 서비스 부분을 먼저 뺀다(data/spec의 sol·base)
-    const SOL = !c.spec ? c.SOL : Object.fromEntries(Object.entries(c.SOL).map(([t, x]) => { const ex = c.spec.S[t]; return [t, !ex ? x : Object.assign({}, x, { secs: x.secs.map(s => Object.assign({}, s, { basic: ex.spec.base ? SPEC.solBase(ex, String(s.no)) : s.basic, body: SPEC.solBody(ex, String(s.no), s.body) })) })]; }));
+    const SOL = !c.spec ? c.SOL : Object.fromEntries(Object.entries(c.SOL).map(([t, x]) => { const ex = c.spec.S[t]; return [t, !ex ? x : Object.assign({}, x, { secs: x.secs.map(s => Object.assign({}, s, { basic: ex.spec.base ? SPEC.solBase(ex, String(s.no)) : s.basic, title: SPEC.solTitle(ex, String(s.no), s.title), body: SPEC.solBody(ex, String(s.no), s.body) })) })]; }));
     const { sec, res, picks, mapped, flat, rm, topo, hostsTx, extend, baseTask, backbone: BB, shared } = c; // shared: 연결표 과제에서 다른 요구사항 항목으로 함께 채점하는 요구사항 → 그 항목 번호
     const newNo = {}; flat.forEach(f => { if (!f.src.placeholder) for (const n of f.src.sol || [f.src.no]) (newNo[`${f.task}|${n}`] = newNo[`${f.task}|${n}`] || []).push(f.no); }); // 나눈 항목은 새 번호가 여럿, sol = 추가 작성 항목이 기대는 기출솔루션 절의 번호
     const nosOf = i => flat.filter(f => f.pick === i).map(f => f.no);

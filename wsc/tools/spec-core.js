@@ -270,6 +270,16 @@
     }
     return trimHosts(t, new Set(ex.hosts.map(h => h.name)), on);
   }
+  //   spec.titles['0']: [[조건, 찾을 글, 바꿀 글]] = 모범답안 절 제목의 글 바꾸기(안 뽑힌 내용 이름을 제목에서 뺄 때). 찾을 글이 없으면 오류(일부러)
+  function solTitle(ex, no, title) {
+    const orig = String(title); let t = orig, hs = null, hit = false;
+    const on = n => (hs = hs || solHosts(ex)).has(n), has = x => x[0] === '@' ? on(x.slice(1)) : ex.has(x);
+    for (const f of (ex.spec.titles || {})[no] || []) {
+      if (!orig.includes(f[1])) throw new Error(`${ex.task} 연결표 titles §${no}: 없는 글 "${f[1]}" (제목 "${orig}")`); // 찾는 글은 원래 제목에서 확인(앞 규칙이 이미 지운 글이어도 오류 아님)
+      if (cond(f[0], has)) { t = t.split(f[1]).join(f[2]); hit = true; }
+    }
+    return hit ? t.replace(/\s*·(?:\s*·)+/g, ' ·').replace(/(—|:|-)\s*·\s*/, '$1 ').replace(/\s*[·—]\s*$/, '').replace(/ {2,}/g, ' ').trim() : orig;
+  }
   // "#### A, B, C — 설명"과 표 첫 칸 "| A, B |"에서 구성표에 없는 장비 이름을 뺀다(모두 없으면 그 절·줄째로)
   function trimHosts(t, all, on) {
     const out = []; let fence = false, cut = 0;
@@ -319,5 +329,5 @@
     });
     return b;
   }
-  return { usable, verified, pick, resolve, solBody, solBase, parseCheck, cond, closure, exam, itemsOf, hostSet, minutes, byIdOf, expectRe, scriptLines, gradeBody, shortId };
+  return { usable, verified, pick, resolve, solBody, solTitle, solBase, parseCheck, cond, closure, exam, itemsOf, hostSet, minutes, byIdOf, expectRe, scriptLines, gradeBody, shortId };
 });
