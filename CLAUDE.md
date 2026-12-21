@@ -2,9 +2,10 @@
 
 서비스 이름은 **ITNSA**(IT Network Systems Administration, 사이트 https://itnsa.vercel.app — 2026-12-15 SIT에서 바꿈). GitHub 저장소·폴더 이름도 ITNSA(공개 `jeonjunhyeok0903/ITNSA`, 비공개 `ITNSA-private`, 예전 이름 SIT·SIT-private). 토큰 환경변수는 `ITNSA_PRIVATE_TOKEN`(없으면 예전 이름 `SIT_PRIVATE_TOKEN`을 읽음).
 
-공개 저장소 하나에 두 가지가 있다.
+공개 저장소 하나에 세 가지가 있다(2026-12-21부터 SIT 관련 저장소는 이 저장소와 비공개 `ITNSA-private` 둘뿐 — CM·2027_WSC 저장소는 합친 뒤 삭제).
 - **사이트**(루트 `src/`·`public/`·`scripts/`·`supabase/`): Next.js 16 + Tailwind 4 + Supabase, Vercel 배포. 인계 메모 `HANDOFF.md`, 배포 `DEPLOY.md`.
 - **WSC**(`wsc/`): 기능경기대회 과제 생성기·출제 도구·풀이 랩. 그 안에서 일할 때는 **`wsc/CLAUDE.md`·`wsc/CONTRIBUTING.md`·`wsc/인수인계.md`를 먼저 읽는다**(스킬은 `wsc/.claude/skills`).
+- **CM**(`cm/`, 예전 CM 저장소): 명령어 암기 훈련(Vite·vitest, 사이트 `/cm` 메뉴의 원본). `cm/`에서 고쳐 커밋 → 루트에서 `npm run sync:cm` 결과(`src/cm`)도 커밋. `src/cm`은 직접 고치지 않는다. 테스트 `cd cm && npm install && npm test`, 인계 `cm/HANDOFF.md`.
 
 ## 공통 규칙
 - 사용자에게는 한국어로 설명한다. 무료 도구만 쓴다.

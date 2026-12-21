@@ -92,16 +92,16 @@ tests         vitest
 
 각 시뮬레이터는 `src/core/types.ts`의 `Simulator`만 구현하며 React를 쓰지 않는다. Windows cmdlet은 `src/modules/windows/cmdlets.ts`에 한 줄을 더하면 늘어난다.
 
-## MySW와 통합
+## ITNSA와 통합
 
-MySW의 `/cm` 화면이 이 저장소의 코드를 그대로 쓴다. **고치는 곳은 항상 여기(CM)**이고, MySW의 `src/cm`은 복사본이다.
+2026-12-21부터 이 폴더는 ITNSA 저장소의 `cm/`이다(예전 CM 저장소를 기록째 합침). ITNSA의 `/cm` 화면이 이 코드를 그대로 쓴다. **고치는 곳은 항상 여기(`cm/`)**이고, ITNSA의 `src/cm`은 복사본이다.
 
-1. 여기서 고치고 `main`에 커밋한다.
-2. MySW 폴더에서 `npm run sync:cm`을 실행하면 커밋된 `src`가 `src/cm`으로 복사된다 (`@/` 경로는 `@/cm/`으로 바뀐다).
+1. 여기서 고치고 커밋한다.
+2. ITNSA 루트에서 `npm run sync:cm`을 실행하면 커밋된 `cm/src`가 `src/cm`으로 복사된다 (`@/` 경로는 `@/cm/`으로 바뀐다). 그 결과도 커밋한다.
 
 - `<App embedded />`는 메뉴를 위쪽 한 줄로 보여 준다. 화면 이동은 `setNavigator`로 바꿔 끼운다.
-- MySW에는 `src/app/train.css`만 들어간다. 색과 버튼 같은 공통 스타일은 MySW 것을 쓴다.
-- 진도는 여는 주소마다 따로 저장된다. `dist/index.html`에서 푼 기록은 MySW에 나오지 않는다.
+- ITNSA에는 `src/app/train.css`만 들어간다. 색과 버튼 같은 공통 스타일은 ITNSA 것을 쓴다.
+- 진도는 여는 주소마다 따로 저장된다. `dist/index.html`에서 푼 기록은 ITNSA 사이트에 나오지 않는다.
 
 ## 한계
 
