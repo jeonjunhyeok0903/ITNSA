@@ -689,12 +689,13 @@
   // 시스템 구성표(기출 2024형: Device | IP Address | Services | Note, 장비 칸은 세로 병합, 주소는 오른쪽 정렬)
   function systemTable(T, services) {
     const order = ['isp', 'firewall', 'router', 'switch', 'server', 'client'];
-    const rows = T.hosts.filter(h => h.ifs.length || h.l2).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    const rows = T.hosts.filter(h => h.ifs.length || h.l2 || (h.ip6 || []).length).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
     const v6 = rows.some(h => (h.ip6 || []).length);
     const head = ['Device', 'IP Address', ...(v6 ? ['IPv6 Address'] : []), 'Services', 'Note'];
     const out = [head.map(t => ({ t, rs: 1, cs: 1, al: 'C' }))];
     for (const h of rows) {
-      const ips = h.l2 ? (h.mgmtIfs.length ? h.mgmtIfs.map(f => `${f.ip}/${f.len}`) : ['-']) : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}`);
+      let ips = h.l2 ? (h.mgmtIfs.length ? h.mgmtIfs.map(f => `${f.ip}/${f.len}`) : ['-']) : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}`);
+      if (!ips.length) ips = ['-']; // IPv6만 쓰는 장비도 구성표에 나옴(IPv4 칸은 '-')
       const n = ips.length;
       const svc = (services[h.name] || []).join(', ') || (h.role === 'router' ? 'Routing' : h.role === 'firewall' ? 'Firewall' : h.l2 ? 'Switching' : '');
       const note = h.notes ? h.notes.join('\n') : h.role === 'client' ? 'GUI' : h.l2 ? `L2 (${h.uplink.join(', ')})` : '';
