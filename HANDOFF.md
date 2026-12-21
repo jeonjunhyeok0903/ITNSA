@@ -6,6 +6,8 @@
 >
 > **2026-12-15 주소 변경**: 배포 주소 **https://itnsa.vercel.app**(Vercel 프로젝트 이름 `mysw` → `sit`, Git 연결 `jeonjunhyeok0903/SIT`). `https://mysw.vercel.app`은 Vercel 도메인 설정에서 308 → itnsa(경로 유지, 실제 응답 확인). Supabase URL Configuration: Site URL `https://itnsa.vercel.app`, Redirect URLs에 `https://itnsa.vercel.app/auth/callback` 추가(예전 mysw 콜백도 남김). `SIT_PRIVATE_TOKEN`(SIT-private Contents 읽기 전용, 이름 `SIT-private-read`, 만료 없음 — 지우거나 바꾸면 Vercel 빌드가 멈춤)은 주인이 Vercel env(Production)에 넣음. SIT Actions secret에도 같은 이름으로 넣으면 CI `test-private`가 돈다. Vercel 대시보드의 Redeploy는 메일 인증 코드를 물으므로 AI는 main 병합으로 배포를 다시 돌린다. claude.ai 커넥터 주소를 예전 주소로 등록했다면 새 주소로 다시 복사.
 
+> **2026-12-21 GitHub 정리 — 저장소는 이제 2개**: 주인 계정의 SIT 관련 저장소는 **`ITNSA`(공개, 사이트 본체)**와 **`ITNSA-private`(비공개 자료, Vercel 빌드가 생성기를 받는 곳)**뿐. CM 저장소는 `cm/`에 기록째 합친 뒤(PR #35, 병합 `f34c107`, 배포 확인) **삭제**, 2027_WSC 저장소도 **삭제**(내용은 `wsc/`·ITNSA-private에 이미 있음, 비공개라 `namjin22/2027_WSC` 포크도 함께 지워짐 — 포크에만 있던 커밋은 없었음). SIT와 무관한 저장소(Yuja-Backend·Yuja-Frontend·test1-github-·desktop-tutorial·My-todo-list-1.0-)도 삭제. 지운 저장소는 https://github.com/settings/deleted_repositories 에서 한동안 복구 가능. **이제 옆 폴더 `../CM`·`2027_WSC`는 쓰지 않는다** — 명령어 훈련은 `cm/`에서 고쳐 커밋 → `npm run sync:cm` 결과도 커밋(아래 "명령어 훈련 메뉴" 항목). 참고: PR의 Vercel 미리보기 배포는 모든 PR에서 실패한다(`ITNSA_PRIVATE_TOKEN`이 Production에만 있어 `scripts/wsc-generator.mjs`가 멈춤) — main 배포는 정상이니 PR에서는 GitHub Actions `test`만 보면 된다.
+
 새 세션에서 첫 메시지로: **"HANDOFF.md 읽고 이어서 진행해줘"**
 
 ## 프로젝트
@@ -147,7 +149,10 @@
   - 실습을 더하거나 고치면 **`npm run test:practice`**: 정답이 단계마다 통과하는지, 아무것도 안 했을 때 0점인지, 확인 명령이 되는지, 주제 이름으로 알맞은 실습이 골라지는지 본다. `-- --show`는 확인 명령의 출력까지 보여 줌
   - 한계: 장비 한 대만 흉내 내므로 통신·이웃 관계는 확인 못 함. 설정 결과의 글자를 비교하므로 뜻만 같고 적는 방식이 다르면(`--dports 22,80`, 존 파일의 `IN` 생략) 틀렸다고 나올 수 있음. 실습을 고를 때는 주제 이름과 카테고리만 봄(대화 내용은 안 봄)
   - 끝낸 실습은 이 기기(localStorage `mysw:practice-done`)에만 저장
-- 2026-12-21: **CM 저장소를 `cm/`에 기록째 합침**(브랜치 `chore/merge-cm`) — 2027_WSC를 `wsc/`에 합친 것과 같은 방식. `sync:cm`은 옆 폴더 `../CM` 대신 이 저장소의 `cm/src`(HEAD에 커밋된 것)를 읽음. `cm/`은 타입 검사(`tsconfig` exclude)·배포(`.vercelignore`)에서 빠짐. CI에 `cm` 잡 추가. 같은 날 GitHub 정리: 2027_WSC 저장소 삭제(내용은 `wsc/`와 ITNSA-private에 이미 있음, namjin22 포크도 같이 지워짐). 병합 뒤 CM 저장소는 보관(Archive)할 것
+- 2026-12-21: **CM 저장소를 `cm/`에 기록째 합침**(PR #35, 병합 `f34c107`, 배포됨) — 2027_WSC를 `wsc/`에 합친 것과 같은 방식(subtree merge라 CM 커밋 해시 그대로). `sync:cm`은 옆 폴더 `../CM` 대신 이 저장소의 `cm/src`(HEAD에 커밋된 것)를 읽음. `cm/`은 타입 검사(`tsconfig` exclude)·배포(`.vercelignore`)에서 빠짐. CI에 `cm` 잡(`cm/` npm test + `src/cm`이 `cm/src`와 같은지, `source.json` 제외) 추가. 병합 뒤 CM 저장소는 README에 옮김 안내를 남기고 삭제
+  - 확인함: `cm/src`에 sync 규칙(`@/`→`@/cm/`, `main.tsx`·`app/app.css` 제외)을 적용한 결과 = 기존 `src/cm` 71개 파일 모두 같음(화면 변화 없음). main `f34c107` 검사 5/5(Vercel "Deployment has completed"), 사이트 응답·비로그인 `/cm` → `/login` 확인
+  - 미확인: 그 PC에 Node가 없어 `npm run sync:cm`·`npm test`를 직접 돌리지 않음(CI `cm` 잡으로만 확인). 로그인한 계정으로 `/cm` 화면은 안 열어 봄
+  - 같이 일하는 사람에게 알릴 것: CM·2027_WSC 저장소 삭제, `../CM` 필요 없음. 각자 PC의 예전 `CM`·`2027_WSC` 폴더는 지워도 됨(남은 작업이 있으면 먼저 ITNSA로 옮기기)
 
 ## 남은 일 (순서대로)
 0. WSC: 실제 친구 추가·삭제(설정 → WSC 멤버), 실제 폰에서 생성기 열기 확인.

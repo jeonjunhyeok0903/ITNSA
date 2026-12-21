@@ -5,18 +5,18 @@
 ## 지금 상태 (2026-12-14)
 
 - Cisco(CML·PT), Linux, Windows 훈련과 모의 과제 5개까지 완성. 테스트 237개 통과. PowerShell 터미널은 Tab = 첫 후보부터 하나씩(Shift+Tab 거꾸로), Ctrl+Space = 후보 목록(2026-12-15).
-- 원격 저장소: https://github.com/jeonjunhyeok0903/CM (비공개). `main`에 푸시한다.
-- MySW의 "명령어" 메뉴(`/cm`)로 합쳐서 배포했다: https://mysw.vercel.app/cm (WSC 메뉴와 같은 사람만)
+- **2026-12-21부터 이 코드는 ITNSA 저장소의 `cm/` 폴더에 있다**(예전 CM 저장소는 기록째 합친 뒤 삭제). main에 직접 push하지 않고 ITNSA 규칙대로 브랜치 → PR → `test` 통과 → 병합.
+- ITNSA의 "명령어" 메뉴(`/cm`)로 배포된다: https://itnsa.vercel.app/cm (WSC 메뉴와 같은 사람만)
 
 - 2026-12-18: "서비스 퀴즈"(`#/quiz`) 추가 — 1과제 주제별(Template·Basic Configuration·FW & NAT·CA) 랜덤 문제, 유형 5개(작성·객관식·빈칸·순서·예측), 해설 ①~⑤, 기록. 코드 `src/core/quiz`, 문제 `src/data/quiz.json`, 테스트 `tests/quiz.test.ts`. 주제를 늘릴 때는 quiz.json에 topics·questions만 넣는다(문제 형식은 `src/core/quiz/types.ts` 주석). 새 문제는 `checkQuizFile` 테스트가 "모범 답안이 정답으로 채점되는지"까지 검사한다. 실제 장비에서 확인 못 한 정답은 `"check": "확인 필요"`.
 
 ## 고치고 배포하는 순서
 
-1. CM에서 고치고 `npm test`, `npm run build` 확인 후 `main`에 커밋
-2. MySW 폴더에서 `npm run sync:cm` → `git status`로 `src/cm/data`까지 들어갔는지 확인 → `npm run build`
-3. MySW에 커밋. push하면 바로 배포되므로 사용자가 배포하라고 했을 때만 push
+1. ITNSA 브랜치에서 `cm/`을 고치고, `cm/`에서 `npm test`, `npm run build` 확인 후 커밋
+2. ITNSA 루트에서 `npm run sync:cm`(커밋된 `cm/src`를 `src/cm`으로 복사) → `git status`로 `src/cm/data`까지 들어갔는지 확인 → `npm run build` → 커밋
+3. PR. CI `cm` 잡이 테스트와 `src/cm` 동기화 누락을 확인한다. main에 병합되면 바로 배포되므로 사용자가 허락했을 때만 병합
 
-MySW의 `src/cm`은 복사본이니 직접 고치지 않는다.
+ITNSA의 `src/cm`은 복사본이니 직접 고치지 않는다.
 
 ## 주의
 
