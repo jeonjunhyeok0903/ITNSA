@@ -38,7 +38,7 @@ function GuestOp($h, [string[]]$a) {
   $t = $cfg.templates.($h.template); $k = if ($t.account) { $t.account } else { $t.os }; $ac = $cfg.accounts.$k
   $pw = if ($ac.password) { $ac.password } else { '""' }
   # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
-  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us = @(); $ad = Get-WscAdAdmin $P $h; if ($ad -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@($ad, $cfg.accounts.windows.password) }
   $us += ,@($ac.user, $pw)
   # vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다(다른 랩이 vmrun을 동시에 쓸 때) → 몇 번 다시
   foreach ($u in $us) { for ($t = 0; $t -lt 4; $t++) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch 'is not powered on') { break }; Start-Sleep 8 }; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
@@ -138,7 +138,7 @@ function RunPart($no, $pt, [int]$k) {
       GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-grade.ps1') | Out-Null
       $file = 'wsc-grade.ps1'
       if ($vmn) {
-        $us = @(); if ($P.adDomain) { $us += (($P.adDomain -split '\.')[0].ToUpper() + '\Administrator') }; $us += 'Administrator'
+        $us = @(); $ad = Get-WscAdAdmin $P ($P.hosts | Where-Object { $_.name -eq $vmn } | Select-Object -First 1); if ($ad) { $us += $ad }; $us += 'Administrator'
         $nf = Join-Path $Out "_n$($no)-$k.ps1"; [IO.File]::WriteAllText($nf, (NestedWrap $vmn 'C:\Windows\Temp\wsc-grade.ps1' 'C:\Windows\Temp\wsc-grade.out' $us $cfg.accounts.windows.password), (New-Object Text.UTF8Encoding $true))
         GuestOp $h @('copyFileFromHostToGuest', $v, $nf, 'C:\Windows\Temp\wsc-nested.ps1') | Out-Null; Remove-Item $nf; $file = 'wsc-nested.ps1'
       }

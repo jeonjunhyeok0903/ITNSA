@@ -1,10 +1,13 @@
 ﻿# 모범답안 단계 적용 (vmrun 게스트 작업만 사용)
 #   powershell -File tools\vmlab\apply.ps1 -Plan <계획.json> -Steps <단계.json> [-Log <파일>]
 #   단계.json = [{sec, title, host, type: sh|ps|file|reboot|manual, text, path}]  (run.ps1이 고른 절만 넘김)
+#   지급 재료: -Give <폴더>(없으면 과제 폴더의 '지급 재료' — CLI 패키지가 부록의 지급 파일을 씀, 설치 파일(msi 등)은 사람이 넣음) 안의 파일을,
+#   그 이름을 C:\…\<이름>으로 쓰는 Windows 단계 앞에 그 VM의 같은 경로로 복사(처음 나온 경로, VM마다 한 번)
 param(
   [Parameter(Mandatory = $true)][string]$Plan,
   [Parameter(Mandatory = $true)][string]$Steps,
   [string]$Log,
+  [string]$Give,
   [switch]$NoGui
 )
 $ErrorActionPreference = 'Continue'
@@ -16,6 +19,8 @@ $all = @((Get-Content -Raw -Encoding UTF8 $Steps | ConvertFrom-Json) | ForEach-O
 $vmrun = $cfg.vmrun; $root = Join-Path $cfg.vmRoot $P.task
 $utf8 = New-Object Text.UTF8Encoding $false
 $tmp = Join-Path (Split-Path $Plan) 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
+if (-not $Give) { $Give = Join-Path (Split-Path (Split-Path $Plan)) '지급 재료' }
+$gives = @(if (Test-Path -LiteralPath $Give) { Get-ChildItem -LiteralPath $Give -File }); $given = @{}
 if (-not $Log) { $Log = Join-Path (Split-Path $Plan) 'apply.log' }
 
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c; Add-Content -LiteralPath $Log -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8 }
@@ -25,7 +30,7 @@ function Acct($h) { $t = $cfg.templates.($h.template); $k = if ($t.account) { $t
 function G($h, [string[]]$a) {
   $ac = Acct $h
   # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
-  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us = @(); $ad = Get-WscAdAdmin $P $h; if ($ad -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@($ad, $cfg.accounts.windows.password) }
   $us += ,@($ac.user, $ac.password)
   # vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다(다른 랩이 vmrun을 동시에 쓸 때) → 몇 번 다시
   foreach ($u in $us) { for ($t = 0; $t -lt 4; $t++) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch 'is not powered on') { break }; Start-Sleep 8 }; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
@@ -40,7 +45,7 @@ function ConnectNics($h) { $v = VmxOf $h; for ($i = 0; $i -lt @($h.nics).Count; 
 . (Join-Path $here 'nested.ps1')
 # Hyper-V 안의 VM: 부모 VM에서 래퍼를 돌린다
 function NestedRun($g, $v, [string]$vmn, [string]$scr, [string]$outF) {
-  $us = @(); if ($P.adDomain) { $us += (($P.adDomain -split '\.')[0].ToUpper() + '\Administrator') }; $us += 'Administrator'
+  $us = @(); $ad = Get-WscAdAdmin $P ($P.hosts | Where-Object { $_.name -eq $vmn } | Select-Object -First 1); if ($ad) { $us += $ad }; $us += 'Administrator'
   $f = Join-Path $tmp 'nested.ps1'; [IO.File]::WriteAllText($f, (NestedWrap $vmn $scr $outF $us $cfg.accounts.windows.password), (New-Object Text.UTF8Encoding $true))
   G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-nested.ps1') | Out-Null
   G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-nested.ps1') | Out-Null
@@ -73,6 +78,8 @@ foreach ($s in $all) {
     $w = WaitGuest $g 900; ConnectNics $g
     if ($w -lt 0) { Say ("  ✗ {0}: 켜졌지만 응답 없음" -f $h.name) 'Red'; $fail++; continue }
   }
+  # 이 단계가 C:\<지급 재료 이름>을 쓰면 먼저 넣는다(한 VM에 한 번)
+  if ($os -eq 'windows' -and $s.type -eq 'ps') { foreach ($gf in $gives) { $k = "$($g.name)|$($gf.Name)"; if (-not $given[$k] -and $s.text -match ('(?i)(C:\\(?:[^\s"''<>|*?\\]+\\)*)' + [regex]::Escape($gf.Name))) { $gd = $Matches[1].TrimEnd('\'); if ($gd -ne 'C:') { G $g @('createDirectoryInGuest', $v, $gd) | Out-Null }; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, ($gd + '\' + $gf.Name)); if ($r -match '(?m)^Error') { Say ("  ✗ {0}: 지급 재료 {1} 넣기 실패 — {2}" -f $g.name, $gf.Name, $r) 'Red' } else { $given[$k] = 1; Say ("  ⇢ {0}: 지급 재료 {1}\{2}" -f $g.name, $gd, $gf.Name) } } } }
   $tag = "{0:D3}" -f $n
   switch ($s.type) {
     'file' {
@@ -103,7 +110,7 @@ foreach ($s in $all) {
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
       G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
       if ($vmn) { NestedRun $g $v $vmn 'C:\Windows\Temp\wsc-step.ps1' 'C:\Windows\Temp\wsc-step.log' }
-      else { G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null }
+      else { G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null }   # -NonInteractive: 입력·확인 창을 기다리며 멈추는 대신 오류로 끝남
       $lf = Join-Path $tmp "$tag.$($h.name).log"; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }

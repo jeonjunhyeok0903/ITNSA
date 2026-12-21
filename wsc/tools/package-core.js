@@ -956,6 +956,25 @@
       return m ? '#'.repeat(Math.min(6, m[1].length + by)) + ' ' + head(m[2]) : l;
     }).join('\n');
   }
+  // "### 작업 순서" 표 — 요구사항 번호 순서로 하면 막힌다(예: DNS가 도메인보다 먼저 나옴). 순서는 연결표의 order = 기출솔루션 절 번호를 할 순서대로
+  //   order: ['1', '4', ['14', '클라이언트 가입'], …, '14'] — [절, 소제목 앞부분] = 그 절에서 그 소제목만 먼저. 없으면 절 번호 순서
+  //   마지막 칸(출처 §절)은 풀이 랩 도구가 읽는다(tools/vmlab/answer.js)
+  function workOrder(c, tasks, SOL, shown, placed, backbone) {
+    const base = [], rest = [], cap = x => x.replace(/[\s—]+$/, ''), first = t => t.split('\n').filter(l => /^#{3,6} /.test(l)).map(l => l.replace(/^#+ /, ''));
+    for (const t of tasks) {
+      const S = (SOL[t] || {}).secs || [], own = c.spec.S[t].spec.order || [], nos = S.map(s => String(s.no));
+      const has = (no, sub) => first(shown[`${t}|${no}`] || '').some(h => h.startsWith(c.rm(t, sub))), subs = no => own.filter(e => Array.isArray(e) && e[0] === no && has(no, e[1])).map(e => c.rm(t, e[1]));
+      for (const e of [...own, ...nos.filter(n => !own.includes(n))]) {
+        const [no, sub0] = Array.isArray(e) ? e : [e], key = `${t}|${no}`, s = S[nos.indexOf(no)], sub = sub0 && c.rm(t, sub0);
+        if (!s || shown[key] === undefined || (sub && !has(no, sub0))) continue;
+        const ti = c.rm(t, s.title).replace(/\|/g, '/');
+        (s.basic ? base : rest).push([ti + (sub ? ` — **"${cap(sub)}" 부분만**` : subs(no).length ? ` (${subs(no).map(x => `"${cap(x)}"`).join(', ')} 빼고)` : ''), placed[key], `${t} §${no}${sub ? ` "${sub}"` : ''}`]);
+      }
+    }
+    const rows = [...base, ...(backbone ? [['기출 구역 연결', '0. 기본 구성(0-1-1)', '-']] : []), ...rest];
+    if (rows.length < 2) return [];
+    return ['### 작업 순서', '', '> 아래 절은 과제지 요구사항 번호대로 적혀 있습니다. 할 때는 이 표의 순서로 하세요. 앞 단계가 끝나야 뒤 단계가 됩니다.', ...(tasks.length > 1 ? ['> 기출마다 서버와 도메인이 따로라서 기본 구성만 모두 먼저 하고, 그다음은 기출 하나씩 끝내면 됩니다.'] : []), '', '| 순서 | 할 일 | 이 문서에서 | 출처 |', '|---|---|---|---|', ...rows.map((r, i) => `| ${i + 1} | ${r.join(' | ')} |`), ''];
+  }
   function buildSolution(c) {
     // 연결표 과제는 기출솔루션 절에서 이 조합에 없는 서비스 부분을 먼저 뺀다(data/spec의 sol·base)
     const SOL = !c.spec ? c.SOL : Object.fromEntries(Object.entries(c.SOL).map(([t, x]) => { const ex = c.spec.S[t]; return [t, !ex ? x : Object.assign({}, x, { secs: x.secs.map(s => Object.assign({}, s, { basic: ex.spec.base ? SPEC.solBase(ex, String(s.no)) : s.basic, body: SPEC.solBody(ex, String(s.no), s.body) })) })]; }));
@@ -1051,6 +1070,8 @@
     L.push('| # | 요구사항 | 출처 | 솔루션 절 | 채점 번호 |', '|---|---|---|---|---|');
     picks.forEach((p, i) => L.push(`| ${i + 1} | ${p.title} | ${p.task} | ${plan[i].hits.map(k => '§' + SOL[p.task].secs[k].no).join(' ') || '없음'}${plan[i].how === 'guess' ? ' (추정)' : ''} | ${nosOf(i).join(', ')} |`));
     L.push('');
+    // 작업 순서 표는 아래 절을 다 쓴 뒤 여기에 끼운다(실제로 실린 절만)
+    const orderAt = L.length, shown = {};
     // 0. 기본 구성
     L.push('## 0. 기본 구성', '');
     if (topo) {
@@ -1066,7 +1087,7 @@
     let bn = topo ? 1 : 0;
     basics.forEach(([t, list]) => list.forEach(([s]) => {
       const txt = prune(t, chap(t, rm(t, s.body))).text;
-      placed[`${t}|${s.no}`] = '0. 기본 구성';
+      placed[`${t}|${s.no}`] = '0. 기본 구성'; shown[`${t}|${s.no}`] = txt;
       L.push(`### 0-${++bn}. ${rm(t, s.title)} (출처 ${t} §${s.no})`, '', shiftHeads(txt, 2, head(t)), '');
       const mh = missingHosts(t, txt); if (mh.length) L.push(c.spec ? missNote(mh, txt) : `> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 줄은 빼세요.`, '');
     }));
@@ -1093,6 +1114,7 @@
         // 연결표 과제는 어떤 소제목을 뺄지 표(sol)에 적혀 있다 — 채점 번호만 보고 빼면 다른 항목에 필요한 설정까지 빠짐
         const pr = prune(p.task, chap(p.task, rm(p.task, s.body)), c.spec ? null : n => !!newNo[`${p.task}|${n}`]), txt = pr.text;
         if (c.spec && !txt.replace(/^#.*$/gm, '').trim()) continue; // 이 조합에서는 내용이 모두 빠진 절(위 안내로 대신함)
+        shown[`${p.task}|${s.no}`] = txt;
         L.push(`### ${head(p.task)(s.title + ' ' + s.tags.map(n => `[${n}]`).join(' '))}  (출처 ${p.task} §${s.no})`, '', shiftHeads(txt, 1, head(p.task)), '');
         const extra = s.tags.filter(n => !newNo[`${p.task}|${n}`] && new RegExp(`\\[${n}\\]`).test(txt));
         if (pr.cut && !c.spec) L.push(`> 이 패키지에 없는 장비·채점 항목만 다루는 소제목 ${pr.cut}개는 뺐습니다.`, '');
@@ -1100,6 +1122,7 @@
         const mh = missingHosts(p.task, txt); if (mh.length) L.push(c.spec ? missNote(mh, txt) : `> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 부분은 빼거나 패키지의 다른 장비로 옮기세요.`, '');
       }
     });
+    if (c.spec) L.splice(orderAt, 0, ...workOrder(c, tasks, SOL, shown, placed, !!(topo && topo.backbone)));
     // 확인 필요
     L.push('## 확인 필요', '');
     const multi = cat => new Set(picks.filter(p => p.cat === cat).map(p => p.task)).size > 1;
@@ -1593,6 +1616,8 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     const title = `제${sec}과제_${res.seed}`;
     return {
       title, baseTask, spec: SP, flat, topo, merges, vmInfo, fixedIp, balance, graders: Object.keys(graders),
+      // 지급 파일(연결표 files, 부록에 내용이 있는 것) — CLI 패키지가 '지급 재료' 폴더로 쓰고 풀이 랩 apply.ps1이 VM에 넣는다. 리눅스 경로(/…)는 모범답안이 직접 만든다
+      files: SP ? SP.files.filter(f => !/^\//.test(f.name)).map(f => ({ name: f.name.replace(/\s*\(.*\)\s*$/, ''), text: rm(f.task, f.text) })) : [],
       taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: scriptOut.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg, yaml: netParts.length ? NET.yaml(netParts, '2027 WSC ' + title) : '', net: netParts.length ? { links: netParts.flatMap(p => NET.linkRows(p.sel, p.name)), addrs: netParts.flatMap(p => NET.addrRows(p.sel, p.name, p.tx)) } : null,
       taskHtml: page('과제지_' + title, toHtml(T)), gradeHtml: page('채점기준표_' + title, toHtml(S)),
     };

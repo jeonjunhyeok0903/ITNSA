@@ -43,7 +43,7 @@ function Acct($h) {
 function GuestOp($h, [string[]]$a) {
   $ac = Acct $h; $pw = if ($ac.password) { $ac.password } else { '""' }
   # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
-  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us = @(); $ad = Get-WscAdAdmin $P $h; if ($ad -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@($ad, $cfg.accounts.windows.password) }
   $us += ,@($ac.user, $pw)
   foreach ($u in $us) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
   return (($r | ForEach-Object { "$_" }) -join "`n")
@@ -171,21 +171,35 @@ foreach ($h in $hosts) {
       else { $L += "ethernet$i.connectionType = `"hostonly`""; $L += "ethernet$i.startConnected = `"FALSE`"" }
       $i++
     }
-    # 과제지에 "디스크를 디바이스에 추가"(백업 등)가 있는 장비 → 빈 디스크(4GB, scsi0:1~)
+    # 과제지에 "디스크를 디바이스에 추가"(백업 등)가 있는 장비 → 빈 디스크(4GB, nvme0:1~ 또는 scsi0:1~)
     for ($k = 1; $k -le [int]$h.disks; $k++) {
       $vd = Join-Path (Split-Path $v) ("disk$k.vmdk")
       if (-not (Test-Path -LiteralPath $vd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s "$(if ($h.diskGB) { $h.diskGB } else { 4 })GB" -a lsilogic -t 0 $vd 2>&1 | Out-Null }
-      $L = @($L | Where-Object { $_ -notmatch "^scsi0:$k\." }); $L += "scsi0:$k.present = `"TRUE`""; $L += "scsi0:$k.fileName = `"disk$k.vmdk`""
+      # 템플릿에 SCSI 컨트롤러가 없으면(NVMe만) VMware가 scsi0:k를 꺼 버린다 → 시스템 디스크와 같은 컨트롤러에 붙인다(2026-12-21)
+      $bus = if ($L -match '^nvme0:0\.present = "TRUE"') { 'nvme0' } else { 'scsi0' }
+      $L = @($L | Where-Object { $_ -notmatch "^(scsi0|nvme0):$k\." }); $L += "${bus}:$k.present = `"TRUE`""; $L += "${bus}:$k.fileName = `"disk$k.vmdk`""
     }
     # Hyper-V를 설치할 장비(hv): VT-x 전달 + 메모리 + 과제지의 추가 하드디스크 + 서버 ISO
     # 주의: VBS가 켜진 호스트(VMware ULM 모드)에서는 VT-x를 켠 Windows가 CPU 2개 이상이면 부팅 때 0x1E로 멈춘다.
     #       Hyper-V가 설치된 뒤에는 괜찮으므로 1개로 시작하고, apply.ps1이 설치 후 재부팅 때 hv.cpu개로 늘린다
     if ($h.hv) {
-      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|scsi0:[1-9]\.|sata0:1\.)' })
+      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|(scsi0|nvme0):[1-9]\.|sata0:[12]\.)' })   # 위에서 붙인 추가 디스크 줄도 지우고 다시 쓴다(안 지우면 nvme0:1이 두 번 → vmx를 못 읽음)
       $L += 'vhv.enable = "TRUE"'; $L += 'numvcpus = "1"'; $L += 'cpuid.coresPerSocket = "1"'; $L += "memsize = `"$([int]$h.hv.memGB * 1024)`""
       for ($k = 1; $k -le [int]$h.disks; $k++) { $L += "nvme0:$k.present = `"TRUE`""; $L += "nvme0:$k.fileName = `"disk$k.vmdk`"" }
+      # 랩 전용: 안쪽 VM 디스크가 시스템 디스크(64GB)를 채우지 않게 큰 데이터 디스크(300GB, 쓰는 만큼만 커짐)를 더 붙인다 → 게스트 설정이 C:\VM·C:\VDI 폴더로 연결(2022-2는 vSRV·vCLIENT·VDI 3대로 C:가 꽉 찼다)
+      $hd = Join-Path (Split-Path $v) 'hvdata.vmdk'; $k = [int]$h.disks + 1
+      if (-not (Test-Path -LiteralPath $hd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s 300GB -a lsilogic -t 0 $hd 2>&1 | Out-Null }
+      $L += "nvme0:$k.present = `"TRUE`""; $L += "nvme0:$k.fileName = `"hvdata.vmdk`""
       if ($cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) { $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"' }
       else { Log ("{0}: Windows Server ISO 없음 (config.json iso.winsrv)" -f $h.name) }
+      # 안쪽에 Windows 11 VM을 만드는 과제(2022-2 vCLIENT)용 — config.local.json에 iso.winclient가 있으면 두 번째 CD로
+      #   안쪽 VM에 클라이언트가 있을 때만 — 없는데 붙이면 CD가 E:를 먼저 차지해 과제의 E: 디스크가 안 생긴다(2023-2 STORAGE)
+      $needClient = @($P.hosts | Where-Object { $_.parent -eq $h.name -and $_.role -eq 'client' }).Count -gt 0
+      if ($needClient -and $cfg.iso.winclient -and (Test-Path -LiteralPath $cfg.iso.winclient)) { $L += 'sata0:2.present = "TRUE"'; $L += 'sata0:2.deviceType = "cdrom-image"'; $L += "sata0:2.fileName = `"$($cfg.iso.winclient -replace '/', '\')`""; $L += 'sata0:2.startConnected = "TRUE"' }
+    } elseif ($h.template -like 'winsrv*' -and $cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) {
+      # 서버 설치 ISO를 CD(D:)에 넣어 둔다 — 경기장처럼 설치 미디어가 남아 있는 상태. 솔루션의 D:\sources\boot.wim·install.wim(2020-2 WDS 등)이 그대로 된다(2026-12-21)
+      $L = @($L | Where-Object { $_ -notmatch '^sata0(\.present|:1\.)' })
+      $L += 'sata0.present = "TRUE"'; $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"'
     }
     if ($t.os -eq 'windows') {
       # sysprep 템플릿은 첫 부팅에 OOBE에서 멈춘다 → unattend.xml 플로피(이동식 미디어 암시적 검색)로 자동 통과
@@ -243,10 +257,11 @@ function WinScript($h) {
   $s = @('$ErrorActionPreference = "Continue"', 'Start-Transcript C:\Windows\Temp\wsc-setup.log -Force | Out-Null')
   # Win11 템플릿은 15분 쉬면 절전(ACPI S1)으로 들어가고 VMware가 그때 VM을 꺼 버린다 → 절전·최대 절전·화면 끄기 해제
   $s += 'powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0; powercfg /change monitor-timeout-ac 0; powercfg /hibernate off'
+  $s += 'Get-NetAdapter | ForEach-Object { Rename-NetAdapter -Name $_.Name -NewName ("wsc" + $_.ifIndex) -ErrorAction SilentlyContinue }'   # 새 이름이 다른 랜카드의 처음 이름과 겹치지 않게
   $i = 0; $has6 = $false
   foreach ($n in $h.nics) {
     $mac = (MacOf $h.name $i).ToUpper().Replace(':', '-')
-    $nm = if ($n.net) { $n.net.Replace('/', '_') } else { "NIC$i" }
+    $nm = if ($n.name) { $n.name } elseif ($n.net) { $n.net.Replace('/', '_') } else { "NIC$i" }
     $s += "`$a = Get-NetAdapter | Where-Object { `$_.MacAddress -eq '$mac' } | Select-Object -First 1"
     $s += "if (`$a) { Rename-NetAdapter -Name `$a.Name -NewName '$nm' -ErrorAction SilentlyContinue; `$x = `$a.ifIndex"
     if ($n.ip4) {
@@ -261,6 +276,10 @@ function WinScript($h) {
     $s += "Set-TimeZone -Id 'Korea Standard Time'"
     if (-not $has6) { $s += "Get-NetAdapter | ForEach-Object { Disable-NetAdapterBinding -Name `$_.Name -ComponentID ms_tcpip6 }" }
     $s += "Get-NetFirewallRule -Name FPS-ICMP4-ERQ-In* -ErrorAction SilentlyContinue | Enable-NetFirewallRule"
+  }
+  if ($h.hv) { # 랩 전용 데이터 디스크(300GB) → 파티션 두 개를 C:\VM·C:\VDI 폴더로 연결(드라이브 문자 없음 — 과제의 디스크 문자와 겹치지 않게)
+    $s += '$d = Get-Disk | Where-Object { $_.PartitionStyle -eq ''RAW'' -and $_.Size -ge 290GB } | Select-Object -First 1'
+    $s += 'if ($d) { Initialize-Disk $d.Number -PartitionStyle GPT; foreach ($x in @(@(''C:\VM'', 150GB), @(''C:\VDI'', 0))) { New-Item -ItemType Directory -Force $x[0] | Out-Null; $p = if ($x[1]) { New-Partition -DiskNumber $d.Number -Size $x[1] } else { New-Partition -DiskNumber $d.Number -UseMaximumSize }; $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel (Split-Path $x[0] -Leaf) -Confirm:$false | Out-Null; $p | Add-PartitionAccessPath -AccessPath $x[0] } }'
   }
   $s += "if (`$env:COMPUTERNAME -ne '$($h.name)') { Rename-Computer -NewName '$($h.name)' -Force; 'WSC-REBOOT' }"
   $s += 'Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias,IPAddress,PrefixLength | Out-String | Write-Output'

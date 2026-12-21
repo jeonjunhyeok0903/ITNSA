@@ -10,6 +10,9 @@
       "vmx": "C:/Users/<사용자>/Documents/Template/WinSRV_GUI/WinSRV_GUI.vmx"
     }
   },
+  "iso": {
+    "winclient": "C:/Users/<사용자>/Documents/OS/Window Client/<Windows 11 ISO>.iso"
+  },
   "kvm": {
     "host": "<학교 서버 주소>",
     "port": 22,

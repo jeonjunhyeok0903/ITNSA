@@ -9,6 +9,11 @@ function Merge-WscObject($base, $over) {
     else { $base | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value }
   }
 }
+# 그 장비가 들어 있는 AD 도메인의 관리자("LYON\Administrator"). 계획.json 장비의 adDomain(자식 도메인 등)이 먼저, 없으면 과제 전체의 adDomain. 도메인이 없으면 $null
+function Get-WscAdAdmin($plan, $h) {
+  $d = if ($h -and $h.adDomain) { $h.adDomain } else { $plan.adDomain }
+  if ($d) { return (($d -split '\.')[0].ToUpper() + '\Administrator') }
+}
 function Get-WscConfig([string]$dir) {
   $cfg = Get-Content -Raw -Encoding UTF8 (Join-Path $dir 'config.json') | ConvertFrom-Json
   $lf = Join-Path $dir 'config.local.json'

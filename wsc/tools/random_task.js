@@ -153,6 +153,7 @@ if (has('package')) {
   if (pk.svg) w('토폴로지.svg', pk.svg);
   if (pk.yaml) w('토폴로지.yaml', pk.yaml);
   { const tj = topoJson(pk); if (tj) w('토폴로지.json', tj); }
+  if (pk.files && pk.files.length) { const gd = path.join(dir, '지급 재료'); fs.mkdirSync(gd, { recursive: true }); for (const f of pk.files) fs.writeFileSync(path.join(gd, f.name), f.text.replace(/\r?\n/g, '\r\n'), 'utf8'); }
   if (pk.topoImg) fs.writeFileSync(path.join(dir, '토폴로지.jpg'), Buffer.from(pk.topoImg.split(',')[1], 'base64'));
   console.log(`패키지: ${path.relative(ROOT, dir)} (기준 기출 ${pk.baseTask}, 채점 항목 ${pk.flat.length}개)`);
   if (!has('no-pdf')) {
