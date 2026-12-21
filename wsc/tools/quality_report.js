@@ -59,16 +59,16 @@ const pct = (a, b) => b ? (Math.round(a / b * 1000) / 10) + '%' : '-';
 const cmdLines = s => s.split('\n').filter(l => l.trim() && !/^\s*#/.test(l));
 
 // 장비 이름처럼 보이지만 서비스·프로토콜·일반 단어인 것 ("DNS 서버", "Web 서버" 등) — (b)의 "X 서버/디바이스" 패턴에서 뺀다
-const NOT_DEVICE = new Set(('dns dhcp ntp ldap ldaps web www mail ftp ftps sftp ssh smtp imap imaps pop pop3 http https samba smb cifs nfs vpn openvpn wireguard ipsec radius syslog rsyslog proxy squid haproxy file files backup db sql mysql mariadb postgresql nginx apache apache2 iis ad ds adds ca pki kdc kerberos snmp tftp iscsi wds wsus rds print dfs fsrm hyper-v hyperv docker kvm linux windows debian ubuntu centos primary secondary master slave time root sub issuing enterprise standalone cockpit grafana zabbix prometheus nagios openssl bind bind9 postfix dovecot roundcube kea isc chrony ldap-server dns-server web-server mail-server openldap freeradius ocsp crl git gitlab gitea jenkins nftables iptables firewalld ufw ikev1 ikev2 l2tp pptp sstp fs cs rms adfs adcs adds iis nps ras rras asterisk cme ci hub spoke ansible elk elastic kibana dhcpv6 ipv4 ipv6 vrrp hsrp glbp ospf eigrp bgp rip nat pat acl vlan stp aaa tacacs netflow ipsla qos lacp cdp lldp the a an all any each new local remote internal external public private cloud office core edge manager distribution access transparent phone'.split(' '))); // manager = "CALL MANAGER 디바이스", distribution·access = 계층 이름, transparent = "Transparent 방화벽"
+const NOT_DEVICE = new Set(('dns dhcp ntp ldap ldaps web www mail ftp ftps sftp ssh smtp imap imaps pop pop3 http https samba smb cifs nfs vpn openvpn wireguard ipsec radius syslog rsyslog proxy squid haproxy file files backup db sql mysql mariadb postgresql nginx apache apache2 iis ad ds adds ca pki kdc kerberos snmp tftp iscsi wds wsus rds print dfs fsrm hyper-v hyperv docker kvm linux windows debian ubuntu centos primary secondary master slave time root sub issuing enterprise standalone cockpit grafana zabbix prometheus nagios openssl cisco bind bind9 postfix dovecot roundcube kea isc chrony ldap-server dns-server web-server mail-server openldap freeradius ocsp crl git gitlab gitea jenkins nftables iptables firewalld ufw ikev1 ikev2 l2tp pptp sstp fs cs rms adfs adcs adds iis nps ras rras asterisk cme ci hub spoke ansible elk elastic kibana dhcpv6 ipv4 ipv6 vrrp hsrp glbp ospf eigrp bgp rip nat pat acl vlan stp aaa tacacs netflow ipsla qos lacp cdp lldp the a an all any each new local remote internal external public private cloud office core edge manager distribution access transparent phone'.split(' '))); // manager = "CALL MANAGER 디바이스", distribution·access = 계층 이름, transparent = "Transparent 방화벽"
 const DEV_NOUN = '(?:디바이스|장비|서버|호스트|클라이언트|라우터|스위치|방화벽|노드|PC(?![A-Za-z0-9]))';
 // 측정 보정(2026-12-11): "모든 라우터·스위치·방화벽", "각 라우터·스위치"도 대상 장비를 정하는 말로 봄 — (b)에서만 씀. (d) "모든 장비" 겹침 검사는 ALL_REF만 써서 그대로
-const ALL_NET_REF = /모든\s*(?:라우터|스위치|방화벽)|각\s*(?:라우터|스위치)|\ball\s+(?:routers|switches|firewalls)\b/i;
+const ALL_NET_REF = /모든\s*(?:라우터|스위치|방화벽)|Cisco\s*(?:장비|디바이스)|각\s*(?:라우터|스위치)|\ball\s+(?:routers|switches|firewalls)\b/i;
 const ALL_REF = /모든\s*(?:디바이스|장비|서버|호스트|클라이언트|노드|리눅스|윈도우|시스템)|각\s*(?:디바이스|장비|서버|호스트|클라이언트)|\ball\s+(?:devices|hosts|servers|clients|machines|systems)\b/i;
 // 측정 보정(2026-12-11): COMMON 가운데 이 이름은, 구성표에 그 이름 장비가 있으면 "ISP에"·"INET의"·표 칸(<td>DC</td>)도 장비 언급으로 봄
 //   (대문자 그대로만 — DC=VDI(LDAP DN)·isp.net(도메인)·dc 같은 소문자는 아님). (b)에서만 씀
 const COMMON_DEV = /^(ISP|INET|DC)$/;
 const COMMON = /^(mail|file|public|private|client\d*|server|www|ns\d*|proxy|web\d*|db|dns|dc|ca|vpn|isp|inet|router|switch|host|monitor)$/i; // package-core와 같은 흔한 단어 이름
-const WIN_CMD = /\b(ipconfig|gpupdate|gpresult|netsh|dism|certutil|w32tm|dcdiag|repadmin|klist|setspn|schtasks|wmic|bcdedit|dfsutil|icacls|robocopy|net\s+(?:user|share|use|group|localgroup)|sc\s+query|findstr|nslookup)\b/i;
+const WIN_CMD = /\b(ipconfig|gpupdate|gpresult|netsh|dism|certutil|w32tm|dcdiag|repadmin|klist|setspn|schtasks|wmic|bcdedit|dfsutil|icacls|robocopy|rasdial|net\s+(?:user|share|use|group|localgroup)|sc\s+query|findstr|nslookup)\b/i;
 // 패키지 설치·서비스가 만드는 계정(과제지에 없어도 됨)
 const SVC_ACCT = /^(root|administrator|sysop|postgres|www-data|mysql|nobody|bind|vmail|dovecot|postfix|apache|nginx|nagios|zabbix|sshd|daemon|guest|krbtgt|_chrony|ntp|openldap|squid|proxy|ftp|nfsnobody)$/;
 // 과제지에 경로가 없어도 도구 기본값으로 정해지는 SSH 키 파일(ssh-keygen 기본 출력 등) — 간접값
@@ -124,7 +124,7 @@ function measure(sec, seed) {
   for (const x of CC.check(pk)) add('a', 'fail', '충돌 검사: ' + x.k, x.msg);
   const paths = new Set();
   for (const l0 of lines) {
-    const l = /\b(awk|sed)\b/.test(l0) ? l0.replace(/'[^']*'/g, "''") : l0; // awk·sed 프로그램 안의 /정규식/은 경로가 아님
+    const l = (/\b(awk|sed|e?grep)\b/.test(l0) ? l0.replace(/'[^']*'/g, "''") : l0).replace(/\b(?:https?|ftps?):\/\/\S+/gi, "").replace(/[\w.-]+:\d+\/\S*/g, ""); // awk·sed 프로그램 안의 /정규식/은 경로가 아님 + 주소(http://… , 127.0.0.1:9200/…/_count)는 URL 경로(측정 보정 2026-12-21)
     for (const m of l.matchAll(/(?<![\w.:/~$-])\/[A-Za-z_][\w.@+-]*(?:\/[\w.@+*-]*)*/g)) {
       const p = m[0].replace(/\*.*$/, '').replace(/[/.]+$/, '');
       if (/^\/dev\/(null|stdout|stderr|zero)$/.test(p)) continue; // 출력 버리기
@@ -160,6 +160,7 @@ function measure(sec, seed) {
   const leaves = leavesOf(pk.taskMd, res.picks);
   const present = new Set();
   for (const h of topo.hosts) { present.add(h.name.toLowerCase()); present.add(h.name.toLowerCase().split('.')[0]); }
+  for (const hs of Object.values(data.hosts || {})) for (const h of hs) if ((h.alias || []).some(x => present.has(String(x).toLowerCase()))) present.add(h.name.toLowerCase()); // 측정 보정(2026-12-21): 과제지 본문의 다른 이름 — 연결표는 FW1·FW2로 장비를 두고 본문은 PUBLIC-FW(=FW1/FW2)라고 부름(hosts.manual alias)
   const isPresent = n => { const l = n.toLowerCase(); return present.has(l) || present.has(l.split('.')[0]) || topo.hosts.some(h => /~/.test(h.name) && h.name.toLowerCase().replace(/-?\d+~\d+$/, '') === l); }; // VDI-1~3 ← "VDI"
   const allTopo = topo.hosts.map(h => h.name);
   for (const lf of leaves) {
