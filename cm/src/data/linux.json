@@ -1,0 +1,211 @@
+{
+  "format": "cm-problems",
+  "version": 1,
+  "problems": [
+    {
+      "id": "sample-linux-basic",
+      "track": "linux",
+      "category": "기본 설정",
+      "title": "호스트 이름 · 고정 IP · 시간대",
+      "set": "샘플",
+      "level": 1,
+      "timeLimit": 240,
+      "description": "새로 설치한 Debian 13 서버의 기본 설정을 하세요.\n\n- 호스트 이름 `int-srv`\n- `ens33` 고정 주소 `10.1.10.10/24`, 게이트웨이 `10.1.10.1`\n- `/etc/hosts`에 `10.1.10.10 int-srv.skill39.net int-srv` 추가\n- 이름 서버 `10.1.10.10` (`/etc/resolv.conf`)\n- 시간대 `Asia/Seoul`\n- 네트워크 서비스를 재시작해 반영",
+      "hints": ["IP는 /etc/network/interfaces 에 적습니다.", "echo로 파일을 만들 때 > 는 새로 쓰기, >> 는 덧붙이기입니다."],
+      "answer": [
+        "hostnamectl set-hostname int-srv",
+        "timedatectl set-timezone Asia/Seoul",
+        "echo \"10.1.10.10 int-srv.skill39.net int-srv\" >> /etc/hosts",
+        {
+          "file": "/etc/network/interfaces",
+          "content": ["auto lo", "iface lo inet loopback", "", "auto ens33", "iface ens33 inet static", "    address 10.1.10.10/24", "    gateway 10.1.10.1"]
+        },
+        "systemctl restart networking",
+        "echo \"nameserver 10.1.10.10\" > /etc/resolv.conf"
+      ]
+    },
+    {
+      "id": "sample-linux-user-ssh",
+      "track": "linux",
+      "category": "사용자 · SSH",
+      "title": "사용자 · 그룹 · SSH 보안",
+      "set": "샘플",
+      "level": 1,
+      "timeLimit": 300,
+      "description": "사용자를 만들고 SSH 접속을 제한하세요.\n\n- 그룹 `ops`\n- 사용자 `kim`, `lee`: 홈 폴더 있음, 셸 `/bin/bash`, 보조 그룹 `ops`, 비밀번호 `Skill39**`\n- `openssh-server` 설치 후 `/etc/ssh/sshd_config.d/skill39.conf`에\n  - 포트 `2222`, root 로그인 금지, 그룹 `ops`만 허용\n- SSH 서비스를 다시 시작해 반영",
+      "hints": ["비밀번호는 passwd 또는 chpasswd로 넣습니다.", "sshd_config.d 안의 *.conf 는 자동으로 읽힙니다."],
+      "answer": [
+        "groupadd ops",
+        "useradd -m -s /bin/bash -G ops kim",
+        "useradd -m -s /bin/bash -G ops lee",
+        "echo 'kim:Skill39**' | chpasswd",
+        "echo 'lee:Skill39**' | chpasswd",
+        "apt install -y openssh-server",
+        { "file": "/etc/ssh/sshd_config.d/skill39.conf", "content": ["Port 2222", "PermitRootLogin no", "AllowGroups ops"] },
+        "systemctl restart ssh"
+      ]
+    },
+    {
+      "id": "sample-linux-dns",
+      "track": "linux",
+      "category": "DNS",
+      "title": "BIND9 정방향 · 역방향 존",
+      "set": "샘플",
+      "level": 2,
+      "timeLimit": 600,
+      "env": { "hostname": "int-srv" },
+      "description": "`skill39.net` 도메인의 DNS 서버를 만드세요.\n\n- 패키지 `bind9`, `bind9-dnsutils`\n- 존 파일: `/etc/bind/db.skill39.net`, `/etc/bind/db.10.1.10`\n- 네임 서버는 `ns.skill39.net`, 관리자는 `root.skill39.net`\n\n| 이름 | 종류 | 값 |\n| --- | --- | --- |\n| `ns` | A | `10.1.10.10` |\n| `mail` | A | `10.1.20.10` |\n| `www` | CNAME | `ns` |\n| `@` | MX 10 | `mail` |\n| `10.1.10.10` | PTR | `ns.skill39.net.` |\n\n- 재귀 질의는 `10.1.0.0/16`과 `localhost`에만 허용, 전달자 `8.8.8.8`\n- 설정 검사 후 재시작",
+      "hints": ["named-checkconf -z 로 존 파일까지 검사할 수 있습니다.", "역방향 존 이름은 주소를 뒤집어 씁니다: 10.1.10.in-addr.arpa"],
+      "answer": [
+        "apt install -y bind9 bind9-dnsutils",
+        {
+          "file": "/etc/bind/named.conf.options",
+          "content": ["options {", "\tdirectory \"/var/cache/bind\";", "\tforwarders { 8.8.8.8; };", "\tallow-recursion { 10.1.0.0/16; localhost; };", "\tdnssec-validation no;", "\tlisten-on-v6 { any; };", "};"]
+        },
+        {
+          "file": "/etc/bind/named.conf.local",
+          "append": true,
+          "content": ["zone \"skill39.net\" {", "\ttype master;", "\tfile \"/etc/bind/db.skill39.net\";", "};", "zone \"10.1.10.in-addr.arpa\" {", "\ttype master;", "\tfile \"/etc/bind/db.10.1.10\";", "};"]
+        },
+        {
+          "file": "/etc/bind/db.skill39.net",
+          "content": ["$TTL 604800", "@ IN SOA ns.skill39.net. root.skill39.net. ( 1 604800 86400 2419200 604800 )", "@ IN NS ns.skill39.net.", "@ IN MX 10 mail.skill39.net.", "ns IN A 10.1.10.10", "mail IN A 10.1.20.10", "www IN CNAME ns"]
+        },
+        {
+          "file": "/etc/bind/db.10.1.10",
+          "content": ["$TTL 604800", "@ IN SOA ns.skill39.net. root.skill39.net. ( 1 604800 86400 2419200 604800 )", "@ IN NS ns.skill39.net.", "10 IN PTR ns.skill39.net."]
+        },
+        "named-checkconf -z",
+        "systemctl restart named",
+        "dig @127.0.0.1 www.skill39.net"
+      ]
+    },
+    {
+      "id": "sample-linux-web",
+      "track": "linux",
+      "category": "웹",
+      "title": "Apache HTTPS 가상 호스트",
+      "set": "샘플",
+      "level": 2,
+      "timeLimit": 480,
+      "env": { "hostname": "web01" },
+      "description": "`https://www.skill39.net` 사이트를 여세요.\n\n- 패키지 `apache2`\n- 문서 폴더 `/var/www/www`, 첫 화면 내용은 `<h1>Skill39</h1>`\n- 자체 서명 인증서: `/etc/ssl/certs/www.crt`, 키 `/etc/ssl/private/www.key`, RSA 2048, 365일, 주체 `/C=KR/CN=www.skill39.net`\n- 사이트 설정 `/etc/apache2/sites-available/www.conf`\n  - 80번은 `https://www.skill39.net/`로 리다이렉트\n  - 443번은 위 인증서로 서비스\n- 기본 사이트 `000-default`는 끄기\n- SSL 모듈과 사이트를 켜고 검사 후 재시작",
+      "hints": ["a2enmod, a2ensite, a2dissite", "openssl req -x509 -newkey … 한 줄로 키와 인증서를 같이 만듭니다."],
+      "answer": [
+        "apt install -y apache2",
+        "mkdir -p /var/www/www",
+        "echo \"<h1>Skill39</h1>\" > /var/www/www/index.html",
+        "openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout /etc/ssl/private/www.key -out /etc/ssl/certs/www.crt -subj \"/C=KR/CN=www.skill39.net\"",
+        {
+          "file": "/etc/apache2/sites-available/www.conf",
+          "content": [
+            "<VirtualHost *:80>",
+            "    ServerName www.skill39.net",
+            "    Redirect permanent / https://www.skill39.net/",
+            "</VirtualHost>",
+            "",
+            "<VirtualHost *:443>",
+            "    ServerName www.skill39.net",
+            "    DocumentRoot /var/www/www",
+            "    SSLEngine on",
+            "    SSLCertificateFile /etc/ssl/certs/www.crt",
+            "    SSLCertificateKeyFile /etc/ssl/private/www.key",
+            "</VirtualHost>"
+          ]
+        },
+        "a2enmod ssl",
+        "a2dissite 000-default",
+        "a2ensite www",
+        "apache2ctl configtest",
+        "systemctl restart apache2"
+      ]
+    },
+    {
+      "id": "sample-linux-disk",
+      "track": "linux",
+      "category": "디스크",
+      "title": "파티션 · LVM · fstab",
+      "set": "샘플",
+      "level": 2,
+      "timeLimit": 420,
+      "env": { "disks": ["10G", "10G"] },
+      "description": "새 디스크 두 개(`/dev/sdb`, `/dev/sdc`)를 구성하세요.\n\n- `/dev/sdb`: 파티션 1개(전체)를 만들어 `ext4`로 포맷, `/backup`에 마운트\n- `/dev/sdc`: LVM. 볼륨 그룹 `vg0`, 논리 볼륨 `data`(5G)를 `xfs`로 포맷, `/data`에 마운트\n- 둘 다 `/etc/fstab`에 적어 재부팅 후에도 마운트되게\n\n오른쪽 위 **디스크 추가** 버튼으로 디스크를 더 붙여 볼 수 있습니다.",
+      "hints": ["fdisk에서 n → Enter 4번 → w", "fstab을 고친 뒤 mount -a 로 확인합니다."],
+      "answer": [
+        "apt install -y lvm2 xfsprogs",
+        "fdisk /dev/sdb",
+        "n",
+        "p",
+        "1",
+        "",
+        "",
+        "w",
+        "mkfs.ext4 /dev/sdb1",
+        "pvcreate /dev/sdc",
+        "vgcreate vg0 /dev/sdc",
+        "lvcreate -L 5G -n data vg0",
+        "mkfs.xfs /dev/vg0/data",
+        "mkdir -p /backup /data",
+        "echo \"/dev/sdb1 /backup ext4 defaults 0 2\" >> /etc/fstab",
+        "echo \"/dev/vg0/data /data xfs defaults 0 2\" >> /etc/fstab",
+        "systemctl daemon-reload",
+        "mount -a",
+        "lsblk"
+      ]
+    },
+    {
+      "id": "sample-linux-fw",
+      "track": "linux",
+      "category": "방화벽",
+      "title": "라우팅 · iptables NAT",
+      "set": "샘플",
+      "level": 2,
+      "timeLimit": 420,
+      "env": { "hostname": "fw", "interfaces": ["ens33", "ens37"] },
+      "description": "`fw`를 방화벽으로 만드세요. 내부는 `ens33`(10.1.10.0/24), 외부는 `ens37`입니다.\n\n- IPv4 포워딩을 켜고 재부팅 후에도 유지 (`/etc/sysctl.d/99-forward.conf`)\n- 패키지 `iptables-persistent`\n- INPUT·FORWARD 기본 정책 `DROP`\n- 이미 맺어진 연결(ESTABLISHED,RELATED)은 INPUT·FORWARD 모두 허용\n- 내부에서 오는 SSH(22/tcp) 접속 허용, 내부 → 외부 통신 허용\n- 내부 대역은 `ens37`로 나갈 때 MASQUERADE\n- 외부에서 `ens37`의 80/tcp로 오면 `10.1.10.10`으로 DNAT하고 그 통신을 허용\n- 규칙 저장",
+      "hints": ["iptables -t nat 을 붙여야 하는 체인은 PREROUTING과 POSTROUTING입니다.", "저장은 netfilter-persistent save"],
+      "answer": [
+        "echo \"net.ipv4.ip_forward=1\" > /etc/sysctl.d/99-forward.conf",
+        "sysctl --system",
+        "apt install -y iptables-persistent",
+        "iptables -P INPUT DROP",
+        "iptables -P FORWARD DROP",
+        "iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+        "iptables -A INPUT -i ens33 -p tcp --dport 22 -j ACCEPT",
+        "iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT",
+        "iptables -A FORWARD -i ens33 -o ens37 -j ACCEPT",
+        "iptables -A FORWARD -i ens37 -d 10.1.10.10 -p tcp --dport 80 -j ACCEPT",
+        "iptables -t nat -A PREROUTING -i ens37 -p tcp --dport 80 -j DNAT --to-destination 10.1.10.10",
+        "iptables -t nat -A POSTROUTING -s 10.1.10.0/24 -o ens37 -j MASQUERADE",
+        "netfilter-persistent save"
+      ]
+    },
+    {
+      "id": "sample-linux-share",
+      "track": "linux",
+      "category": "파일 공유",
+      "title": "Samba · NFS 공유",
+      "set": "샘플",
+      "level": 2,
+      "timeLimit": 420,
+      "description": "파일 서버를 만드세요.\n\n- 패키지 `samba`, `nfs-kernel-server`\n- 그룹 `staff2`와 사용자 `park`(보조 그룹 `staff2`), Samba 비밀번호 `Skill39**`\n- `/srv/share`: 소유 그룹 `staff2`, 권한 `2770`\n- Samba 공유 `share`: 경로 `/srv/share`, `staff2` 그룹만 접속, 쓰기 가능\n- `/srv/nfs`: `10.1.10.0/24`에 NFS로 읽기/쓰기(`rw,sync,no_subtree_check`)\n- 두 서비스에 설정 반영",
+      "hints": ["smb.conf에서 그룹은 앞에 @를 붙입니다.", "smbpasswd -a 는 비밀번호를 두 번 묻습니다."],
+      "answer": [
+        "apt install -y samba nfs-kernel-server",
+        "groupadd staff2",
+        "useradd -G staff2 park",
+        "smbpasswd -a park",
+        "Skill39**",
+        "Skill39**",
+        "mkdir -p /srv/share /srv/nfs",
+        "chgrp staff2 /srv/share",
+        "chmod 2770 /srv/share",
+        { "file": "/etc/samba/smb.conf", "append": true, "content": ["[share]", "   path = /srv/share", "   valid users = @staff2", "   read only = no"] },
+        "testparm -s",
+        "systemctl restart smbd",
+        "echo \"/srv/nfs 10.1.10.0/24(rw,sync,no_subtree_check)\" >> /etc/exports",
+        "exportfs -ra"
+      ]
+    }
+  ]
+}
