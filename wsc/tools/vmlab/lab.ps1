@@ -286,6 +286,8 @@ function WinScript($h) {
   $s += 'Stop-Transcript | Out-Null'; $s += "'WSC-DONE' | Set-Content C:\Windows\Temp\wsc.done"; $s += "'WSC-DONE'"
   return ($s -join "`r`n") + "`r`n"
 }
+# vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다 → 몇 번 다시
+function SoftReset([string]$v) { for ($t = 0; $t -lt 5; $t++) { $r = VR @('reset', $v, 'soft'); if (-not $r) { return '' }; Start-Sleep 8 }; return $r }
 function WaitGuest($h, [int]$timeout) {
   $v = VmxOf $h; $t0 = Get-Date; $os = $cfg.templates.($h.template).os
   $probe = if ($os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\System32\cmd.exe' }
@@ -330,7 +332,7 @@ foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts |
     # unattend가 컴퓨터 이름을 이미 정하므로 보통 재부팅 불필요. 이름을 바꿨을 때만(WSC-REBOOT) 재부팅
     $lg = Join-Path $tmp "$($h.name).log"
     # shutdown.exe를 게스트 작업으로 부르면 재부팅이 안 될 때가 있다 → VMware Tools 재시작(reset soft)
-    if ((Test-Path $lg) -and ((Get-Content -Raw $lg) -match 'WSC-REBOOT')) { $r = VR @('reset', $v, 'soft'); Log ("{0}: reboot for rename {1}" -f $h.name, $(if ($r) { $r } else { 'OK' })); $rebootWait += $h }
+    if ((Test-Path $lg) -and ((Get-Content -Raw $lg) -match 'WSC-REBOOT')) { $r = SoftReset $v; Log ("{0}: reboot for rename {1}" -f $h.name, $(if ($r) { $r } else { 'OK' })); $rebootWait += $h }
   }
   $ok = (Test-Path (Join-Path $tmp "$($h.name).log")) -and ((Get-Content -Raw (Join-Path $tmp "$($h.name).log")) -match 'WSC-DONE|IPAddress')
   Log ("{0}: guest setup {1} (ready after {2}s)" -f $h.name, $(if ($ok) { 'OK' } else { 'CHECK guest\' + $h.name + '.log' }), $w)
@@ -340,6 +342,9 @@ if ($rebootWait.Count) { Start-Sleep 60 }
 foreach ($h in $rebootWait) {
   $w = WaitGuest $h 900; ConnectNics $h
   $cn = GuestOp $h @('readVariable', (VmxOf $h), 'guestEnv', 'COMPUTERNAME')
+  # 재부팅이 안 먹어 옛 이름 그대로면 한 번 더(그냥 두면 옛 이름으로 도메인에 가입된다)
+  $want = ($h.name -replace '[^A-Za-z0-9-]', '-'); if ($want.Length -gt 15) { $want = $want.Substring(0, 15) }
+  if ("$cn".Trim() -ne $want) { Log ("{0}: still {1}, reboot again {2}" -f $h.name, "$cn".Trim(), (SoftReset (VmxOf $h))); Start-Sleep 60; $w = WaitGuest $h 900; ConnectNics $h; $cn = GuestOp $h @('readVariable', (VmxOf $h), 'guestEnv', 'COMPUTERNAME') }
   Log ("{0}: back after reboot ({1}s), COMPUTERNAME={2}" -f $h.name, $w, $cn)
 }
 if (-not $NoSnapshot) { Snap }
