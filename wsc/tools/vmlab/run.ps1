@@ -115,7 +115,9 @@ function ParseSel($a) {
 function StepsFor([int[]]$sel, [bool]$withBase) {
   $s = @(); if ($withBase) { $s += @($info.base.steps) }
   foreach ($n in $sel) { $it = $items | Where-Object { [int]$_.n -eq $n }; $s += @($it.steps) }
-  return , @($s | Where-Object { $_ })
+  $s = @($s | Where-Object { $_ })
+  if ($s.Count -and -not @($s | Where-Object { $null -eq $_.ord }).Count) { $s = @($s | Sort-Object { [double]$_.ord }) }   # 2과제: 모범답안의 작업 순서대로(info.js)
+  return , $s
 }
 
 function Build([int[]]$sel) {

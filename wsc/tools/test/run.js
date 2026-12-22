@@ -7,6 +7,7 @@
 //   2) IP 대역 고정: VM 수 맞춤 없는 패키지의 구간이 고정 목록(사설 10.x·172.20+, 공인 211.100+, 연결 200.200.200.0/24) 안
 //   2b) 2018·2019 기출만 골라도 과제마다 패키지가 나오고, 요구사항마다 채점 명령·솔루션 절이 있고, 원본 암호가 남지 않음(4과제는 원본 유지), 화면 기본 연도는 2020~2025 그대로
 //   2c) 연결표(data/spec) 방식 1과제: 요구사항 묶음마다 본문·모범답안 고치기가 맞물림, seed 1~20의 장비 수·예상 소요·충돌 0, 채점이 쓰는 주소·FQDN이 과제지에 있음, 빼고 다시
+//   2d) 모범답안 "작업 순서" 표(연결표의 order): 실린 절이 빠짐없이 한 번씩, 없는 절·소제목 없음 / 풀이 랩: 재시작 명령 나누기·순서 읽기·라우터 게이트웨이·자식 도메인 계정
 //   3) 학습용 실습: 모든 주제가 만들어지고, 채점 번호마다 명령·# 기대:가 있고, IOS 기본값(exec-timeout 10 0)을 요구하지 않음
 // 패키지는 메모리에서만 만든다(tasks/에 쓰지 않음)
 'use strict';
@@ -150,6 +151,26 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
       for (const x of secs) try { SP.solBody(e2, String(x.no), x.body); } catch (e) { bad.add(e.message); }
     }
     ok(!bad.size, `[연결표] ${t}: ${[...bad].slice(0, 5).join(' / ')}`);
+    // 2d) 작업 순서 표 — 연결표에 order가 있을 때
+    const own = ex.spec.order, no = s => String(s.no);
+    if (own) {
+      const wrong = own.filter(e => { const s = secs.find(x => no(x) === (Array.isArray(e) ? e[0] : e)); return !s || (Array.isArray(e) && !s.body.split('\n').some(l => /^#{3,6} /.test(l) && l.replace(/^#+ /, '').startsWith(e[1]))); });
+      const left = secs.filter(s => !own.includes(no(s)) && Object.values(ex.spec.mods).some(m => (m.sol || []).includes(no(s))));
+      ok(!wrong.length && !left.length && new Set(own.map(String)).size === own.length, `[작업 순서] ${t}: 없는 절·소제목 ${JSON.stringify(wrong)}, 빠진 절 ${left.map(no).join(',')}`);
+    }
+    const sec = +t.slice(5, 6), o2 = { section: sec, years: [+t.slice(0, 4)], vmCount: P.defaultVmTarget(data.hosts, sec) };
+    for (const seed of [1, 2, 3]) {
+      specCases++;
+      const pk = quiet(() => P.buildPackage(P.pick(mods, { ...o2, seed }, sd), sd, { vmCount: o2.vmCount, fixedIp: true, sameRoleOnly: true })), md = pk.solutionMd;
+      const head = md.split(/^## /m)[0], rows = [...head.matchAll(/^\| \d+ \|.*\| (\S+ §\S+)(?: "([^"|]+)")? \|$/gm)].map(m => [m[1], m[2]]), secsIn = [...md.matchAll(/^### .*\(출처 (\S+ §[^\s)]+)\)$/gm)].map(m => m[1]);
+      const lost = secsIn.filter(s => !rows.some(r => r[0] === s && !r[1])), extra = rows.filter(r => !secsIn.includes(r[0])), dup = rows.length - new Set(rows.map(String)).size;
+      ok(rows.length > 1 && !lost.length && !extra.length && !dup && !/undefined/.test(head), `[작업 순서] ${t} seed${seed}: 빠진 절 ${lost}, 없는 절 ${extra}, 겹침 ${dup}`);
+      const st = require(path.join(ROOT, 'tools/vmlab/answer.js')).parse(md, pk.topo.hosts.map(h => h.name)).flatMap(s => s.steps);
+      ok(st.every(s => s.rank >= -1 && s.rank < rows.length + 1), `[작업 순서] ${t} seed${seed}: 풀이 랩이 순서를 못 읽음`);
+      // 답안 주소 표의 장비·주소가 이 과제의 구성표와 같은지
+      const nt = sec === 2 ? Object.entries(require(path.join(ROOT, 'tools/vmlab/answer.js')).nicTable(md)).filter(([ip, x]) => x.host && !pk.topo.hosts.some(h => h.name === x.host && h.ifs.some(f => f.ip === ip)) && pk.topo.hosts.some(h => h.name === x.host && !h.dhcp)) : [];
+      ok(!nt.length, `[주소 표] ${t} seed${seed}: 구성표에 없는 ${nt.map(([ip, x]) => x.host + ' ' + ip).join(', ')}`);
+    }
   }
   const plain = h => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\\(.)/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').toLowerCase();
   const opt = { section: 1, years: YEARS, vmCount: P.defaultVmTarget(data.hosts, 1) };
@@ -267,6 +288,61 @@ for (const args of [['--json'], ['--selftest']]) {
   const h2 = [{ name: 'fw.skill39.net' }, { name: 'fw.worldskills.org' }, { name: 'SERVER' }, { name: 'SERVER.KVM' }];
   ok(K.findHost(h2, 'fw.worldskills.org') === h2[1] && !K.findHost(h2, 'fw') && K.findHost(h2, 'SERVER') === h2[2] && K.findHost(h2, 'SERVER.KVM') === h2[3] && K.parseGrade('# 1번\n# 장비: fw.worldskills.org\nid\n')[0].parts[0].dev === 'fw.worldskills.org', '[kvm.js] 첫 마디가 같은 장비 구분');
   ok(K.total([{ r: 'O' }, { r: 'X' }]) === 'X' && K.total([{ r: 'O' }, { r: '수동' }]) === '수동' && K.total([{ r: 'O' }, { r: '-' }]) === 'O', '[kvm.js] 번호 판정 합치기');
+}
+// 7-2) 풀이 랩: 작업 순서 읽기, 스스로 재시작하거나 암호를 묻는 명령 나누기, 계획의 라우터 게이트웨이·장비별 도메인 (기출 데이터 없이도 돎)
+{
+  const A = require(path.join(ROOT, 'tools/vmlab/answer.js')), F = '\x60\x60\x60';
+  const md = ['# 답안', '### 작업 순서', '| 순서 | 할 일 | 이 문서에서 | 출처 |', '|---|---|---|---|', '| 1 | 나 | 2번 | 9999-2 §2 |', '| 2 | 가 — **"먼저" 부분만** | 1번 | 9999-2 §1 "먼저" |', '| 3 | 가 | 1번 | 9999-2 §1 |', '',
+    '## 0. 기본 구성', '#### A', F + 'powershell', 'base', F, '## 가. 하나  [1]', '### 하나  (출처 9999-2 §1)', '#### 뒤에', '##### A', F + 'powershell', 'late', F, '#### 먼저', '##### A', F + 'powershell', 'early', F, '## 나. 둘  [2]', '### 둘  (출처 9999-2 §2)', '#### A', F + 'powershell', 'two', F].join('\n');
+  const st = A.parse(md, ['A']).flatMap(s => s.steps);
+  ok(st.map(s => `${s.text}${s.rank}`).join() === 'base-1,late2,early1,two0', `[answer.js] 작업 순서: ${st.map(s => `${s.text}${s.rank}`).join()}`);
+  ok(A.parse(md.replace(/^\| \d.*\n/gm, ''), ['A']).flatMap(s => s.steps).every(s => s.rank === undefined), '[answer.js] 순서 표가 없으면 문서 순서 그대로');
+  // 장비를 제목이 아닌 곳에 적은 블록: "모든 Windows 호스트" 제목(Linux 장비는 뺌), 명령 바로 위 `CLI` — 장비
+  const aw = A.parse(['## 0. 기본', '### 공통 — 모든 Windows 호스트', F + 'powershell', 'all', F, '#### L', F + 'bash', 'sh', F, '## 1. x', '### 규칙', '\x60CLI\x60 — B 먼저', F + 'powershell', 'b', F, F + 'powershell', 'none', F].join('\n'), ['A', 'B', 'L']).flatMap(s => s.steps);
+  ok(aw.map(s => `${s.host}:${s.type === 'manual' ? '수동' : s.text}`).join() === 'A:all,B:all,L:sh,B:b,null:수동', `[answer.js] 모든 Windows·CLI 장비: ${JSON.stringify(aw)}`);
+  const lab = (...t) => A.forLab([{ host: 'A', type: 'ps', text: t.join('\n') }], 'Pw1**').map(s => s.type === 'reboot' ? '@' : s.text).join('\n');
+  const eq = (got, want, what) => ok(got === want, `[answer.js] ${what}: ${JSON.stringify(got)}`);
+  eq(lab('a', 'Restart-Computer', 'b'), 'a\n@\nb', '가운데 Restart-Computer');
+  eq(lab('Rename-Computer X -Restart'), 'Rename-Computer X\n@', 'Rename-Computer -Restart');
+  eq(lab('Install-ADDSForest -DomainName x.local \x60', '  -InstallDns -Force', 'b'), 'Install-ADDSForest -NoRebootOnCompletion -DomainName x.local \x60\n  -InstallDns -Force\n@\nb', '이어진 줄의 Install-ADDSForest');
+  eq(lab('Install-WindowsFeature AD-Domain-Services', 'Install-ADDSForest -DomainName x'), 'Install-WindowsFeature AD-Domain-Services\n@\nInstall-ADDSForest -NoRebootOnCompletion -DomainName x\n@', '역할 설치와 승격 사이 재시작');
+  eq(lab('Install-ADDSDomainController -DomainName x -NoRebootOnCompletion', 'Restart-Computer'), 'Install-ADDSDomainController -DomainName x -NoRebootOnCompletion\n@', '이미 막아 둔 자동 재시작');
+  eq(lab('Restart-Computer -ComputerName B -Force', '# Restart-Computer', 'b'), 'Restart-Computer -ComputerName B -Force\n# Restart-Computer\nb', '다른 장비 재시작·주석은 그대로');
+  eq(lab('if ($x) {', '  Restart-Computer', '}', 'b'), 'if ($x) {\n}\nb\n@', '{ } 안의 재시작은 블록 끝에서');
+  ok(/-Credential \(New-Object PSCredential\('X\\Administrator', \(ConvertTo-SecureString 'Pw1\*\*'.*\n@$/.test(lab('Add-Computer -DomainName x.local -Credential X\\Administrator -Restart')), '[answer.js] -Credential 암호 창');
+  eq(A.forLab([{ host: 'A', type: 'ps', text: 'Restart-Computer' }, { host: 'A', type: 'reboot' }, { host: 'B', type: 'reboot' }], 'x').map(s => s.host + s.type).join(), 'Areboot,Breboot', '겹친 재시작은 한 번');
+
+  const os = require('os'), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-plan-')), T = r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`;
+  const plan = (rows, req, ans) => {
+    fs.writeFileSync(path.join(tmp, '과제지.md'), `# 제2과제\n${req}\n<table><tr><th>Device</th><th>IP Address</th><th>Services</th><th>Note</th></tr>${rows.map(T).join('')}</table>\n`);
+    fs.writeFileSync(path.join(tmp, '모범답안.md'), ans || '');
+    require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools/vmlab/plan.js'), tmp, '--id', 'x', '--section', '2', '--out', path.join(tmp, 'p.json')], { stdio: 'ignore' });
+    return JSON.parse(fs.readFileSync(path.join(tmp, 'p.json'), 'utf8'));
+  };
+  const R = [['ISP', '211.1.0.1/24<br>211.2.0.1/24', '', 'Server GUI'], ['HQ-Router', '10.1.0.1/24<br>211.1.0.2/24', '네트워킹', 'Server GUI'], ['BR-Router', '10.2.0.1/24<br>211.2.0.2/24', '네트워킹', 'Server GUI'], ['DC1', '10.1.0.10/24', '', 'Server GUI'], ['DC2', '10.2.0.10/24', '', 'Server GUI'], ['CLI2', 'DHCP', '', 'Windows 11']];
+  try {
+    const p = plan(R, '루트 포레스트 "a.local"을 생성한다.\n"b.a.local" 자식 도메인을 생성하고 DC2 디바이스를 도메인 컨트롤러로 구성한다.\nCLI2 디바이스는 "b.a.local" 도메인에 가입한다.', '## 1. x\n#### BR-Router\n' + F + 'powershell\nAdd-Computer -DomainName b.a.local -Restart\n' + F), h = n => p.hosts.find(x => x.name === n);
+    ok(h('HQ-Router').nics.some(n => n.gw4 === '211.1.0.1') && h('BR-Router').nics.some(n => n.gw4 === '211.2.0.1'), '[plan.js] Windows 라우터의 기본 게이트웨이 = ISP');
+    ok(p.adDomain === 'a.local' && ['DC2', 'CLI2', 'BR-Router'].every(n => h(n).adDomain === 'b.a.local') && !h('DC1').adDomain, `[plan.js] 장비별 도메인: ${p.adDomain} ${p.hosts.map(x => x.name + '=' + (x.adDomain || '')).join(' ')}`);
+    const two = plan([['ISP', '211.1.0.1/30<br>211.1.0.5/30', '', 'Server GUI'], ['HQ-Router', '10.1.0.1/24<br>211.1.0.2/30<br>211.1.0.6/30', '네트워킹', 'Server GUI']], '');
+    ok(!two.hosts[1].nics.some(n => n.gw4) && two.warnings.some(w => /게이트웨이 후보가 2개/.test(w)), '[plan.js] 게이트웨이 후보가 둘이면 넣지 않고 경고');
+    // 답안 주소 표 → 랜카드 이름·게이트웨이(plan.js), DNS 명령·이름/주소 명령 빼기(info.js)
+    const ans = ['## 0. 기본 구성', '| 장비 | 어댑터 | IP | 게이트웨이 | DNS |', '|---|---|---|---|---|', '| HQ-Router | Ethernet0 | 10.1.0.1/24 | 없음 | 10.1.0.10 |', '| 〃 | Ethernet2 | 211.1.0.2/30 | 211.1.0.1 | 없음 |', '| ISP | Ethernet0 | 211.1.0.1/30 | 없음 | **127.0.0.1** (나중에 8.8.8.8) |', '', '#### HQ-Router, ISP', F + 'powershell', 'Rename-Computer -NewName "장비 이름" -Restart', F, '#### ISP', F + 'powershell', 'New-NetIPAddress -InterfaceAlias Ethernet0 -IPAddress 1.1.1.1 -PrefixLength 24', 'keep', F].join('\n').replace('| 〃 | Ethernet2', '| HQ-Router | Ethernet2');
+    const n = plan([['ISP', '211.1.0.1/30<br>211.1.0.5/30', '', 'Server GUI'], ['HQ-Router', '211.1.0.2/30<br>211.1.0.6/30<br>10.1.0.1/24', '네트워킹', 'Server GUI']], '', ans), q = n.hosts[1].nics;
+    ok(q.map(x => x.name + (x.gw4 ? '>' + x.gw4 : '')).join() === 'Ethernet2>211.1.0.1,Ethernet1,Ethernet0' && !n.warnings.some(w => /게이트웨이 후보/.test(w)), `[plan.js] 답안 주소 표의 랜카드 이름: ${JSON.stringify(q)}`);
+    const i = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools/vmlab/info.js'), tmp, '--hosts', 'ISP,HQ-Router'], { encoding: 'utf8' }));
+    eq(i.base.steps.map(s => s.host + ':' + (s.text || s.type).trim()).join('|'), 'HQ-Router:Set-DnsClientServerAddress -InterfaceAlias Ethernet0 -ServerAddresses 10.1.0.10|ISP:Set-DnsClientServerAddress -InterfaceAlias Ethernet0 -ServerAddresses 127.0.0.1|ISP:keep', '기본 구성의 이름·주소 명령 빼고 DNS 넣기');
+    fs.writeFileSync(path.join(tmp, '모범답안.md'), ['## 0. 기본 구성', '#### ISP', F + 'powershell', 'Install-WindowsFeature DNS', F, F + 'powershell', '$p = 1', 'Install-ADDSForest -DomainName x', F].join('\n'));
+    const j = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools/vmlab/info.js'), tmp, '--hosts', 'ISP'], { encoding: 'utf8' }));
+    eq(j.base.steps.map(s => s.type).join(), 'ps,reboot,ps,reboot', '다른 단계의 역할 설치와 승격 사이 재시작');
+    fs.writeFileSync(path.join(tmp, '모범답안.md'), ['### 작업 순서', '| 1 | a | b | 2025-2 §1 |', '## 0. 기본 구성', '| ISP | 10.0.0.5/24 | - |', '## 1. WEB', '> **이 조합에서 달라지는 점**: 먼저 가입', '`CLI` — ISP', F + 'powershell', 'New-NetIPAddress -InterfaceAlias Ethernet0 -IPAddress 10.0.0.5 -PrefixLength 24', 'New-NetIPAddress -InterfaceAlias "vEthernet (E)" -IPAddress 10.0.0.5', 'Add-Computer -DomainName x -NewName ISP -Restart', F, '### 절 (출처 2025-2 §1)', '#### ISP', F + 'powershell', 'Install-WindowsFeature Web-Server', F].join('\n'));
+    const nt = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools/vmlab/info.js'), tmp, '--hosts', 'ISP'], { encoding: 'utf8' }));
+    eq(nt.items.flatMap(x => x.steps).sort((a, b) => a.ord - b.ord).map(s => s.type + (s.text ? ':' + s.text : '')).join('|'), 'ps:New-NetIPAddress -InterfaceAlias "vEthernet (E)" -IPAddress 10.0.0.5\nAdd-Computer -DomainName x|reboot|ps:Install-WindowsFeature Web-Server', '보충 명령(도메인 가입)을 그 장비 첫 작업 앞으로');
+    fs.writeFileSync(path.join(tmp, '모범답안.md'), ['### 작업 순서', '| 1 | a | b | 2025-2 §1 |', '| 2 | c | d | 2025-2 §2 |', '## 0. 기본 구성', '| ISP | 10.0.0.5/24 | - |', '## 1. WEB', '### 절 (출처 2025-2 §1)', '#### ISP', F + 'powershell', 'Get-Certificate -Template W -CertStoreLocation Cert:\\LocalMachine\\My', F, '### 절 (출처 2025-2 §2)', '#### ISP', F + 'powershell', 'Add-Computer -DomainName x -Restart', F, F + 'powershell', 'Install-WindowsFeature Web-Server', F].join('\n'));
+    const gc = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'tools/vmlab/info.js'), tmp, '--hosts', 'ISP'], { encoding: 'utf8' }));
+    eq(gc.items.flatMap(x => x.steps).sort((a, b) => a.ord - b.ord).map(s => s.type + (s.text ? ':' + s.text.split(' ')[0] : '')).join('|'), 'ps:Add-Computer|reboot|ps:Get-Certificate|ps:Install-WindowsFeature', '도메인 인증서 요청은 그 장비의 가입·재시작 뒤로');
+    for (const t of ['2020-2', '2021-2', '2022-2', '2023-2', '2024-2', '2025-2']) { const f = path.join(ROOT, 'data/spec', t + '.js'); if (fs.existsSync(f)) eq((require(f).answers || []).filter(a => /```/.test(a[2]) && !/`CLI` — [\w-]+\n```/.test(a[2])).length, 0, t + ' 보충 명령마다 장비 이름'); }
+  } catch (e) { fails.push(`[plan.js] ${e.message.split('\n')[0]}`); } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
 // 8) 생성기 화면: 모듈 수 칸에 값을 미리 넣지 않음(넣으면 요구사항 수 자동 조절이 꺼짐 — 2026-12-14 버그), .hidden이 다른 display 지정에 지지 않음, 빌드된 HTML이 최신
 for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].filter(f => fs.existsSync(path.join(ROOT, f)))) { // 빌드된 HTML은 ITNSA-private
