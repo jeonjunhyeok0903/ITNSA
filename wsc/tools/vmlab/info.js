@@ -78,11 +78,13 @@ if (section === 2) {
   for (const s of flat) if (s.ord >= 0) s.ord++; // 맨 앞에도 끼울 자리
   const all = flat.filter(s => s.ord >= 0), fo = all.filter(s => /^\s*Install-ADDSForest\b/m.test(s.text || '')).map(s => s.ord)[0];
   const floor = fo >= 0 ? fo + 1.5 : 0; let k = 0;
+  // 다른 장비가 먼저 원격으로 접속하는 것도 '첫 작업'이다(2020-2: DC1이 WEB으로 인증서를 보냄 — 가입 전이면 New-PSSession이 이름을 못 찾는다)
+  const remote = (t, h) => t.type === 'ps' && new RegExp('(?:New-PSSession|Invoke-Command)(?:\\s+-ComputerName)?\\s+' + h + '\\b', 'i').test(t.text || '');
   for (const x of items) {
     const N = x.steps.filter(s => s.note && s.ord >= 0); if (!N.length) continue;
     const sec0 = Math.min(...x.steps.filter(s => !s.note).map(s => s.ord), Math.min(...N.map(s => s.ord)));
     for (const s of N) {
-      const at = s.type === 'reboot' ? null : /^\s*Add-Computer\b/m.test(s.text || '') ? Math.min(...all.filter(t => t.host === s.host && !t.note && t.sec !== '0' && t.ord > floor).map(t => t.ord), N[0].ord) : sec0;
+      const at = s.type === 'reboot' ? null : /^\s*Add-Computer\b/m.test(s.text || '') ? Math.min(...all.filter(t => (t.host === s.host || remote(t, s.host)) && !t.note && t.sec !== '0' && t.ord > floor).map(t => t.ord), N[0].ord) : sec0;
       if (at !== null) s.to = Math.max(at - 0.4, floor);
       else { const p = N[N.indexOf(s) - 1]; s.to = p ? p.to : s.ord; }
       s.to += ++k * 1e-3;

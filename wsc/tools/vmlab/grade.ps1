@@ -123,6 +123,7 @@ function RunPart($no, $pt, [int]$k) {
     }
     $os = $cfg.templates.($h.template).os
     $tmo = if ($pt.tmo) { $pt.tmo } else { $TimeoutSec }
+    if (-not $pt.tmo -and ($pt.cmds -match 'Get-WindowsFeature')) { $tmo = [Math]::Max($tmo, 120) }   # 역할이 많은 서버에서 처음 부르면 20초를 넘긴다
     if ($os -eq 'linux') {
       $sh = @('#!/bin/bash', 'exec > /root/wsc-grade.out 2>&1', 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
       foreach ($c in $pt.cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $tmo bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }

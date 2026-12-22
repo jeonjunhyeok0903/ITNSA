@@ -62,7 +62,7 @@ function GrowCpu($h, $v) {
   Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $h.hv.cpu)
 }
 
-$manual = @(); $fail = 0; $n = 0; $lastSec = ''
+$manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''
 foreach ($s in $all) {
   $n++
   if ($s.title -ne $lastSec) { Say ""; Say ("■ {0}" -f $s.title) 'Cyan'; $lastSec = $s.title }
@@ -111,6 +111,7 @@ foreach ($s in $all) {
       $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
       $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
+      if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
       # vmrun이 순간적으로 실패하면 단계가 실행되지 않은 채 넘어간다 → 표시가 없으면 다시 실행(실행된 것은 되풀이하지 않는다)
       for ($try = 1; $try -le 3; $try++) {
         G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
@@ -143,6 +144,21 @@ foreach ($s in $all) {
       }
       VR @('reset', $v, 'soft') | Out-Null; Start-Sleep 45
       $w = WaitGuest $h 1200; ConnectNics $h
+      # DC 승격이 가끔 오류 8200으로 되돌려진다(결과 기록은 못 가져옴) → 정말 DC가 됐는지 보고 아니면 두 번까지 다시 승격
+      for ($try = 1; $try -le 2 -and $w -ge 0 -and $promo[$h.name]; $try++) {
+        $rf = Join-Path $tmp 'role.ps1'; $rt = Join-Path $tmp 'role.txt'; Remove-Item -LiteralPath $rt -Force -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllText($rf, "[string](Get-CimInstance Win32_ComputerSystem).DomainRole | Out-File -Encoding ascii C:\Windows\Temp\wsc-role.txt")
+        G $h @('copyFileFromHostToGuest', $v, $rf, 'C:\Windows\Temp\wsc-role.ps1') | Out-Null
+        G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-role.ps1') | Out-Null
+        G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-role.txt', $rt) | Out-Null
+        if (-not (Test-Path $rt) -or (Get-Content -Raw $rt).Trim() -in '4', '5') { break }
+        Say ("  … {0}: 승격이 되지 않아 다시 승격 ({1})" -f $h.name, $try) 'Yellow'
+        G $h @('copyFileFromHostToGuest', $v, $promo[$h.name], 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
+        G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null
+        Start-Sleep 10; VR @('reset', $v, 'soft') | Out-Null; Start-Sleep 45
+        $w = WaitGuest $h 1200; ConnectNics $h
+      }
+      $promo.Remove($h.name)
       if ($w -lt 0) { Say ("  ✗ {0}: 재부팅 후 응답 없음" -f $h.name) 'Red'; $fail++ } else { Say ("  ✓ {0}: 다시 올라옴" -f $h.name) 'Green'; GrowCpu $h $v }
     }
   }
