@@ -246,6 +246,8 @@
   // 연결표 과제의 채점 글에만 나오는 주소 모양: IPv6 역방향 이름(니블), 네 자리 역방향 이름, 정규식 안의 "10.0.0.(" 와 "10\.0\.0\.1" — 나머지는 remapText가 바꾼다
   function remapSpec(R, task, text) {
     return text
+      // 세 자리까지만 적은 정규식(10\.2\.4\.(…) 등)도 바꿈 — 안 바꾸면 주소를 바꿔 뽑은 과제에서 맞게 풀어도 X
+      .replace(/(?<![\d.])(\d{1,3})\\\.(\d{1,3})\\\.(\d{1,3})(?!\d|\\?\.\d)/g, (m, a, b, c) => { const ng = R.map[`${task}|${+a}.${+b}`]; return ng ? `${ng}.${c}`.replace(/\./g, '\\.') : m; })
       .replace(/(?<![\d.])\d{1,3}(?:\\\.\d{1,3}){3}(?!\d)/g, m => remapText(R, task, m.replace(/\\/g, '')).replace(/\./g, '\\.'))
       .replace(/(?<![0-9a-f.])((?:[0-9a-f]\.){12,32})ip6\.arpa/gi, (m, n) => {
         const hex = n.split('.').filter(Boolean).reverse(), key = [0, 4, 8].map(i => parseInt(hex.slice(i, i + 4).join(''), 16).toString(16)).join(':');
