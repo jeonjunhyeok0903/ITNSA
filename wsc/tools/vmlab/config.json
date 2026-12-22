@@ -76,7 +76,7 @@
       "icinga2", "icinga2-ido-mysql", "icingaweb2", "icingaweb2-module-monitoring", "icingacli", "monitoring-plugins", "php-mysql", "libapache2-mod-php",
       "net-tools", "psmisc", "nmap", "tcpdump", "rsyslog", "vim", "bind9-utils", "postfix", "postfix-ldap", "dovecot-imapd", 
       "dovecot-lmtpd", "dovecot-ldap", "nginx", "keepalived", "haproxy", "ansible", "krb5-kdc", "krb5-admin-server", "krb5-kdc-ldap", "krb5-user", 
-      "libsasl2-modules-gssapi-mit", "sssd-krb5", "sssd-tools", "libnss3-tools", "iptables", "iptables-persistent", "chrony", "strongswan-swanctl", "charon-systemd", "libcharon-extra-plugins", 
+      "libsasl2-modules-gssapi-mit", "sssd-krb5", "sssd-tools", "libnss3-tools", "iptables", "iptables-persistent", "redis-server", "php-redis", "pure-ftpd", "snmpd", "cacti", "msmtp-mta", "mailutils", "xl2tpd", "ppp", "libapache2-mod-auth-gssapi", "libnginx-mod-stream", "libpam-krb5", "nslcd", "libnss-ldapd", "kstart", "chrony", "strongswan-swanctl", "charon-systemd", "libcharon-extra-plugins", 
       "libstrongswan-extra-plugins", "openvpn", "easy-rsa", "wireguard-tools", "freeradius", "freeradius-utils", "fail2ban", "squid", "dnsmasq", "vsftpd", 
       "lftp", "proftpd-core", "proftpd-mod-crypto", "proftpd-mod-ldap", "cifs-utils", "smbclient", "winbind", "libnss-winbind", "libpam-winbind", "adcli", 
       "realmd", "docker.io", "docker-compose", "docker-registry", "prometheus", "prometheus-node-exporter", "prometheus-alertmanager", "php", "php-ldap", "postgresql", 

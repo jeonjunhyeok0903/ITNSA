@@ -68,7 +68,13 @@ function check(pk, hostDB, pwds) {
   let no = 0; const seen = new Set();
   for (const l of pk.scriptTxt.split('\n')) {
     const h = /^# (\d+)번/.exec(l); if (h) { no = +h[1]; continue; }
+    if (/^# 기대:/.test(l)) { try { new RegExp(l.slice(5).trim(), 'im'); } catch (e) { iss.push({ k: '정규식', v: `${no}번 기대 값이 깨진 정규식: ${l.slice(5).trim().slice(0, 60)}`, head: '채점스크립트', line: 0 }); } } // 풀이 랩 채점이 정규식으로 읽는다(2026-12-21 — 암호 바꾸기가 Skill39\\*\\*를 깨뜨린 적 있음)
     const c = /^# 기대:/.test(l) ? l.slice(5).replace(/\\(.)/g, '$1') : /^#/.test(l) ? '' : l;
+    // 기대 정규식에 세 자리까지만 적은 주소(10\.2\.4\.(…)도 과제지의 망이어야 함 — 주소를 바꿔 뽑을 때 안 바뀌면 여기서 걸림
+    if (/^# 기대:/.test(l)) for (const [w] of c.matchAll(/(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}(?!\d|\.\d)/g)) {
+      const a = n4(`${w}.0`); if (parseInt(w, 10) < 10 || SPECIAL.test(`${w}.0`) || T.includes(`${w}.`) || nets.some(([x, n]) => a < x + n && x < a + 256) || seen.has(no + w)) continue;
+      seen.add(no + w); iss.push({ k: '채점', v: `${no}번 ${w}.*`, head: '채점스크립트', line: 0, text: l.slice(0, 110) });
+    }
     for (const [w] of c.toLowerCase().matchAll(/\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|net|org|local|kr|internal|lan)\b/g)) {
       if (/^\d/.test(w) && (SPECIAL.test(w) || /\.0$/.test(w) || nets.some(([a]) => a === n4(w))) || T.includes(w) || /[a-z]/.test(w) && known(w) || seen.has(no + w)) continue;
       seen.add(no + w); iss.push({ k: '채점', v: `${no}번 ${w}`, head: '채점스크립트', line: 0, text: l.slice(0, 110) });
