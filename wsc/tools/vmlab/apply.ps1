@@ -99,7 +99,7 @@ foreach ($s in $all) {
       [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`nset -e`n" + ($s.text -replace "`r", '') + "`n", $utf8)
       G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-step.sh') | Out-Null
       $r = G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-step.sh')
-      $lf = Join-Path $tmp "$tag.$($h.name).log"; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null
+      $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       if ($r -match 'non-zero|Error') { Say ("  ✗ {0}: {1} …  ({2})" -f $h.name, $first, ($r -split "`n")[0]) 'Red'; if (Test-Path $lf) { Get-Content $lf -Encoding UTF8 | Select-Object -Last 5 | ForEach-Object { Say "      $_" 'DarkGray' } }; $fail++ }
       else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
@@ -111,7 +111,7 @@ foreach ($s in $all) {
       G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
       if ($vmn) { NestedRun $g $v $vmn 'C:\Windows\Temp\wsc-step.ps1' 'C:\Windows\Temp\wsc-step.log' }
       else { G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null }   # -NonInteractive: 입력·확인 창을 기다리며 멈추는 대신 오류로 끝남
-      $lf = Join-Path $tmp "$tag.$($h.name).log"; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+      $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
       if (-not (Test-Path $lf)) { Start-Sleep 10; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null; if (Test-Path $lf) { $txt = Get-Content -Raw -Encoding UTF8 $lf } }
