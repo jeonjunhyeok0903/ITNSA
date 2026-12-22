@@ -183,18 +183,21 @@ foreach ($h in $hosts) {
     # 주의: VBS가 켜진 호스트(VMware ULM 모드)에서는 VT-x를 켠 Windows가 CPU 2개 이상이면 부팅 때 0x1E로 멈춘다.
     #       Hyper-V가 설치된 뒤에는 괜찮으므로 1개로 시작하고, apply.ps1이 설치 후 재부팅 때 hv.cpu개로 늘린다
     if ($h.hv) {
-      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|(scsi0|nvme0):[1-9]\.|sata0:[12]\.)' })   # 위에서 붙인 추가 디스크 줄도 지우고 다시 쓴다(안 지우면 nvme0:1이 두 번 → vmx를 못 읽음)
+      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|(scsi0|nvme0):[1-9]\.|sata0:[123]\.)' })   # 위에서 붙인 추가 디스크 줄도 지우고 다시 쓴다(안 지우면 nvme0:1이 두 번 → vmx를 못 읽음)
       $L += 'vhv.enable = "TRUE"'; $L += 'numvcpus = "1"'; $L += 'cpuid.coresPerSocket = "1"'; $L += "memsize = `"$([int]$h.hv.memGB * 1024)`""
       for ($k = 1; $k -le [int]$h.disks; $k++) { $L += "nvme0:$k.present = `"TRUE`""; $L += "nvme0:$k.fileName = `"disk$k.vmdk`"" }
       # 랩 전용: 안쪽 VM 디스크가 시스템 디스크(64GB)를 채우지 않게 큰 데이터 디스크(300GB, 쓰는 만큼만 커짐)를 더 붙인다 → 게스트 설정이 C:\VM·C:\VDI 폴더로 연결(2022-2는 vSRV·vCLIENT·VDI 3대로 C:가 꽉 찼다)
       $hd = Join-Path (Split-Path $v) 'hvdata.vmdk'; $k = [int]$h.disks + 1
       if (-not (Test-Path -LiteralPath $hd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s 300GB -a lsilogic -t 0 $hd 2>&1 | Out-Null }
-      $L += "nvme0:$k.present = `"TRUE`""; $L += "nvme0:$k.fileName = `"hvdata.vmdk`""
+      # 안쪽에 Windows 11 VM을 만드는 과제(2022-2)는 RDS가 13GB 템플릿을 통째로 복사하는데, NVMe끼리 복사하면 VMware가 컨트롤러를 초기화해 "I/O 장치 오류"로 끝난다 → SATA로
+      # (다른 과제는 디스크 번호가 바뀌지 않게 NVMe 그대로)
+      $needClient = @($P.hosts | Where-Object { $_.parent -eq $h.name -and $_.role -eq 'client' }).Count -gt 0
+      $hdAt = if ($needClient) { 'sata0:3' } else { "nvme0:$k" }
+      $L += "$hdAt.present = `"TRUE`""; $L += "$hdAt.fileName = `"hvdata.vmdk`""
       if ($cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) { $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"' }
       else { Log ("{0}: Windows Server ISO 없음 (config.json iso.winsrv)" -f $h.name) }
       # 안쪽에 Windows 11 VM을 만드는 과제(2022-2 vCLIENT)용 — config.local.json에 iso.winclient가 있으면 두 번째 CD로
       #   안쪽 VM에 클라이언트가 있을 때만 — 없는데 붙이면 CD가 E:를 먼저 차지해 과제의 E: 디스크가 안 생긴다(2023-2 STORAGE)
-      $needClient = @($P.hosts | Where-Object { $_.parent -eq $h.name -and $_.role -eq 'client' }).Count -gt 0
       if ($needClient -and $cfg.iso.winclient -and (Test-Path -LiteralPath $cfg.iso.winclient)) { $L += 'sata0:2.present = "TRUE"'; $L += 'sata0:2.deviceType = "cdrom-image"'; $L += "sata0:2.fileName = `"$($cfg.iso.winclient -replace '/', '\')`""; $L += 'sata0:2.startConnected = "TRUE"' }
     } elseif ($h.template -like 'winsrv*' -and $cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) {
       # 서버 설치 ISO를 CD(D:)에 넣어 둔다 — 경기장처럼 설치 미디어가 남아 있는 상태. 솔루션의 D:\sources\boot.wim·install.wim(2020-2 WDS 등)이 그대로 된다(2026-12-21)
