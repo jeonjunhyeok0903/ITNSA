@@ -65,10 +65,21 @@ function labSh(text) {
     .replace(/^localectl set-keymap (\S+)\s*$/gm, 'localectl set-keymap $1 || { touch /etc/default/keyboard; sed -i "/^XKBLAYOUT=/d" /etc/default/keyboard; echo XKBLAYOUT=\\"$1\\" >> /etc/default/keyboard; }')
     .replace(/^(.*(?:\/etc\/gdm3\/|reconfigure gdm3).*)$/gm, '[ ! -e /etc/gdm3 ] || { $1; }'); // 랩의 GUI 클라이언트는 화면 없음
   if (/>\s*\/etc\/network\/interfaces(\s|$)/.test(t)) t = 'rm -f /etc/network/interfaces.d/wsc\n' + t;
+  // 답안이 설정 파일을 먼저 쓰고 패키지를 설치하면 dpkg가 '내 설정 유지?'를 물음 — 사람이 Enter(유지)를 누르는 것과 같게
+  t = t.replace(/\bapt(?:-get)? install /g, '$&-o Dpkg::Options::=--force-confold ');
+  // 랩이 이미 넣어 둔 주소가 남아 있으면 'Address already assigned'로 networking이 실패함
+  t = t.replace(/systemctl restart networking/g, 'for i in $(awk \'/^iface/ && $2!="lo" {print $2}\' /etc/network/interfaces); do ip addr flush dev $i scope global 2>/dev/null; done; systemctl restart networking');
   return t;
 }
+// 'X && reboot'처럼 끝나는 단계는 X를 실행한 뒤 랩의 재부팅 단계로 (그대로 두면 게스트 에이전트가 끊겨 적용이 멈춤)
+const REBOOT_END = /(^|\n|&&|;)[ \t]*reboot\s*$/;
+function splitReboot(x) {
+  if (x.type !== 'sh' || !REBOOT_END.test(x.text)) return [x];
+  const head = x.text.replace(REBOOT_END, '').trim();
+  return [...(head ? [{ ...x, text: head }] : []), { host: x.host, type: 'reboot' }];
+}
 function steps(md, hosts, secs) {
-  return parse(md, hosts).filter(s => !secs || s.key === '0' || secs.includes(s.key)).flatMap(s => s.steps.map(x =>
+  return parse(md, hosts).filter(s => !secs || s.key === '0' || secs.includes(s.key)).flatMap(s => s.steps.flatMap(splitReboot).map(x =>
     ['sh', 'file', 'reboot', 'manual'].includes(x.type) ? { ...x, ...(x.type === 'sh' ? { text: labSh(x.text) } : {}), title: s.title } : { host: x.host, type: 'manual', title: s.title, text: `${x.type} 단계는 이 랩에서 못 함 (${x.host})` }));
 }
 module.exports = { parseGrade, judge, total, steps, findHost };
