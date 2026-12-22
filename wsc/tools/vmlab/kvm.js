@@ -67,6 +67,9 @@ function labSh(text) {
   if (/>\s*\/etc\/network\/interfaces(\s|$)/.test(t)) t = 'rm -f /etc/network/interfaces.d/wsc\n' + t;
   // 답안이 설정 파일을 먼저 쓰고 패키지를 설치하면 dpkg가 '내 설정 유지?'를 물음 — 사람이 Enter(유지)를 누르는 것과 같게
   t = t.replace(/\bapt(?:-get)? install /g, '$&-o Dpkg::Options::=--force-confold ');
+  // 'dpkg-reconfigure slapd' 대화 창에 사람이 넣는 값(주석)을 debconf에 미리 넣음 — 그대로 두면 관리자 암호가 아무 값이나 됨
+  t = t.replace(/^dpkg-reconfigure slapd[ \t]*#.*?DNS 도메인 (\S+) → 조직 (\S+) → 관리자 암호 (\S+).*$/gm, (m, dom, org, pw) =>
+    `printf 'slapd %s\\n' 'slapd/domain string ${dom}' 'shared/organization string ${org}' 'slapd/password1 password ${pw}' 'slapd/password2 password ${pw}' 'slapd/no_configuration boolean false' 'slapd/move_old_database boolean true' | debconf-set-selections && DEBIAN_FRONTEND=noninteractive dpkg-reconfigure slapd`);
   // 랩이 이미 넣어 둔 주소가 남아 있으면 'Address already assigned'로 networking이 실패함
   t = t.replace(/systemctl restart networking/g, 'for i in $(awk \'/^iface/ && $2!="lo" {print $2}\' /etc/network/interfaces); do ip addr flush dev $i scope global 2>/dev/null; done; systemctl restart networking');
   return t;

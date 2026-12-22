@@ -50,6 +50,11 @@ function parse(md, known, spaced) {
       const sp = [...(spaced || [])].sort((x, y) => y.length - x.length), keep = [];
       const h2 = sp.reduce((s, n) => s.replace(new RegExp(`(^|[,·/]\\s*)${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s*([,·/]|$))`, 'gi'), (x, p) => `${p}\u0001${keep.push(n) - 1}`), head);
       const toks = h2.split(/[,·/]|\s+/).map(s => s.trim()).filter(Boolean);
+      // "공통 기본 설정 — 모든 Linux 호스트"처럼 장비 이름 대신 전체를 가리키는 제목("SERVER를 뺀 모든 장비"의 SERVER는 뺌)
+      if (known && /모든\s*(Linux\s*|리눅스\s*)?(호스트|장비)/i.test(m[1]) && !toks.some(t => t[0] === '\u0001' || isHost(t))) {
+        const ex = ((/^(.+?)\s*(?:을|를)\s*(?:뺀|제외한)\s*모든/.exec(m[1]) || [])[1] || '').split(/[,·\/\s]+/).map(x => x.toLowerCase());
+        toks.splice(0, toks.length, ...known.filter(k => !ex.includes(k.toLowerCase())));
+      }
       const hs = []; for (const t of toks) { if (t[0] === '\u0001') hs.push(keep[+t.slice(1)]); else if (isHost(t)) hs.push(canon(t)); else if (hs.length) break; }
       if (hs.length) hosts = hs; else if (/모든 Windows (호스트|장비)/.test(m[1])) hosts = [WIN]; else if (/^####/.test(l)) hosts = []; // 장비 아닌 #### 제목이면 장비 지정 해제
       at = m[1]; near = null; pendingPath = null; continue;
