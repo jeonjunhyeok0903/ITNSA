@@ -125,7 +125,7 @@ const hostSplit = source.endsWith('.md') ? /^#{2,3}\s*[A-Z]\.\s*/m : /^\s{0,4}[A
 for (const part of text.split(hostSplit).slice(1)) {
   const nm = (part.match(/^([\w-]+)/) || [])[1]; if (!nm) continue;
   const body = source.endsWith('.md') ? part.split(/^## /m)[0] : part.split(/^\s{0,4}\d\.\s/m)[0];
-  if (/디스크를\s*(디바이스에\s*)?추가|디스크\s*추가/.test(body)) { const h = hosts.find(x => x.name.toLowerCase() === nm.toLowerCase()); if (h) h.disks = Math.max(h.disks, 1); }
+  if (/디스크를\s*(디바이스에\s*)?추가|디스크\s*추가/.test(body)) { const h = hosts.find(x => x.name.toLowerCase() === nm.toLowerCase()); if (h) { h.disks = Math.max(h.disks, 1); const g = body.match(/(\d+)\s*GB의?\s*(?:새로운\s*|새\s*)?(?:하드\s*)?디스크/); if (g && !h.diskGB) h.diskGB = +g[1]; } }   // "200GB의 새로운 디스크를 추가" → 크기도(2020-2 STORAGE, 채점이 크기를 본다)
 }
 
 // 구성표 Note가 "Hyper-V VM"인 장비(2024-2 STG1·STG2) = 다른 VM 안의 Hyper-V에 만드는 VM → VMware로 복제하지 않는다(template: hyperv, parent)
@@ -141,6 +141,9 @@ if (nested.length) {
     par.hv = { memGB: 8 + 4 * nested.length, cpu: 4 };
   } else console.warn('⚠ Hyper-V VM(' + nested.map(h => h.name).join(', ') + ')을 만들 장비를 못 찾음 — VMware VM으로 만듭니다');
 }
+
+// "ROAD-CA와 ROAD-CA2에 각각 10GB 하드디스크를 3개씩 추가" → 앞에 이름이 나온 장비들의 추가 디스크 수·크기(2021-2 S2D — 기본 4GB로는 풀을 못 만든다)
+{ const flat = text.replace(/\s+/g, ' '); for (const m of flat.matchAll(/(\d+)\s*GB\s*(?:의\s*)?하드\s*디스크를\s*(\d+)\s*개씩?\s*추가/g)) { let pre = flat.slice(Math.max(0, m.index - 80), m.index); const cut = [...pre.matchAll(/(?:\d\)|다\.|\))\s/g)].pop(); if (cut) pre = pre.slice(cut.index + cut[0].length); /* 같은 문장 안의 이름만(앞 제목 "(STORAGE, STG1, STG2)" 제외) */ for (const h of hosts) if (new RegExp('(^|[^A-Za-z0-9-])' + h.name.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])', 'i').test(pre)) { h.disks = Math.max(h.disks || 0, +m[2]); h.diskGB = h.diskGB || +m[1]; } } }
 
 // ── 4. 구간·게이트웨이 ──
 const segs = new Map();
@@ -189,6 +192,33 @@ for (const h of hosts) {
     if (r) { n.gw4 = r.nics.find(m => m.net === n.net).ip4[0].split('/')[0]; break; } // 기본 게이트웨이는 하나만
   }
 }
+// Windows 라우터의 기본 게이트웨이: 안쪽(사설) 구간이 있는 라우터가 바깥(공인) 구간에서 만나는, 바깥 구간만 가진 장비(ISP 등)
+//   둘 이상이면 어느 쪽인지 과제마다 달라 경고만 낸다. Linux 라우터는 모범답안이 /etc/network/interfaces·ip route로 직접 넣으므로 손대지 않는다
+const priv = net => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(net || '');
+for (const h of hosts) {
+  if (h.role !== 'router' || !/^winsrv/.test(h.template) || !h.nics.some(n => priv(n.net))) continue;
+  const up = h.nics.filter(n => n.net && !priv(n.net)).flatMap(n => hosts
+    .filter(o => o !== h && (o.role === 'router' || /^(ISP|INET|INTERNET)/i.test(o.name)) && o.nics.some(m => m.net === n.net) && !o.nics.some(m => priv(m.net)))
+    .map(o => ({ n, ip: o.nics.find(m => m.net === n.net).ip4[0] }))).filter(x => x.ip);
+  if (up.length === 1) up[0].n.gw4 = up[0].ip.split('/')[0];
+  else if (up.length) warnings.push(`${h.name}: 기본 게이트웨이 후보가 ${up.length}개(${up.map(x => x.ip.split('/')[0]).join(', ')}) → 계획.json 의 그 NIC에 gw4 를 직접 적으세요`);
+}
+// 모범답안의 주소 표(2과제) → 랜카드 이름(Ethernet0…)·기본 게이트웨이를 답안과 똑같이. 표에 없는 NIC은 남은 번호를 차례로
+{
+  const f = (section || 1) === 2 && find(/^모범답안.*\.md$/), md = f ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
+  if (/\bEthernet\d\b/.test(md)) {
+    const T = require('./answer.js').nicTable(md);
+    for (const h of hosts) {
+      for (const n of h.nics) {
+        const t = T[(n.ip4 && n.ip4[0] || '').split('/')[0]]; if (!t) continue;
+        n.name = t.name;
+        if (t.gw) n.gw4 = t.gw; else if (t.gw === null) delete n.gw4;
+        if (t.gw !== undefined) for (let i = warnings.length; i--;) if (warnings[i].startsWith(`${h.name}: 기본 게이트웨이 후보`)) warnings.splice(i, 1);
+      }
+      let k = 0; for (const n of h.nics) if (!n.name) { while (h.nics.some(x => x.name === `Ethernet${k}`)) k++; n.name = `Ethernet${k}`; }
+    }
+  }
+}
 // IPv6 기본 게이트웨이: 같은 /64에 IPv6가 있는 라우터
 const p64 = a => a.split('/')[0].toLowerCase().split(':').slice(0, 4).join(':');
 for (const h of hosts) {
@@ -201,11 +231,40 @@ for (const h of hosts) {
 }
 for (const s of segs.values()) if (s.members.length < 2) warnings.push(`구간 ${s.net}: 장비가 ${s.members.join('')} 하나뿐 (상대 장비가 과제지 표에 없거나 외부 연결)`);
 // AD 도메인(2과제): 도메인 가입 뒤 로컬 Administrator가 비활성화되면 vmlab이 <NETBIOS>\Administrator 로 다시 시도
-const adDomain = ((text.match(/포레스트\s*"([A-Za-z0-9.-]+)"/) || text.match(/"([A-Za-z0-9-]+\.[A-Za-z0-9.-]+)"\s*도메인에\s*등록/) || [])[1] || '').toLowerCase();
+// 장비마다 어느 도메인에 들어가는지: 자식 도메인·다른 포리스트 장비는 그 도메인의 관리자로 들어가야 한다(계획.json 장비의 adDomain)
+const domOf = {}, roots = [];
+{
+  const FQ = '[\\w-]+(?:\\.[\\w-]+)*\\.[A-Za-z][\\w-]+', set = (n, d) => { const h = hosts.find(x => x.name.toLowerCase() === n.toLowerCase()); if (h && !domOf[h.name]) domOf[h.name] = d.toLowerCase(); };
+  const word = n => new RegExp(`(?<![\\w.-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-]|\\.[A-Za-z])`, 'i');
+  const names = s => hosts.filter(h => word(h.name).test(s)).map(h => h.name);
+  // 모범답안의 승격·가입 명령(장비마다 정확함)
+  const ansF = find(/^모범답안.*\.md$/);
+  if (ansF && (section || 1) === 2) for (const s of require('./answer.js').parse(fs.readFileSync(path.join(dir, ansF), 'utf8'), hosts.map(h => h.name)).flatMap(x => x.steps)) {
+    if (s.type !== 'ps' || !s.host) continue;
+    const t = s.text.replace(/`\s*\n/g, ' '), v = (k, l) => (l.match(new RegExp(`-${k}\\s+["']?([\\w.-]+)`)) || [])[1];
+    for (const l of t.split('\n')) {
+      if (/^\s*#/.test(l)) continue;
+      if (/\bInstall-ADDSForest\b/.test(l) && v('DomainName', l)) { set(s.host, v('DomainName', l)); roots.push(v('DomainName', l).toLowerCase()); }
+      else if (/\bInstall-ADDSDomain\b/.test(l) && v('NewDomainName', l)) { const n = v('NewDomainName', l), p = v('ParentDomainName', l); set(s.host, n.includes('.') || !p ? n : `${n}.${p}`); }
+      else if (/\b(Install-ADDSDomainController|Add-Computer)\b/.test(l) && v('DomainName', l)) set(s.host, v('DomainName', l));
+    }
+  }
+  // 과제지 문장: `A, B 디바이스를 "x.y" 도메인에 가입/등록`, `"x.y" 자식 도메인을 생성하고 A 디바이스를`, `Lyon 네트워크에 위치하는 …를 "x.y" 도메인에 등록`
+  if ((section || 1) === 2) for (const l of text.split('\n')) {
+    let m;
+    if ((m = l.match(new RegExp(`^(.*?)["“'‘]?(${FQ})["”'’]?\\s*도메인에\\s*(?:가입|등록)(?!된|하지|시키지)`)))) {
+      for (const n of names(m[1])) set(n, m[2]);
+      const z = m[1].match(/([A-Za-z][\w-]*)\s*네트워크에\s*위치하는/), r = z && hosts.find(h => h.role === 'router' && h.name.toLowerCase().startsWith(z[1].toLowerCase()));
+      if (r) { const inn = r.nics.filter(n => priv(n.net)).map(n => n.net); for (const h of hosts) if (h === r || h.nics.some(n => inn.includes(n.net))) set(h.name, m[2]); }
+    }
+    if ((m = l.match(new RegExp(`["“]?(${FQ})["”]?\\s*자식\\s*도메인을\\s*(?:생성|구성)하고\\s*(.*)$`)))) for (const n of names(m[2])) set(n, m[1]);
+  }
+}
+const adDomain = (roots[0] || (text.match(/포레스트\s*"([A-Za-z0-9.-]+)"/) || text.match(/"([A-Za-z0-9-]+\.[A-Za-z0-9.-]+)"\s*도메인에\s*등록/) || [])[1] || Object.values(domOf)[0] || '').toLowerCase();
 const plan = {
   _설명: '이 파일을 고친 뒤 lab.ps1 로 실행합니다. template: ' + Object.keys(cfg.templates).join(' | ') + ' | cml(3과제 Cisco — 만들지 않음) | hyperv(parent 장비의 Hyper-V 안에 만듦) | skip',
   task: taskId, section, source: path.join(dir, source), created: new Date().toISOString().slice(0, 19),
-  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.parent ? { parent: h.parent } : {}), ...(h.hv ? { hv: h.hv } : {}), ...(h.disks ? { disks: h.disks } : {}), ...(h.diskGB ? { diskGB: h.diskGB } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
+  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.parent ? { parent: h.parent } : {}), ...(domOf[h.name] && domOf[h.name] !== adDomain ? { adDomain: domOf[h.name] } : {}), ...(h.hv ? { hv: h.hv } : {}), ...(h.disks ? { disks: h.disks } : {}), ...(h.diskGB ? { diskGB: h.diskGB } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.name ? { name: n.name } : {}, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
   segments: [...segs.values()],
   ...(adDomain ? { adDomain } : {}),
   warnings,
@@ -217,5 +276,5 @@ fs.writeFileSync(outF, JSON.stringify(plan, null, 2), 'utf8');
 const mem = { 'debian-cli': 2, 'debian-gui': 2, 'winsrv-gui': 2, 'winsrv-cli': 2, 'win-client': 4 };
 const vms = plan.hosts.filter(h => cfg.templates[h.template]);
 console.log(`계획: ${path.relative(process.cwd(), outF)}  (제${section}과제 ${taskId}, VM ${vms.length}대, 구간 ${plan.segments.length}개, 메모리 약 ${vms.reduce((s, h) => s + (h.hv ? h.hv.memGB : mem[h.template]), 0)}GB)`);
-for (const h of plan.hosts) console.log(`  ${h.name.padEnd(14)} ${h.template.padEnd(11)} ${h.nics.map(n => (n.ip4 ? n.ip4.join(',') : 'DHCP @' + n.net) + (n.gw4 ? ' gw ' + n.gw4 : '')).join(' | ')}`);
+for (const h of plan.hosts) console.log(`  ${h.name.padEnd(14)} ${h.template.padEnd(11)} ${h.adDomain ? `[${h.adDomain}] ` : ''}${h.nics.map(n => (n.name && h.nics.length > 1 ? n.name + ' ' : '') + (n.ip4 ? n.ip4.join(',') : 'DHCP @' + n.net) + (n.gw4 ? ' gw ' + n.gw4 : '')).join(' | ')}`);
 if (warnings.length) console.log('⚠ ' + warnings.join('\n⚠ '));

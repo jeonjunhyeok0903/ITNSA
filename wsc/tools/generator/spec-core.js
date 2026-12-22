@@ -309,7 +309,8 @@
     const L = [];
     if (dev) L.push(`# 장비: ${dev}`);
     const sl = part.lines.filter(x => x.k === 'cmd').reduce((a, x) => a + [...x.t.matchAll(/\bsleep (\d+)/g)].reduce((b, m) => b + +m[1], 0), 0);
-    if (sl >= 5) L.push(`# 시간: ${sl + 40}`);
+    const slow = part.lines.some(x => x.k === 'cmd' && /\bansible-playbook\b/.test(x.t)); // 플레이북은 몇 분 걸린다(기본 20초면 중간에 끊김)
+    if (sl >= 5 || slow) L.push(`# 시간: ${Math.max(sl + 40, slow ? 600 : 0)}`);
     const byHand = part.lines.some(x => x.k === 'man' || x.k === 'note'); // 사람이 보는 부분에는 보기 출력도 적는다
     for (const x of part.lines) {
       const t = tx(x.t);

@@ -8,6 +8,7 @@ function NestedWrap([string]$vm, [string]$scriptF, [string]$outF, [string[]]$use
 `$ProgressPreference = 'SilentlyContinue'
 Remove-Item '$outF' -ErrorAction Ignore
 `$pw = ConvertTo-SecureString '$pw' -AsPlainText -Force
+if (-not (Get-VM '$vm' -ErrorAction Ignore)) { exit 1 }   # 그 VM이 아직 없다(만드는 단계가 실패 등) → 15분 기다리지 않는다
 if ((Get-VM '$vm' -ErrorAction Ignore).State -ne 'Running') { Start-VM '$vm' -ErrorAction Ignore }
 `$s = `$null; `$t0 = Get-Date
 while (-not `$s -and ((Get-Date) - `$t0).TotalSeconds -lt 900) {
