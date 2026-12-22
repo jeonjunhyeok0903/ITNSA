@@ -1,0 +1,967 @@
+{
+  "format": "cm-quiz",
+  "version": 1,
+  "topics": [
+    { "id": "template", "label": "Template", "order": 1, "summary": "Debian 설치 · VMware 템플릿 · DVD 저장소" },
+    { "id": "basic", "label": "Basic Configuration", "order": 2, "summary": "hostname · IP · DNS · SSH · forwarding" },
+    { "id": "fw-nat", "label": "FW & NAT", "order": 3, "summary": "nftables 방화벽 · DNAT · SNAT" },
+    { "id": "ca", "label": "CA", "order": 4, "summary": "openssl 인증서 · CA 신뢰 등록" }
+  ],
+  "topology": {
+    "default": {
+      "EXT_IF": "ens33", "INT_IF": "ens37", "DMZ_IF": "ens38", "SRV_IF": "ens33",
+      "FW_EXT_IP": "1.1.1.254", "EXT_IP": "1.1.1.10", "EXT_NET": "1.1.1.0/24",
+      "FW_INT_IP": "172.16.10.254", "INT_IP": "172.16.10.10", "INT_NET": "172.16.10.0/24",
+      "FW_DMZ_IP": "172.16.20.254", "DMZ_IP": "172.16.20.10", "DMZ_NET": "172.16.20.0/24",
+      "FW_HOST": "fw", "INT_HOST": "int-srv", "DMZ_HOST": "dmz-srv", "DOMAIN": "itnsa.com",
+      "FW_FQDN": "fw.itnsa.com", "INT_FQDN": "int-srv.itnsa.com", "DMZ_FQDN": "dmz-srv.itnsa.com", "EXT_FQDN": "ext.worldskills.org"
+    },
+    "variants": [
+      [
+        { "EXT_IF": "ens33", "INT_IF": "ens37", "DMZ_IF": "ens38", "SRV_IF": "ens33" },
+        { "EXT_IF": "ens192", "INT_IF": "ens224", "DMZ_IF": "ens256", "SRV_IF": "ens192" },
+        { "EXT_IF": "enp1s0", "INT_IF": "enp2s0", "DMZ_IF": "enp3s0", "SRV_IF": "enp1s0" }
+      ],
+      [
+        { "FW_EXT_IP": "1.1.1.254", "EXT_IP": "1.1.1.10", "EXT_NET": "1.1.1.0/24" },
+        { "FW_EXT_IP": "203.0.113.254", "EXT_IP": "203.0.113.10", "EXT_NET": "203.0.113.0/24" },
+        { "FW_EXT_IP": "100.64.1.254", "EXT_IP": "100.64.1.10", "EXT_NET": "100.64.1.0/24" }
+      ],
+      [
+        { "FW_INT_IP": "172.16.10.254", "INT_IP": "172.16.10.10", "INT_NET": "172.16.10.0/24" },
+        { "FW_INT_IP": "10.1.10.254", "INT_IP": "10.1.10.10", "INT_NET": "10.1.10.0/24" },
+        { "FW_INT_IP": "192.168.10.254", "INT_IP": "192.168.10.10", "INT_NET": "192.168.10.0/24" }
+      ],
+      [
+        { "FW_DMZ_IP": "172.16.20.254", "DMZ_IP": "172.16.20.10", "DMZ_NET": "172.16.20.0/24" },
+        { "FW_DMZ_IP": "10.1.20.254", "DMZ_IP": "10.1.20.10", "DMZ_NET": "10.1.20.0/24" },
+        { "FW_DMZ_IP": "192.168.20.254", "DMZ_IP": "192.168.20.10", "DMZ_NET": "192.168.20.0/24" }
+      ],
+      [
+        { "DOMAIN": "itnsa.com", "FW_FQDN": "fw.itnsa.com", "INT_FQDN": "int-srv.itnsa.com", "DMZ_FQDN": "dmz-srv.itnsa.com" },
+        { "DOMAIN": "skill39.net", "FW_FQDN": "fw.skill39.net", "INT_FQDN": "int-srv.skill39.net", "DMZ_FQDN": "dmz-srv.skill39.net" },
+        { "DOMAIN": "wsc2027.kr", "FW_FQDN": "fw.wsc2027.kr", "INT_FQDN": "int-srv.wsc2027.kr", "DMZ_FQDN": "dmz-srv.wsc2027.kr" }
+      ]
+    ]
+  },
+  "questions": [
+    {
+      "id": "fwnat-001", "topic": "fw-nat", "type": "write", "difficulty": "basic",
+      "prompt": "fw의 `table ip nat` prerouting chain에 넣을 규칙 한 줄을 쓰세요.\n외부({{EXT_IF}})에서 TCP {{PORT}}번 포트로 들어오면 dmz-srv({{DMZ_IP}})로 넘깁니다(포트 포워딩).",
+      "variables": { "PORT": ["80", "443", "8080"] },
+      "answers": [
+        "iif {{EXT_IF}} tcp dport {{PORT}} dnat to {{DMZ_IP}}",
+        "iifname \"{{EXT_IF}}\" tcp dport {{PORT}} dnat to {{DMZ_IP}}",
+        "iifname {{EXT_IF}} tcp dport {{PORT}} dnat to {{DMZ_IP}}",
+        "ip daddr {{FW_EXT_IP}} tcp dport {{PORT}} dnat to {{DMZ_IP}}",
+        "iif {{EXT_IF}} ip daddr {{FW_EXT_IP}} tcp dport {{PORT}} dnat to {{DMZ_IP}}",
+        "iifname \"{{EXT_IF}}\" ip daddr {{FW_EXT_IP}} tcp dport {{PORT}} dnat to {{DMZ_IP}}",
+        "iif {{EXT_IF}} tcp dport {{PORT}} dnat to {{DMZ_IP}}:{{PORT}}",
+        "iifname \"{{EXT_IF}}\" tcp dport {{PORT}} dnat to {{DMZ_IP}}:{{PORT}}"
+      ],
+      "keywords": ["dnat", "{{DMZ_IP}}", "{{PORT}}"],
+      "explanation": {
+        "model": "iif {{EXT_IF}} tcp dport {{PORT}} dnat to {{DMZ_IP}}",
+        "lines": [
+          "iif {{EXT_IF}} → 외부 NIC로 들어온 패킷만 (iifname \"{{EXT_IF}}\"도 같음)",
+          "tcp dport {{PORT}} → 목적지 포트가 {{PORT}}인 TCP",
+          "dnat to {{DMZ_IP}} → 목적지 주소를 dmz-srv로 바꿈. 포트를 안 쓰면 그대로({{PORT}}) 둠"
+        ],
+        "pitfalls": [
+          "DNAT만 넣으면 안 됩니다. forward chain이 policy drop이면 짝이 되는 허용 규칙이 필요합니다.",
+          "이 줄은 type nat hook prerouting priority dstnat chain 안에 있어야 합니다.",
+          "table inet nat에 넣으면 주소 종류를 밝혀 dnat ip to {{DMZ_IP}}로 써야 합니다."
+        ],
+        "verify": [
+          "nft list chain ip nat prerouting → 위 줄이 보임",
+          "ext에서 curl http://{{FW_EXT_IP}}:{{PORT}} 또는 해당 서비스 접속 → dmz-srv의 응답"
+        ],
+        "help": ["man nft → /NAT STATEMENTS", "man nft → /CHAINS (hook·priority 표)"]
+      },
+      "tags": ["dnat", "prerouting"]
+    },
+    {
+      "id": "fwnat-002", "topic": "fw-nat", "type": "write", "difficulty": "real",
+      "prompt": "fwnat-001처럼 외부({{EXT_IF}}) TCP {{PORT}}번 포트를 dmz-srv({{DMZ_IP}})로 DNAT했습니다.\nforward chain이 policy drop일 때, 이 접속을 통과시키는 forward 규칙 한 줄을 쓰세요.",
+      "variables": { "PORT": ["80", "443", "8080"] },
+      "answers": [
+        "iif {{EXT_IF}} ip daddr {{DMZ_IP}} tcp dport {{PORT}} accept",
+        "iifname \"{{EXT_IF}}\" ip daddr {{DMZ_IP}} tcp dport {{PORT}} accept",
+        "iifname {{EXT_IF}} ip daddr {{DMZ_IP}} tcp dport {{PORT}} accept",
+        "iif {{EXT_IF}} oif {{DMZ_IF}} ip daddr {{DMZ_IP}} tcp dport {{PORT}} accept",
+        "iifname \"{{EXT_IF}}\" oifname \"{{DMZ_IF}}\" ip daddr {{DMZ_IP}} tcp dport {{PORT}} accept",
+        "ip daddr {{DMZ_IP}} tcp dport {{PORT}} accept"
+      ],
+      "wrong": [
+        { "answer": "iif {{EXT_IF}} ip daddr {{FW_EXT_IP}} tcp dport {{PORT}} accept", "why": "prerouting(DNAT)이 forward보다 먼저 지나가서, forward에서는 이미 바뀐 주소 {{DMZ_IP}}가 보입니다. {{FW_EXT_IP}}로는 걸리지 않습니다." },
+        { "answer": "iifname \"{{EXT_IF}}\" ip daddr {{FW_EXT_IP}} tcp dport {{PORT}} accept", "why": "prerouting(DNAT)이 forward보다 먼저 지나가서, forward에서는 이미 바뀐 주소 {{DMZ_IP}}가 보입니다. {{FW_EXT_IP}}로는 걸리지 않습니다." }
+      ],
+      "keywords": ["{{DMZ_IP}}", "{{PORT}}", "accept"],
+      "explanation": {
+        "model": "iif {{EXT_IF}} ip daddr {{DMZ_IP}} tcp dport {{PORT}} accept",
+        "lines": [
+          "ip daddr {{DMZ_IP}} → DNAT 뒤의 목적지(dmz-srv)",
+          "tcp dport {{PORT}} → 포트를 바꾸지 않았으니 그대로 {{PORT}}",
+          "accept → 첫 패킷 통과. 답장은 ct state established,related accept가 통과시킴"
+        ],
+        "pitfalls": [
+          "{{FW_EXT_IP}}(fw 바깥 주소)를 쓰면 오답입니다. 패킷은 prerouting → forward 순서로 지나가고, DNAT은 prerouting에서 이미 끝났습니다.",
+          "dnat to {{DMZ_IP}}:8080처럼 포트도 바꿨다면 forward에는 바뀐 포트를 씁니다.",
+          "ct status dnat accept도 DNAT된 연결을 모두 통과시키는 방법이지만, 과제가 특정 서비스만 열라고 하면 위처럼 좁게 씁니다."
+        ],
+        "verify": ["nft list chain inet filter forward", "ext에서 접속이 되고, nft list ruleset의 카운터(counter를 붙였다면)가 오름"],
+        "help": ["man nft → /CHAINS (priority dstnat < filter 순서)", "man nft → /NAT STATEMENTS"]
+      },
+      "tags": ["dnat", "forward"]
+    },
+    {
+      "id": "fwnat-003", "topic": "fw-nat", "type": "write", "difficulty": "basic",
+      "prompt": "내부·DMZ에서 외부({{EXT_IF}}, fw 주소 {{FW_EXT_IP}})로 나갈 때 출발지를 fw 주소로 바꾸는 규칙 한 줄을 쓰세요. (`table ip nat` postrouting chain 안)",
+      "answers": [
+        "oif {{EXT_IF}} masquerade",
+        "oifname \"{{EXT_IF}}\" masquerade",
+        "oifname {{EXT_IF}} masquerade",
+        "oif {{EXT_IF}} snat to {{FW_EXT_IP}}",
+        "oifname \"{{EXT_IF}}\" snat to {{FW_EXT_IP}}",
+        "oifname {{EXT_IF}} snat to {{FW_EXT_IP}}"
+      ],
+      "keywords": ["{{EXT_IF}}"],
+      "explanation": {
+        "model": "oif {{EXT_IF}} masquerade",
+        "lines": [
+          "oif {{EXT_IF}} → 외부 NIC로 나가는 패킷만",
+          "masquerade → 나가는 NIC의 주소로 출발지를 바꿈",
+          "snat to {{FW_EXT_IP}} → 주소를 직접 적는 방법. 결과는 같음"
+        ],
+        "pitfalls": [
+          "oif를 빼면 내부끼리 오가는 패킷까지 주소가 바뀝니다.",
+          "postrouting chain(type nat hook postrouting priority srcnat)에 넣어야 합니다. prerouting에는 SNAT을 쓸 수 없습니다.",
+          "ip_forward가 0이면 SNAT을 넣어도 외부로 나가지 않습니다."
+        ],
+        "verify": ["int-srv에서 ping {{EXT_IP}} → 응답", "ext에서 tcpdump -ni {{EXT_IF}} icmp → 출발지가 {{FW_EXT_IP}}"],
+        "help": ["man nft → /NAT STATEMENTS (masquerade, snat)"]
+      },
+      "tags": ["snat", "masquerade", "postrouting"]
+    },
+    {
+      "id": "fwnat-004", "topic": "fw-nat", "type": "blank", "difficulty": "basic",
+      "prompt": "DNAT을 넣을 chain의 첫 줄을 채우세요.\n`type nat hook ___ priority ___;`",
+      "blanks": [["prerouting"], ["dstnat", "-100"]],
+      "explanation": {
+        "model": "type nat hook prerouting priority dstnat;",
+        "lines": ["hook prerouting → 라우팅 결정 전, 목적지를 바꿔야 바뀐 곳으로 길을 찾음", "priority dstnat → 숫자로는 -100 (filter 0보다 먼저)"],
+        "pitfalls": ["SNAT은 반대로 hook postrouting priority srcnat(100)입니다.", "끝의 세미콜론(;)을 빼면 다음 policy와 붙어 문법 오류가 납니다."],
+        "verify": ["nft list chain ip nat prerouting → type nat hook prerouting priority dstnat; policy accept;"],
+        "help": ["man nft → /CHAINS (Standard priority names 표)"]
+      },
+      "tags": ["dnat", "chain"]
+    },
+    {
+      "id": "fwnat-004b", "topic": "fw-nat", "type": "blank", "difficulty": "basic",
+      "prompt": "SNAT(masquerade)을 넣을 chain의 첫 줄을 채우세요.\n`type nat hook ___ priority ___;`",
+      "blanks": [["postrouting"], ["srcnat", "100"]],
+      "explanation": {
+        "model": "type nat hook postrouting priority srcnat;",
+        "lines": ["hook postrouting → 나가는 NIC가 정해진 뒤, 출발지를 바꿈", "priority srcnat → 숫자로는 100"],
+        "pitfalls": ["DNAT은 hook prerouting priority dstnat(-100)입니다."],
+        "verify": ["nft list chain ip nat postrouting"],
+        "help": ["man nft → /CHAINS (Standard priority names 표)"]
+      },
+      "tags": ["snat", "chain"]
+    },
+    {
+      "id": "fwnat-005", "topic": "fw-nat", "type": "choice", "difficulty": "basic",
+      "prompt": "input chain이 policy drop입니다. fw가 밖으로 보낸 요청의 답장(예: apt, ping 응답)을 통과시키는 줄은?",
+      "choices": ["ct state established,related accept", "ct state new accept", "ct state invalid accept", "tcp flags syn accept"],
+      "answer": "ct state established,related accept",
+      "explanation": {
+        "model": "ct state established,related accept",
+        "lines": ["ct state → 연결 추적(conntrack) 상태", "established → 이미 오간 연결의 패킷(답장 포함)", "related → 기존 연결에 딸린 패킷(ICMP 오류, FTP 데이터 등)"],
+        "pitfalls": ["이 줄이 없으면 fw에서 나간 요청의 답장도 policy drop에 막힙니다.", "보통 chain의 맨 위에 둡니다. 아래에 drop 규칙이 있어도 답장은 먼저 통과합니다."],
+        "verify": ["fw에서 ping {{EXT_IP}} → 응답이 옴", "conntrack 패키지가 있으면 conntrack -L로 연결 목록 확인"],
+        "help": ["man nft → /CONNTRACK EXPRESSIONS"]
+      },
+      "tags": ["ct", "input"]
+    },
+    {
+      "id": "fwnat-006", "topic": "fw-nat", "type": "predict", "difficulty": "real",
+      "prompt": "ext({{EXT_IP}})가 fw({{FW_EXT_IP}})에 SSH(TCP 22)로 처음 접속합니다. 이 패킷은?",
+      "context": "table inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n        ct state established,related accept      # 규칙 1\n        iif { lo, {{INT_IF}}, {{DMZ_IF}} } accept   # 규칙 2\n    }\n}",
+      "predict": [
+        { "label": "지나는 chain (filter)", "choices": ["input", "forward", "output"], "answer": "input" },
+        { "label": "걸리는 규칙", "choices": ["규칙 1", "규칙 2", "어느 줄에도 안 걸림 → policy"], "answer": "어느 줄에도 안 걸림 → policy" },
+        { "label": "결과", "choices": ["통과", "차단"], "answer": "차단" }
+      ],
+      "explanation": {
+        "model": "input → 어느 줄에도 안 걸림 → policy drop → 차단",
+        "lines": ["목적지가 fw 자신이라 input chain을 지남", "첫 패킷이라 ct state는 new → 규칙 1에 안 걸림", "들어온 NIC가 {{EXT_IF}} → 규칙 2의 집합에 없음", "끝까지 안 걸리면 policy drop"],
+        "pitfalls": ["외부에서 SSH를 열려면 iif {{EXT_IF}} tcp dport 22 accept 같은 줄이 따로 있어야 합니다."],
+        "verify": ["ext에서 ssh root@{{FW_EXT_IP}} → 응답 없이 시간 초과"],
+        "help": ["man nft → /CHAINS (policy)"]
+      },
+      "tags": ["input", "policy", "predict"]
+    },
+    {
+      "id": "fwnat-006b", "topic": "fw-nat", "type": "predict", "difficulty": "real",
+      "prompt": "int-srv({{INT_IP}})가 fw({{FW_INT_IP}})에 SSH(TCP 22)로 처음 접속합니다. 이 패킷은?",
+      "context": "table inet filter {\n    chain input {\n        type filter hook input priority filter; policy drop;\n        ct state established,related accept      # 규칙 1\n        iif { lo, {{INT_IF}}, {{DMZ_IF}} } accept   # 규칙 2\n    }\n}",
+      "predict": [
+        { "label": "지나는 chain (filter)", "choices": ["input", "forward", "output"], "answer": "input" },
+        { "label": "걸리는 규칙", "choices": ["규칙 1", "규칙 2", "어느 줄에도 안 걸림 → policy"], "answer": "규칙 2" },
+        { "label": "결과", "choices": ["통과", "차단"], "answer": "통과" }
+      ],
+      "explanation": {
+        "model": "input → 규칙 2 → 통과",
+        "lines": ["목적지가 fw 자신 → input", "첫 패킷(new) → 규칙 1은 안 걸림", "들어온 NIC {{INT_IF}}가 집합 { lo, {{INT_IF}}, {{DMZ_IF}} }에 있음 → 규칙 2에서 accept", "다음 패킷부터는 established라 규칙 1에서 통과"],
+        "pitfalls": ["iif 집합의 NIC 이름이 실제와 다르면 nft -f가 실패합니다(iif는 불러올 때 NIC를 찾음)."],
+        "verify": ["int-srv에서 ssh root@{{FW_INT_IP}} → 암호 묻는 화면"],
+        "help": ["man nft → /META EXPRESSIONS (iif, iifname)"]
+      },
+      "tags": ["input", "predict"]
+    },
+    {
+      "id": "fwnat-007", "topic": "fw-nat", "type": "predict", "difficulty": "real",
+      "prompt": "dmz-srv({{DMZ_IP}})에서 int-srv({{INT_IP}})로 ping을 보냅니다. 이 패킷은?",
+      "context": "table inet filter {\n    chain forward {\n        type filter hook forward priority filter; policy drop;\n        ct state established,related accept                       # 규칙 1\n        iif {{DMZ_IF}} ip daddr {{INT_IP}} tcp dport 53 accept   # 규칙 2\n        iif {{DMZ_IF}} ip daddr {{INT_IP}} udp dport 53 accept   # 규칙 3\n    }\n}",
+      "predict": [
+        { "label": "지나는 chain (filter)", "choices": ["input", "forward", "output"], "answer": "forward" },
+        { "label": "걸리는 규칙", "choices": ["규칙 1", "규칙 2", "규칙 3", "어느 줄에도 안 걸림 → policy"], "answer": "어느 줄에도 안 걸림 → policy" },
+        { "label": "결과", "choices": ["통과", "차단"], "answer": "차단" }
+      ],
+      "explanation": {
+        "model": "forward → 어느 줄에도 안 걸림 → policy drop → 차단",
+        "lines": ["목적지가 fw가 아닌 다른 장비 → forward", "ICMP에는 포트가 없어서 tcp dport 53·udp dport 53 규칙에 안 걸림", "첫 ping이라 ct state new → 규칙 1도 아님"],
+        "pitfalls": ["DNS만 열었다면 ping이 안 되는 것이 맞습니다. ping 확인이 필요하면 icmp type echo-request accept를 따로 넣습니다."],
+        "verify": ["dmz-srv에서 ping -c 2 {{INT_IP}} → 응답 없음", "dmz-srv에서 dig @{{INT_IP}} {{INT_FQDN}} → 응답 있음"],
+        "help": ["man nft → /ICMP HEADER EXPRESSION"]
+      },
+      "tags": ["forward", "icmp", "predict"]
+    },
+    {
+      "id": "fwnat-008", "topic": "fw-nat", "type": "order", "difficulty": "basic",
+      "prompt": "fw에 nftables 방화벽을 처음 적용하는 순서대로 놓으세요.",
+      "choices": ["apt install nftables", "vim /etc/nftables.conf", "systemctl enable --now nftables", "nft list ruleset"],
+      "explanation": {
+        "model": "apt install nftables → vim /etc/nftables.conf → systemctl enable --now nftables → nft list ruleset",
+        "lines": ["설치 → 규칙 파일 작성 → 부팅 때도 켜지게 + 지금 켜기 → 적용된 규칙 확인"],
+        "pitfalls": ["enable만 하면 재부팅 전까지 적용되지 않습니다. --now를 붙입니다.", "파일을 고치기 전에 켜면 기본 파일(규칙 없음)이 적용됩니다. 고친 뒤 restart가 필요합니다."],
+        "verify": ["systemctl is-enabled nftables → enabled", "nft list ruleset → 작성한 table들"],
+        "help": ["cat /etc/nftables.conf (Debian 기본 파일 구조)", "man nft → /COMMAND LINE"]
+      },
+      "tags": ["service"]
+    },
+    {
+      "id": "fwnat-009", "topic": "fw-nat", "type": "choice", "difficulty": "real",
+      "prompt": "VPN을 나중에 켜면 wg0 NIC가 생깁니다. 부팅 때 wg0가 아직 없어도 규칙 파일이 문제없이 불러와지려면 어떻게 써야 할까요?",
+      "choices": ["iifname \"wg0\" accept", "iif wg0 accept", "iif \"wg0\" accept", "meta iif wg0 accept"],
+      "answer": "iifname \"wg0\" accept",
+      "explanation": {
+        "model": "iifname \"wg0\" accept",
+        "lines": ["iifname → 패킷이 올 때 NIC '이름'을 글자로 비교", "iif → 규칙을 불러올 때 NIC 번호(index)로 바꿔 둠"],
+        "pitfalls": ["iif wg0는 불러올 때 wg0가 없으면 오류가 나서 파일 전체가 적용되지 않습니다.", "늘 있는 ens33 같은 NIC는 iif도 괜찮고 조금 더 빠릅니다."],
+        "verify": ["systemctl restart nftables 뒤 systemctl status nftables → 오류 없음"],
+        "help": ["man nft → /META EXPRESSIONS (iif, iifname 설명)"]
+      },
+      "tags": ["iifname", "vpn"]
+    },
+    {
+      "id": "fwnat-010", "topic": "fw-nat", "type": "write", "difficulty": "real",
+      "prompt": "forward chain(policy drop)에 DMZ({{DMZ_IF}})에서 int-srv({{INT_IP}})의 DNS(TCP·UDP 53)만 허용하는 규칙을 쓰세요.",
+      "lines": [
+        ["iif {{DMZ_IF}} ip daddr {{INT_IP}} tcp dport 53 accept", "iifname \"{{DMZ_IF}}\" ip daddr {{INT_IP}} tcp dport 53 accept", "iifname {{DMZ_IF}} ip daddr {{INT_IP}} tcp dport 53 accept"],
+        ["iif {{DMZ_IF}} ip daddr {{INT_IP}} udp dport 53 accept", "iifname \"{{DMZ_IF}}\" ip daddr {{INT_IP}} udp dport 53 accept", "iifname {{DMZ_IF}} ip daddr {{INT_IP}} udp dport 53 accept"]
+      ],
+      "answers": [
+        "iif {{DMZ_IF}} ip daddr {{INT_IP}} meta l4proto { tcp, udp } th dport 53 accept",
+        "iifname \"{{DMZ_IF}}\" ip daddr {{INT_IP}} meta l4proto { tcp, udp } th dport 53 accept"
+      ],
+      "keywords": ["{{INT_IP}}", "53", "accept"],
+      "explanation": {
+        "model": "iif {{DMZ_IF}} ip daddr {{INT_IP}} tcp dport 53 accept\niif {{DMZ_IF}} ip daddr {{INT_IP}} udp dport 53 accept",
+        "lines": ["DNS는 보통 UDP 53, 응답이 크거나 영역 전송이면 TCP 53 → 둘 다 엶", "meta l4proto { tcp, udp } th dport 53 → 한 줄로 쓰는 방법"],
+        "pitfalls": ["tcp dport { 53 }만 쓰면 UDP 질의가 막혀 nslookup이 실패합니다.", "답장은 ct state established,related accept가 있어야 돌아옵니다."],
+        "verify": ["dmz-srv에서 dig @{{INT_IP}} {{INT_FQDN}} → ANSWER SECTION에 주소"],
+        "help": ["man nft → /TRANSPORT HEADER EXPRESSIONS (th)"]
+      },
+      "tags": ["forward", "dns"]
+    },
+    {
+      "id": "fwnat-011", "topic": "fw-nat", "type": "choice", "difficulty": "basic",
+      "prompt": "nftables 서비스가 이미 켜져 있습니다. /etc/nftables.conf를 고친 뒤 바로 적용하는 명령은?",
+      "choices": ["systemctl restart nftables", "systemctl start nftables", "systemctl enable nftables", "nft list ruleset"],
+      "answer": "systemctl restart nftables",
+      "explanation": {
+        "model": "systemctl restart nftables",
+        "lines": ["restart → 파일을 다시 읽어 적용", "start → 이미 켜져 있으면 아무 일도 안 함", "enable → 다음 부팅 때 켜지게만 함"],
+        "pitfalls": ["restart 전에 nft -c -f /etc/nftables.conf로 문법을 먼저 검사하면 실수로 규칙이 비는 일을 막습니다.", "nft -f /etc/nftables.conf로도 적용됩니다(파일 맨 위 flush ruleset이 예전 규칙을 지움)."],
+        "verify": ["nft list ruleset → 고친 내용", "systemctl status nftables → active"],
+        "help": ["man nft → /-c, --check"]
+      },
+      "tags": ["service"]
+    },
+    {
+      "id": "fwnat-012", "topic": "fw-nat", "type": "write", "difficulty": "real",
+      "prompt": "외부에서 fw {{FW_EXT_IP}}:2222로 접속하면 int-srv({{INT_IP}})의 SSH(22)로 넘기세요.\nnat prerouting에 넣을 줄 하나와 forward에 넣을 줄 하나를 쓰세요.",
+      "lines": [
+        ["iif {{EXT_IF}} tcp dport 2222 dnat to {{INT_IP}}:22", "iifname \"{{EXT_IF}}\" tcp dport 2222 dnat to {{INT_IP}}:22", "iifname {{EXT_IF}} tcp dport 2222 dnat to {{INT_IP}}:22", "ip daddr {{FW_EXT_IP}} tcp dport 2222 dnat to {{INT_IP}}:22"],
+        ["iif {{EXT_IF}} ip daddr {{INT_IP}} tcp dport 22 accept", "iifname \"{{EXT_IF}}\" ip daddr {{INT_IP}} tcp dport 22 accept", "iifname {{EXT_IF}} ip daddr {{INT_IP}} tcp dport 22 accept"]
+      ],
+      "wrong": [
+        { "answer": "iif {{EXT_IF}} tcp dport 2222 dnat to {{INT_IP}}:22\niif {{EXT_IF}} ip daddr {{INT_IP}} tcp dport 2222 accept", "why": "forward에서는 DNAT 뒤의 포트(22)가 보입니다. 2222로는 걸리지 않습니다." }
+      ],
+      "keywords": ["2222", "{{INT_IP}}", "22", "accept"],
+      "explanation": {
+        "model": "iif {{EXT_IF}} tcp dport 2222 dnat to {{INT_IP}}:22\niif {{EXT_IF}} ip daddr {{INT_IP}} tcp dport 22 accept",
+        "lines": ["dnat to {{INT_IP}}:22 → 주소와 포트를 함께 바꿈", "forward는 바뀐 뒤의 값(주소 {{INT_IP}}, 포트 22)으로 씀"],
+        "pitfalls": ["forward에 2222를 쓰면 오답입니다.", "fw 자신의 SSH(22)와 겹치지 않게 바깥 포트를 2222로 쓴 것입니다."],
+        "verify": ["ext에서 ssh -p 2222 root@{{FW_EXT_IP}} → int-srv에 접속(hostname → {{INT_HOST}})"],
+        "help": ["man nft → /NAT STATEMENTS (주소:포트)"]
+      },
+      "tags": ["dnat", "forward", "port"]
+    },
+    {
+      "id": "fwnat-013", "topic": "fw-nat", "type": "write", "difficulty": "real", "ordered": true,
+      "prompt": "fw input chain(policy drop)에 SSH 규칙 두 줄을 쓰세요.\n- int-srv({{INT_IP}})에서 오는 SSH는 막기\n- 그 밖의 내부({{INT_IF}})에서 오는 SSH는 허용\n(줄 순서도 채점합니다)",
+      "lines": [
+        ["ip saddr {{INT_IP}} tcp dport 22 drop", "iif {{INT_IF}} ip saddr {{INT_IP}} tcp dport 22 drop", "ip saddr {{INT_IP}} tcp dport 22 reject", "iif {{INT_IF}} ip saddr {{INT_IP}} tcp dport 22 reject"],
+        ["iif {{INT_IF}} tcp dport 22 accept", "iifname \"{{INT_IF}}\" tcp dport 22 accept", "iifname {{INT_IF}} tcp dport 22 accept"]
+      ],
+      "keywords": ["{{INT_IP}}", "22", "accept"],
+      "explanation": {
+        "model": "ip saddr {{INT_IP}} tcp dport 22 drop\niif {{INT_IF}} tcp dport 22 accept",
+        "lines": ["규칙은 위에서부터 보고, accept·drop을 만나면 그 자리에서 끝남", "막을 것(좁은 조건)을 먼저, 넓은 허용을 나중에"],
+        "pitfalls": ["허용 줄을 먼저 쓰면 int-srv도 거기서 통과되어 drop 줄까지 오지 않습니다."],
+        "verify": ["int-srv에서 ssh root@{{FW_INT_IP}} → 시간 초과(drop) 또는 연결 거부(reject)", "다른 내부 장비에서는 접속됨"],
+        "help": ["man nft → /VERDICT STATEMENT"]
+      },
+      "tags": ["input", "order"]
+    },
+    {
+      "id": "fwnat-014", "topic": "fw-nat", "type": "write", "difficulty": "basic", "variant": "iptables",
+      "prompt": "[iptables 변형] 외부({{EXT_IF}}) TCP 80을 dmz-srv({{DMZ_IP}})로 넘기는 iptables 명령 한 줄을 쓰세요.",
+      "answers": [
+        "iptables -t nat -A PREROUTING -i {{EXT_IF}} -p tcp --dport 80 -j DNAT --to-destination {{DMZ_IP}}",
+        "iptables -t nat -A PREROUTING -i {{EXT_IF}} -p tcp --dport 80 -j DNAT --to {{DMZ_IP}}",
+        "iptables -t nat -A PREROUTING -i {{EXT_IF}} -p tcp --dport 80 -j DNAT --to-destination {{DMZ_IP}}:80"
+      ],
+      "keywords": ["PREROUTING", "DNAT", "{{DMZ_IP}}", "80"],
+      "explanation": {
+        "model": "iptables -t nat -A PREROUTING -i {{EXT_IF}} -p tcp --dport 80 -j DNAT --to-destination {{DMZ_IP}}",
+        "lines": ["-t nat -A PREROUTING → nat 표의 PREROUTING에 덧붙임", "-i → 들어온 NIC", "-j DNAT --to-destination → 목적지 바꾸기"],
+        "pitfalls": ["Debian 13의 iptables는 nf_tables 백엔드라 nft list ruleset에도 보입니다. nftables.conf와 같이 쓰면 섞여서 헷갈립니다.", "재부팅하면 사라집니다. 남기려면 iptables-persistent(netfilter-persistent save)를 씁니다."],
+        "verify": ["iptables -t nat -nL PREROUTING"],
+        "help": ["man iptables-extensions → /DNAT"]
+      },
+      "tags": ["dnat", "iptables"]
+    },
+    {
+      "id": "fwnat-015", "topic": "fw-nat", "type": "write", "difficulty": "basic", "variant": "iptables",
+      "prompt": "[iptables 변형] 외부({{EXT_IF}})로 나가는 패킷의 출발지를 fw 주소로 바꾸는 iptables 명령 한 줄을 쓰세요.",
+      "answers": [
+        "iptables -t nat -A POSTROUTING -o {{EXT_IF}} -j MASQUERADE",
+        "iptables -t nat -A POSTROUTING -o {{EXT_IF}} -j SNAT --to-source {{FW_EXT_IP}}"
+      ],
+      "keywords": ["POSTROUTING", "{{EXT_IF}}"],
+      "explanation": {
+        "model": "iptables -t nat -A POSTROUTING -o {{EXT_IF}} -j MASQUERADE",
+        "lines": ["-o → 나가는 NIC", "-j MASQUERADE → 나가는 NIC 주소로 출발지 변경"],
+        "pitfalls": ["-i(들어온 NIC)는 POSTROUTING에서 쓸 수 없습니다."],
+        "verify": ["iptables -t nat -nL POSTROUTING"],
+        "help": ["man iptables-extensions → /MASQUERADE"]
+      },
+      "tags": ["snat", "iptables"]
+    },
+
+    {
+      "id": "basic-001", "topic": "basic", "type": "write", "difficulty": "basic",
+      "prompt": "fw의 호스트 이름을 `{{FW_HOST}}`로 바꾸는 명령을 쓰세요.",
+      "answers": ["hostnamectl set-hostname {{FW_HOST}}", "echo {{FW_HOST}} > /etc/hostname", "echo \"{{FW_HOST}}\" > /etc/hostname", "echo '{{FW_HOST}}' > /etc/hostname"],
+      "keywords": ["{{FW_HOST}}"],
+      "explanation": {
+        "model": "hostnamectl set-hostname {{FW_HOST}}",
+        "lines": ["/etc/hostname에는 짧은 이름만(FQDN 아님)", "hostnamectl은 파일과 지금 이름을 같이 바꿈. echo로 파일만 바꿨다면 재부팅해야 프롬프트에 반영"],
+        "pitfalls": ["/etc/hostname에 {{FW_FQDN}}을 쓰면 hostname -s 결과가 달라집니다.", ">>를 쓰면 기존 이름 아래에 덧붙어 두 줄이 됩니다."],
+        "verify": ["hostname → {{FW_HOST}}", "cat /etc/hostname → {{FW_HOST}}"],
+        "help": ["man hostname", "man hostnamectl"]
+      },
+      "tags": ["hostname"]
+    },
+    {
+      "id": "basic-002", "topic": "basic", "type": "write", "difficulty": "basic",
+      "prompt": "`hostname -f`가 `{{FW_FQDN}}`을 출력하도록 /etc/hosts에 넣을 줄을 쓰세요. (파일에 쓸 줄 또는 echo 명령)",
+      "answers": [
+        "127.0.1.1 {{FW_FQDN}} {{FW_HOST}}",
+        "echo \"127.0.1.1 {{FW_FQDN}} {{FW_HOST}}\" >> /etc/hosts",
+        "echo '127.0.1.1 {{FW_FQDN}} {{FW_HOST}}' >> /etc/hosts",
+        "echo 127.0.1.1 {{FW_FQDN}} {{FW_HOST}} >> /etc/hosts"
+      ],
+      "wrong": [
+        { "answer": "127.0.1.1 {{FW_HOST}} {{FW_FQDN}}", "why": "줄에서 주소 다음 첫 이름이 정식 이름(FQDN)입니다. 짧은 이름을 먼저 쓰면 hostname -f가 {{FW_HOST}}만 출력합니다." }
+      ],
+      "keywords": ["{{FW_FQDN}}", "{{FW_HOST}}"],
+      "explanation": {
+        "model": "127.0.1.1 {{FW_FQDN}} {{FW_HOST}}",
+        "lines": ["127.0.1.1 → Debian이 자기 이름에 쓰는 주소", "{{FW_FQDN}} → 첫 이름 = 정식 이름", "{{FW_HOST}} → 별명(짧은 이름)"],
+        "pitfalls": ["설치 때 들어간 127.0.1.1 debian 줄은 지우거나 고치는 것이 깔끔합니다.", "실제 주소(예: {{FW_EXT_IP}})로 적어도 되지만, 그 주소가 바뀌면 같이 고쳐야 합니다."],
+        "verify": ["hostname -f → {{FW_FQDN}}", "getent hosts {{FW_HOST}}"],
+        "help": ["man hosts", "man hostname → /THE FQDN"]
+      },
+      "tags": ["hostname", "hosts"]
+    },
+    {
+      "id": "basic-003", "topic": "basic", "type": "choice", "difficulty": "basic",
+      "prompt": "/etc/hostname이 `{{FW_HOST}}`일 때 `hostname -f`가 `{{FW_FQDN}}`을 출력하게 하는 /etc/hosts 줄은?",
+      "choices": ["127.0.1.1 {{FW_FQDN}} {{FW_HOST}}", "127.0.1.1 {{FW_HOST}} {{FW_FQDN}}", "{{FW_FQDN}} 127.0.1.1 {{FW_HOST}}", "127.0.0.1 localhost {{FW_HOST}}"],
+      "answer": "127.0.1.1 {{FW_FQDN}} {{FW_HOST}}",
+      "explanation": {
+        "model": "127.0.1.1 {{FW_FQDN}} {{FW_HOST}}",
+        "lines": ["형식: 주소 정식이름 별명…", "hostname -f는 짧은 이름으로 찾은 줄의 정식 이름을 출력"],
+        "pitfalls": ["주소가 맨 앞에 와야 합니다."],
+        "verify": ["hostname -f"],
+        "help": ["man hosts"]
+      },
+      "tags": ["hosts"]
+    },
+    {
+      "id": "basic-004", "topic": "basic", "type": "write", "difficulty": "basic", "ordered": true,
+      "prompt": "int-srv의 /etc/network/interfaces에 {{SRV_IF}} 고정 주소를 쓰세요.\n주소 {{INT_IP}}/24, 게이트웨이 {{FW_INT_IP}} (줄 순서도 채점)",
+      "lines": [
+        ["auto {{SRV_IF}}", "allow-hotplug {{SRV_IF}}"],
+        ["iface {{SRV_IF}} inet static"],
+        ["address {{INT_IP}}/24"],
+        ["gateway {{FW_INT_IP}}"]
+      ],
+      "answers": [
+        "auto {{SRV_IF}}\niface {{SRV_IF}} inet static\naddress {{INT_IP}}\nnetmask 255.255.255.0\ngateway {{FW_INT_IP}}",
+        "allow-hotplug {{SRV_IF}}\niface {{SRV_IF}} inet static\naddress {{INT_IP}}\nnetmask 255.255.255.0\ngateway {{FW_INT_IP}}"
+      ],
+      "keywords": ["{{SRV_IF}}", "static", "{{INT_IP}}", "{{FW_INT_IP}}"],
+      "explanation": {
+        "model": "auto {{SRV_IF}}\niface {{SRV_IF}} inet static\n    address {{INT_IP}}/24\n    gateway {{FW_INT_IP}}",
+        "lines": ["auto → 부팅 때(그리고 networking 재시작 때) 올림", "iface … inet static → IPv4 고정 주소", "address 주소/프리픽스", "gateway → 기본 경로"],
+        "pitfalls": ["iface 줄 위에 address를 쓰면 문법 오류로 networking이 실패합니다.", "설치 때 남은 allow-hotplug + dhcp 줄이 있으면 지우거나 static으로 바꿉니다.", "들여쓰기는 있어도 없어도 됩니다."],
+        "verify": ["systemctl restart networking", "ip addr show {{SRV_IF}} → inet {{INT_IP}}/24", "ip route → default via {{FW_INT_IP}}"],
+        "help": ["man interfaces → /INET ADDRESS FAMILY"]
+      },
+      "tags": ["ip", "interfaces"]
+    },
+    {
+      "id": "basic-005", "topic": "basic", "type": "blank", "difficulty": "basic",
+      "prompt": "/etc/network/interfaces에서 고정 주소를 쓰는 줄을 채우세요.\n`iface {{SRV_IF}} inet ___`",
+      "blanks": [["static"]],
+      "explanation": {
+        "model": "iface {{SRV_IF}} inet static",
+        "lines": ["static → 주소를 직접 적음", "dhcp → DHCP 서버에서 받음"],
+        "pitfalls": ["inet6는 IPv6용입니다."],
+        "verify": ["ip addr show {{SRV_IF}}"],
+        "help": ["man interfaces → /INET ADDRESS FAMILY"]
+      },
+      "tags": ["interfaces"]
+    },
+    {
+      "id": "basic-006", "topic": "basic", "type": "write", "difficulty": "basic",
+      "prompt": "int-srv가 DNS 서버로 {{INT_IP}}를 쓰게 /etc/resolv.conf에 추가하는 명령을 쓰세요.",
+      "answers": [
+        "echo \"nameserver {{INT_IP}}\" >> /etc/resolv.conf",
+        "echo 'nameserver {{INT_IP}}' >> /etc/resolv.conf",
+        "echo nameserver {{INT_IP}} >> /etc/resolv.conf",
+        "echo \"nameserver {{INT_IP}}\" > /etc/resolv.conf",
+        "echo nameserver {{INT_IP}} > /etc/resolv.conf"
+      ],
+      "keywords": ["nameserver", "{{INT_IP}}", "resolv.conf"],
+      "explanation": {
+        "model": "echo \"nameserver {{INT_IP}}\" >> /etc/resolv.conf",
+        "lines": ["nameserver 주소 → 이름을 물어볼 DNS 서버", ">> → 덧붙이기, > → 새로 쓰기"],
+        "pitfalls": ["nameserver는 위에서부터 씁니다. 앞에 다른 서버가 있으면 그쪽에 먼저 물어봅니다.", "search {{DOMAIN}}을 넣으면 짧은 이름(int-srv)으로도 찾습니다."],
+        "verify": ["cat /etc/resolv.conf", "dig {{INT_FQDN}} → SERVER: {{INT_IP}}#53"],
+        "help": ["man resolv.conf → /nameserver"]
+      },
+      "tags": ["dns", "resolver"]
+    },
+    {
+      "id": "basic-007", "topic": "basic", "type": "write", "difficulty": "basic",
+      "prompt": "root가 SSH로 암호 로그인할 수 있게 sshd 설정에 추가하는 명령을 쓰세요(재시작 명령은 빼고).",
+      "answers": [
+        "echo \"permitrootlogin yes\" >> /etc/ssh/sshd_config",
+        "echo \"PermitRootLogin yes\" >> /etc/ssh/sshd_config",
+        "echo 'permitrootlogin yes' >> /etc/ssh/sshd_config",
+        "echo 'PermitRootLogin yes' >> /etc/ssh/sshd_config",
+        "echo permitrootlogin yes >> /etc/ssh/sshd_config",
+        "echo PermitRootLogin yes >> /etc/ssh/sshd_config"
+      ],
+      "keywords": ["permitrootlogin", "yes"],
+      "explanation": {
+        "model": "echo \"permitrootlogin yes\" >> /etc/ssh/sshd_config",
+        "lines": ["PermitRootLogin yes → root 암호 로그인 허용(키워드는 대소문자 구분 없음)", "그다음 systemctl restart ssh"],
+        "pitfalls": ["sshd는 같은 키워드가 여러 번 나오면 처음 값을 씁니다. 앞쪽(또는 sshd_config.d 파일)에 PermitRootLogin no가 있으면 그것이 이깁니다.", "재시작하지 않으면 반영되지 않습니다."],
+        "verify": ["sshd -T | grep permitrootlogin → permitrootlogin yes", "다른 장비에서 ssh root@주소"],
+        "help": ["man sshd_config → /PermitRootLogin"]
+      },
+      "tags": ["ssh"]
+    },
+    {
+      "id": "basic-008", "topic": "basic", "type": "write", "difficulty": "basic",
+      "prompt": "fw에서 IPv4 forwarding을 켜고 바로 적용하세요. (/etc/sysctl.d/sysctl.conf 사용, 한 줄 또는 두 줄)",
+      "answers": [
+        "echo \"net.ipv4.ip_forward=1\" >> /etc/sysctl.d/sysctl.conf && sysctl --system",
+        "echo \"net.ipv4.ip_forward=1\" >> /etc/sysctl.d/sysctl.conf\nsysctl --system",
+        "echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.d/sysctl.conf && sysctl --system",
+        "echo 'net.ipv4.ip_forward=1' >> /etc/sysctl.d/sysctl.conf\nsysctl --system",
+        "echo net.ipv4.ip_forward=1 >> /etc/sysctl.d/sysctl.conf && sysctl --system",
+        "echo net.ipv4.ip_forward=1 >> /etc/sysctl.d/sysctl.conf\nsysctl --system",
+        "echo \"net.ipv4.ip_forward=1\" >> /etc/sysctl.d/sysctl.conf\nsysctl -p /etc/sysctl.d/sysctl.conf"
+      ],
+      "keywords": ["ip_forward", "sysctl"],
+      "explanation": {
+        "model": "echo \"net.ipv4.ip_forward=1\" >> /etc/sysctl.d/sysctl.conf && sysctl --system",
+        "lines": ["net.ipv4.ip_forward=1 → 다른 장비로 가는 패킷을 넘겨줌(라우터 역할)", "/etc/sysctl.d/*.conf → 부팅 때 읽는 곳", "sysctl --system → 지금 바로 모든 설정 파일을 다시 읽음"],
+        "pitfalls": ["파일 이름은 .conf로 끝나야 읽습니다(forward.conf 등 다른 이름도 됨).", "적용 명령을 빼면 재부팅 전까지 0입니다."],
+        "verify": ["sysctl net.ipv4.ip_forward → net.ipv4.ip_forward = 1", "cat /proc/sys/net/ipv4/ip_forward → 1"],
+        "help": ["man sysctl.d", "man sysctl → /--system"]
+      },
+      "tags": ["forwarding", "sysctl"]
+    },
+    {
+      "id": "basic-009", "topic": "basic", "type": "write", "difficulty": "basic",
+      "prompt": "모든 사용자가 쓰는 vim 설정에 줄 번호(nu)·대소문자 무시 검색(ic)·자동 들여쓰기(si)를 켜는 명령을 쓰세요.",
+      "answers": [
+        "echo \"set si ic nu\" >> /etc/vim/vimrc", "echo 'set si ic nu' >> /etc/vim/vimrc", "echo set si ic nu >> /etc/vim/vimrc",
+        "echo \"set ic nu si\" >> /etc/vim/vimrc", "echo 'set ic nu si' >> /etc/vim/vimrc",
+        "echo \"set nu ic si\" >> /etc/vim/vimrc", "echo 'set nu ic si' >> /etc/vim/vimrc"
+      ],
+      "keywords": ["set", "/etc/vim/vimrc"],
+      "explanation": {
+        "model": "echo \"set si ic nu\" >> /etc/vim/vimrc",
+        "lines": ["si → smartindent", "ic → ignorecase", "nu → number", "/etc/vim/vimrc → 모든 사용자 공통(root로 작업)"],
+        "pitfalls": ["vim이 아니라 vim-tiny만 깔려 있으면 /etc/vim/vimrc.tiny를 읽습니다. apt install vim을 먼저 합니다."],
+        "verify": ["vim 아무파일 → 왼쪽에 줄 번호"],
+        "help": ["vim 안에서 :help 'number'"]
+      },
+      "tags": ["vim"]
+    },
+    {
+      "id": "basic-010", "topic": "basic", "type": "order", "difficulty": "basic",
+      "prompt": "int-srv의 IP를 고친 뒤 적용하고 확인하는 순서대로 놓으세요.",
+      "choices": ["vim /etc/network/interfaces", "systemctl restart networking", "ip addr show {{SRV_IF}}", "ping -c 2 {{FW_INT_IP}}"],
+      "explanation": {
+        "model": "vim /etc/network/interfaces → systemctl restart networking → ip addr show {{SRV_IF}} → ping -c 2 {{FW_INT_IP}}",
+        "lines": ["파일 수정 → 적용 → 주소 확인 → 게이트웨이까지 통신 확인"],
+        "pitfalls": ["재시작이 실패하면 journalctl -xeu networking으로 줄 번호와 까닭을 봅니다."],
+        "verify": ["ip route → default via {{FW_INT_IP}}"],
+        "help": ["man interfaces"]
+      },
+      "tags": ["ip"]
+    },
+    {
+      "id": "basic-011", "topic": "basic", "type": "choice", "difficulty": "basic",
+      "prompt": "systemctl restart networking이 실패했습니다. 실패 까닭(설정 파일 몇째 줄 문제인지 등)을 보는 명령은?",
+      "choices": ["journalctl -xeu networking", "systemctl enable networking", "ip link set {{SRV_IF}} up", "cat /etc/hostname"],
+      "answer": "journalctl -xeu networking",
+      "explanation": {
+        "model": "journalctl -xeu networking",
+        "lines": ["-u networking → 이 서비스의 기록만", "-e → 맨 끝으로", "-x → 설명 덧붙임"],
+        "pitfalls": ["systemctl status networking도 마지막 몇 줄은 보여 줍니다."],
+        "verify": ["오류 줄을 고친 뒤 다시 restart → 출력 없이 끝남"],
+        "help": ["man journalctl → /-u"]
+      },
+      "tags": ["troubleshoot"]
+    },
+    {
+      "id": "basic-012", "topic": "basic", "type": "choice", "difficulty": "basic",
+      "prompt": "FQDN({{FW_FQDN}})을 출력하는 명령은?",
+      "choices": ["hostname -f", "hostname -s", "hostname -i", "uname -r"],
+      "answer": "hostname -f",
+      "explanation": {
+        "model": "hostname -f",
+        "lines": ["-f → FQDN", "-s → 짧은 이름", "-i → 이름에 대응하는 주소"],
+        "pitfalls": ["/etc/hosts의 정식 이름 순서가 틀리면 -f도 짧은 이름이 나옵니다."],
+        "verify": ["hostname -f → {{FW_FQDN}}"],
+        "help": ["man hostname"]
+      },
+      "tags": ["hostname"]
+    },
+
+    {
+      "id": "tpl-001", "topic": "template", "type": "order", "difficulty": "basic",
+      "prompt": "Debian 13 CLI 템플릿을 설치하는 순서대로 놓으세요.",
+      "choices": [
+        "부팅 메뉴에서 Install(텍스트 설치) 선택",
+        "언어 English · 위치 · 로케일 en_US.UTF-8 · 키보드 American English",
+        "네트워크 설정은 건너뜀(Do not configure the network at this time)",
+        "호스트 이름 · root 암호 · 일반 사용자(sysop) 만들기",
+        "디스크: Guided - use entire disk",
+        "Software selection: SSH server, standard system utilities",
+        "GRUB 설치 후 재부팅"
+      ],
+      "explanation": {
+        "model": "Install → 언어·로케일 → 네트워크 건너뜀 → 이름·계정 → 디스크 → 소프트웨어 선택 → GRUB·재부팅",
+        "lines": ["CLI 서버는 데스크톱 환경을 고르지 않음", "네트워크는 설치 뒤 /etc/network/interfaces로 직접 설정"],
+        "pitfalls": ["Graphical install로 들어가도 되지만 강의 기준은 Install입니다.", "암호는 과제에서 정한 값(정하지 않았으면 과제 기본값)을 씁니다."],
+        "verify": ["재부팅 뒤 root 로그인 → cat /etc/debian_version → 13.x"],
+        "help": ["Debian 설치 안내서(installation-guide)"]
+      },
+      "tags": ["install"]
+    },
+    {
+      "id": "tpl-002", "topic": "template", "type": "choice", "difficulty": "basic",
+      "prompt": "VMware Workstation에서 VM을 템플릿으로 만드는 설정 위치는?",
+      "choices": [
+        "VM Settings(Ctrl+D) → Options → Advanced → Enable Template mode",
+        "VM Settings(Ctrl+D) → Hardware → Network Adapter → Template",
+        "Edit → Preferences(Ctrl+P) → Display → Template",
+        "VM → Snapshot → Take Snapshot의 Template 칸"
+      ],
+      "answer": "VM Settings(Ctrl+D) → Options → Advanced → Enable Template mode",
+      "explanation": {
+        "model": "VM Settings → Options → Advanced → Enable Template mode",
+        "lines": ["Template mode → 실수로 켜서 바꾸지 못하게 하고, 복제 원본으로만 씀"],
+        "pitfalls": ["Linked clone을 만들려면 스냅샷이 먼저 있어야 합니다."],
+        "verify": ["VM 이름 옆 상태 / Clone 메뉴에서 스냅샷 선택 가능"],
+        "help": ["VMware Workstation 도움말: Template mode"]
+      },
+      "tags": ["vmware"]
+    },
+    {
+      "id": "tpl-003", "topic": "template", "type": "order", "difficulty": "basic",
+      "prompt": "설치를 마친 VM을 템플릿으로 만들어 새 VM을 찍어 내는 순서대로 놓으세요.",
+      "choices": ["shutdown now로 끄기", "스냅샷 만들기", "Template mode 켜기", "Manage → Clone으로 새 VM 만들기"],
+      "explanation": {
+        "model": "끄기 → 스냅샷 → Template mode → Clone",
+        "lines": ["꺼진 상태에서 스냅샷을 찍어야 깔끔한 원본이 됨", "Clone은 스냅샷을 원본으로 씀"],
+        "pitfalls": ["켜진 상태의 스냅샷으로 복제하면 메모리 상태까지 따라옵니다."],
+        "verify": ["복제한 VM이 켜지고 원본은 그대로"],
+        "help": ["VMware Workstation 도움말: Clone a virtual machine"]
+      },
+      "tags": ["vmware", "clone"]
+    },
+    {
+      "id": "tpl-004", "topic": "template", "type": "choice", "difficulty": "basic",
+      "prompt": "원본 VM의 디스크를 함께 쓰고 바뀐 부분만 따로 저장해서, 빨리 만들어지고 용량을 적게 쓰는 복제 방식은?",
+      "choices": ["Linked clone", "Full clone", "Snapshot", "Export OVF"],
+      "answer": "Linked clone",
+      "explanation": {
+        "model": "Linked clone",
+        "lines": ["Linked clone → 원본 디스크 + 차이만 기록", "Full clone → 디스크를 통째로 복사(느리지만 원본과 따로 동작)"],
+        "pitfalls": ["Linked clone은 원본(템플릿)이나 그 스냅샷을 지우면 쓸 수 없습니다."],
+        "verify": ["Clone 마법사의 Clone type 화면"],
+        "help": ["VMware Workstation 도움말: Linked clone"]
+      },
+      "tags": ["vmware", "clone"]
+    },
+    {
+      "id": "tpl-005", "topic": "template", "type": "choice", "difficulty": "basic",
+      "prompt": "VM이 Host OS하고만 통신하고 바깥(인터넷)과는 끊기게 하는 VMware 네트워크 방식은?",
+      "choices": ["Host-only", "Bridged", "NAT", "LAN Segment"],
+      "answer": "Host-only",
+      "explanation": {
+        "model": "Host-only",
+        "lines": ["Host-only → Host OS와만", "Bridged → 실제 NIC와 같은 망", "NAT → Host를 거쳐 인터넷", "LAN Segment → VM끼리만(Host와도 안 됨)"],
+        "pitfalls": ["같은 VMnet에 연결한 VM끼리는 같은 브로드캐스트 영역입니다."],
+        "verify": ["Edit → Virtual Network Editor(Alt+E+N)"],
+        "help": ["VMware Workstation 도움말: Virtual Network Editor"]
+      },
+      "tags": ["vmware", "network"]
+    },
+    {
+      "id": "tpl-006", "topic": "template", "type": "write", "difficulty": "basic",
+      "prompt": "VM에 넣은 Debian DVD(2번째 장 등)를 apt 저장소로 등록하는 명령을 쓰세요.",
+      "answers": ["apt-cdrom add"],
+      "keywords": ["apt-cdrom"],
+      "explanation": {
+        "model": "apt-cdrom add",
+        "lines": ["apt-cdrom add → 넣은 DVD를 읽어 sources.list에 cdrom 줄을 추가", "그다음 apt update"],
+        "pitfalls": ["VM 설정에서 CD/DVD가 Connected 상태여야 합니다.", "DVD를 바꿀 때마다 그 장을 따로 등록합니다."],
+        "verify": ["grep cdrom /etc/apt/sources.list → deb cdrom:[Debian GNU/Linux …]/ … 줄", "apt update → 오류 없음"],
+        "help": ["man apt-cdrom"]
+      },
+      "tags": ["apt", "dvd"],
+      "check": "확인 필요"
+    },
+    {
+      "id": "tpl-007", "topic": "template", "type": "write", "difficulty": "basic",
+      "prompt": "템플릿에 vim과 SSH 서버를 설치하는 명령을 쓰세요(묻지 않고 설치).",
+      "answers": [
+        "apt install vim ssh -y", "apt install -y vim ssh", "apt install vim openssh-server -y", "apt install -y vim openssh-server",
+        "apt-get install vim ssh -y", "apt-get install -y vim ssh", "apt install ssh vim -y", "apt install -y ssh vim"
+      ],
+      "keywords": ["install", "vim"],
+      "explanation": {
+        "model": "apt install vim ssh -y",
+        "lines": ["ssh → openssh-server와 client를 함께 설치하는 묶음 패키지", "-y → 설치 물음에 yes"],
+        "pitfalls": ["DVD 저장소가 등록되어 있지 않으면 패키지를 찾지 못합니다.", "설치 때 SSH server를 골랐다면 이미 있습니다."],
+        "verify": ["systemctl is-active ssh → active", "vim --version | head -1"],
+        "help": ["apt show ssh"]
+      },
+      "tags": ["apt"]
+    },
+    {
+      "id": "tpl-008", "topic": "template", "type": "blank", "difficulty": "basic",
+      "prompt": "Debian 13의 코드명을 채우세요.\n`deb cdrom:[Debian GNU/Linux 13 …]/ ___ main`",
+      "blanks": [["trixie"]],
+      "explanation": {
+        "model": "trixie",
+        "lines": ["Debian 12 = bookworm, 13 = trixie"],
+        "pitfalls": ["코드명이 틀리면 apt update에서 저장소를 찾지 못합니다."],
+        "verify": ["cat /etc/os-release → VERSION_CODENAME=trixie"],
+        "help": ["cat /etc/os-release"]
+      },
+      "tags": ["apt"]
+    },
+    {
+      "id": "tpl-009", "topic": "template", "type": "choice", "difficulty": "basic",
+      "prompt": "CLI 서버용 템플릿을 설치할 때 Software selection에서 고를 것은?",
+      "choices": [
+        "SSH server와 standard system utilities만",
+        "Debian desktop environment와 GNOME",
+        "아무것도 고르지 않음(SSH도 빼기)",
+        "web server와 print server 모두"
+      ],
+      "answer": "SSH server와 standard system utilities만",
+      "explanation": {
+        "model": "SSH server + standard system utilities",
+        "lines": ["standard system utilities → man, less 같은 기본 도구", "SSH server → 원격 접속(과제 채점에도 씀)"],
+        "pitfalls": ["데스크톱을 고르면 설치가 길어지고, NetworkManager가 들어와 interfaces 설정과 겹칠 수 있습니다."],
+        "verify": ["systemctl is-active ssh"],
+        "help": ["tasksel --list-tasks"]
+      },
+      "tags": ["install"]
+    },
+    {
+      "id": "tpl-010", "topic": "template", "type": "write", "difficulty": "basic",
+      "prompt": "템플릿으로 만들기 전에 Debian을 바로 끄는 명령을 쓰세요.",
+      "answers": ["shutdown now", "shutdown -h now", "poweroff", "systemctl poweroff", "init 0", "halt -p"],
+      "keywords": [],
+      "explanation": {
+        "model": "shutdown now",
+        "lines": ["shutdown now → 바로 끄기", "reboot → 다시 켜기"],
+        "pitfalls": ["VMware의 Power off(전원 뽑기)는 디스크 쓰기가 덜 끝날 수 있어 템플릿에는 쓰지 않습니다."],
+        "verify": ["VMware에서 VM 상태가 Powered off"],
+        "help": ["man shutdown"]
+      },
+      "tags": ["power"]
+    },
+    {
+      "id": "tpl-011", "topic": "template", "type": "choice", "difficulty": "basic",
+      "prompt": "VMware Workstation에서 VM 설정 창(Settings)을 여는 단축키는?",
+      "choices": ["Ctrl+D", "Ctrl+P", "Ctrl+M", "Ctrl+G"],
+      "answer": "Ctrl+D",
+      "explanation": {
+        "model": "Ctrl+D",
+        "lines": ["Ctrl+D → VM 설정", "Ctrl+P → VMware 전체 설정(Preferences)", "Ctrl+M → 스냅샷 관리", "Ctrl+G → VM 안으로 마우스·키보드"],
+        "pitfalls": ["Ctrl+Alt → VM에서 빠져나오기"],
+        "verify": ["Ctrl+D → Hardware / Options 탭이 있는 창"],
+        "help": ["VMware Workstation 메뉴 오른쪽에 적힌 단축키"]
+      },
+      "tags": ["vmware"]
+    },
+    {
+      "id": "tpl-012", "topic": "template", "type": "write", "difficulty": "basic",
+      "prompt": "DVD를 /media/cdrom에 마운트하는 명령을 쓰세요.",
+      "answers": ["mount /dev/cdrom /media/cdrom", "mount /dev/sr0 /media/cdrom", "mount -t iso9660 /dev/cdrom /media/cdrom", "mount -t iso9660 /dev/sr0 /media/cdrom"],
+      "keywords": ["mount", "/media/cdrom"],
+      "explanation": {
+        "model": "mount /dev/cdrom /media/cdrom",
+        "lines": ["/dev/cdrom → 첫 광학 드라이브(/dev/sr0)를 가리키는 링크"],
+        "pitfalls": ["마운트 지점 폴더가 없으면 mkdir -p /media/cdrom 먼저."],
+        "verify": ["ls /media/cdrom → dists pool 등", "mount | grep cdrom"],
+        "help": ["man mount"]
+      },
+      "tags": ["dvd"],
+      "check": "확인 필요"
+    },
+
+    {
+      "id": "ca-001", "topic": "ca", "type": "write", "difficulty": "basic",
+      "prompt": "CA 개인키 ca.key(RSA 2048 또는 4096)를 만드는 openssl 명령을 쓰세요.",
+      "answers": [
+        "openssl genrsa -out ca.key 2048", "openssl genrsa -out ca.key 4096",
+        "openssl genpkey -algorithm RSA -out ca.key",
+        "openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out ca.key",
+        "openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out ca.key",
+        "openssl genpkey -algorithm RSA -out ca.key -pkeyopt rsa_keygen_bits:2048",
+        "openssl genpkey -algorithm RSA -out ca.key -pkeyopt rsa_keygen_bits:4096"
+      ],
+      "keywords": ["openssl", "ca.key"],
+      "explanation": {
+        "model": "openssl genrsa -out ca.key 2048",
+        "lines": ["genrsa → RSA 키 만들기", "-out ca.key → 파일 이름", "2048 → 키 길이"],
+        "pitfalls": ["키에 암호를 걸려면 -aes256을 붙입니다(과제가 요구할 때만).", "CA 키는 남에게 주지 않습니다(chmod 600 권장)."],
+        "verify": ["openssl rsa -in ca.key -check -noout → RSA key ok"],
+        "help": ["man openssl-genrsa", "man openssl-genpkey"]
+      },
+      "tags": ["openssl", "key"]
+    },
+    {
+      "id": "ca-002", "topic": "ca", "type": "write", "difficulty": "real",
+      "prompt": "ca.key로 10년(3650일)짜리 자체 서명 CA 인증서 ca.crt를 만드는 명령을 쓰세요(-subj는 써도 되고 물음에 답해도 됨).",
+      "answers": [
+        "openssl req -x509 -new -key ca.key -days 3650 -out ca.crt",
+        "openssl req -new -x509 -key ca.key -days 3650 -out ca.crt",
+        "openssl req -x509 -new -key ca.key -out ca.crt -days 3650",
+        "openssl req -new -x509 -key ca.key -out ca.crt -days 3650",
+        "openssl req -x509 -new -nodes -key ca.key -days 3650 -out ca.crt",
+        "openssl req -x509 -new -key ca.key -sha256 -days 3650 -out ca.crt"
+      ],
+      "keywords": ["req", "-x509", "ca.key", "3650", "ca.crt"],
+      "explanation": {
+        "model": "openssl req -x509 -new -key ca.key -days 3650 -out ca.crt",
+        "lines": ["req -x509 → 요청서 대신 자체 서명 인증서를 바로 만듦", "-key ca.key → 이 키로 서명", "-days 3650 → 유효 기간", "-subj \"/CN=…\" → 물음 없이 이름 지정"],
+        "pitfalls": ["CA 인증서에는 basicConstraints CA:TRUE가 있어야 합니다. 아래 확인 명령으로 들어갔는지 보고, 없으면 -addext \"basicConstraints=critical,CA:TRUE\"를 붙입니다.", "옵션 순서는 상관없습니다. 정답 목록에 없는 순서면 '확인 필요'로 나올 수 있습니다."],
+        "verify": ["openssl x509 -in ca.crt -noout -subject -dates", "openssl x509 -in ca.crt -noout -text | grep -A1 'Basic Constraints' → CA:TRUE"],
+        "help": ["man openssl-req → /-x509"]
+      },
+      "tags": ["openssl", "ca"]
+    },
+    {
+      "id": "ca-003", "topic": "ca", "type": "write", "difficulty": "real",
+      "prompt": "dmz-srv용 새 키 server.key와 서명 요청서 server.csr을 한 번에 만드는 명령을 쓰세요(키 암호 없이).",
+      "answers": [
+        "openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr",
+        "openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr",
+        "openssl req -new -newkey rsa:2048 -noenc -keyout server.key -out server.csr",
+        "openssl req -newkey rsa:2048 -noenc -keyout server.key -out server.csr",
+        "openssl req -new -nodes -newkey rsa:2048 -keyout server.key -out server.csr"
+      ],
+      "keywords": ["req", "server.key", "server.csr"],
+      "explanation": {
+        "model": "openssl req -new -newkey rsa:2048 -nodes -keyout server.key -out server.csr",
+        "lines": ["-newkey rsa:2048 → 키도 새로 만듦", "-nodes(-noenc) → 키에 암호를 걸지 않음(서비스가 물음 없이 읽게)", "-keyout / -out → 키 파일 / 요청서 파일"],
+        "pitfalls": ["CN 물음에 {{DMZ_FQDN}}을 넣습니다. 요즘 브라우저·curl은 CN보다 SAN을 봅니다."],
+        "verify": ["openssl req -in server.csr -noout -subject"],
+        "help": ["man openssl-req → /-newkey"]
+      },
+      "tags": ["openssl", "csr"]
+    },
+    {
+      "id": "ca-004", "topic": "ca", "type": "write", "difficulty": "real",
+      "prompt": "server.csr을 CA(ca.crt, ca.key)로 365일 서명해 server.crt를 만드는 명령을 쓰세요(일련번호 파일은 새로 만들기).",
+      "answers": [
+        "openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 365",
+        "openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -out server.crt",
+        "openssl x509 -req -days 365 -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt"
+      ],
+      "keywords": ["x509", "-req", "server.csr", "ca.crt", "ca.key", "server.crt"],
+      "explanation": {
+        "model": "openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 365",
+        "lines": ["x509 -req → 입력이 요청서(CSR)", "-CA / -CAkey → 서명할 CA 인증서와 키", "-CAcreateserial → ca.srl(일련번호 파일)이 없으면 만듦"],
+        "pitfalls": ["SAN은 CSR에서 자동으로 옮겨지지 않습니다. -extfile로 넣거나 -copy_extensions copy를 씁니다."],
+        "verify": ["openssl verify -CAfile ca.crt server.crt → server.crt: OK"],
+        "help": ["man openssl-x509 → /-CAcreateserial"]
+      },
+      "tags": ["openssl", "sign"]
+    },
+    {
+      "id": "ca-005", "topic": "ca", "type": "blank", "difficulty": "real",
+      "prompt": "서버 인증서에 SAN을 넣으려고 san.ext 파일과 서명 명령을 씁니다. 빈칸을 채우세요.\nsan.ext: `subjectAltName = ___:{{DMZ_FQDN}}`\n서명: `openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 365 ___ san.ext`",
+      "blanks": [["DNS"], ["-extfile"]],
+      "explanation": {
+        "model": "subjectAltName = DNS:{{DMZ_FQDN}}\n… -extfile san.ext",
+        "lines": ["DNS:이름 → 인증서가 맞는 이름(IP면 IP:주소)", "-extfile → 확장 설정 파일을 읽어 인증서에 넣음"],
+        "pitfalls": ["SAN이 없으면 curl은 이름이 맞아도 인증서 이름 불일치 오류를 냅니다."],
+        "verify": ["openssl x509 -in server.crt -noout -ext subjectAltName → DNS:{{DMZ_FQDN}}"],
+        "help": ["man x509v3_config → /Subject Alternative Name", "man openssl-x509 → /-extfile"]
+      },
+      "tags": ["openssl", "san"]
+    },
+    {
+      "id": "ca-006", "topic": "ca", "type": "write", "difficulty": "basic", "ordered": true,
+      "prompt": "int-srv가 ca.crt(현재 폴더)를 믿도록 Debian 시스템 신뢰 목록에 넣는 명령 두 줄을 순서대로 쓰세요.",
+      "lines": [
+        ["cp ca.crt /usr/local/share/ca-certificates/", "cp ca.crt /usr/local/share/ca-certificates/ca.crt", "cp ca.crt /usr/local/share/ca-certificates", "cp ./ca.crt /usr/local/share/ca-certificates/"],
+        ["update-ca-certificates"]
+      ],
+      "keywords": ["/usr/local/share/ca-certificates", "update-ca-certificates"],
+      "explanation": {
+        "model": "cp ca.crt /usr/local/share/ca-certificates/\nupdate-ca-certificates",
+        "lines": ["/usr/local/share/ca-certificates → 직접 추가하는 CA 자리", "update-ca-certificates → /etc/ssl/certs와 묶음 파일을 다시 만듦"],
+        "pitfalls": ["파일 확장자가 .crt여야 합니다(.pem이면 무시됨).", "복사보다 update를 먼저 하면 반영되지 않습니다."],
+        "verify": ["update-ca-certificates 출력 → 1 added", "curl https://{{DMZ_FQDN}} → 인증서 오류 없음"],
+        "help": ["man update-ca-certificates"]
+      },
+      "tags": ["trust"]
+    },
+    {
+      "id": "ca-007", "topic": "ca", "type": "choice", "difficulty": "basic",
+      "prompt": "update-ca-certificates가 /usr/local/share/ca-certificates에서 읽는 파일의 확장자는?",
+      "choices": [".crt", ".pem", ".key", ".csr"],
+      "answer": ".crt",
+      "explanation": {
+        "model": ".crt",
+        "lines": [".crt로 끝나는 PEM 형식 인증서만 읽음"],
+        "pitfalls": ["내용이 PEM이어도 이름이 .pem이면 건너뜁니다."],
+        "verify": ["ls /etc/ssl/certs | grep ca → 링크가 생김"],
+        "help": ["man update-ca-certificates"]
+      },
+      "tags": ["trust"]
+    },
+    {
+      "id": "ca-008", "topic": "ca", "type": "write", "difficulty": "basic",
+      "prompt": "server.crt의 내용(발급자, 기간, SAN 등)을 사람이 읽을 수 있게 출력하는 명령을 쓰세요.",
+      "answers": ["openssl x509 -in server.crt -noout -text", "openssl x509 -in server.crt -text -noout", "openssl x509 -noout -text -in server.crt", "openssl x509 -text -noout -in server.crt", "openssl x509 -in server.crt -text"],
+      "keywords": ["x509", "server.crt", "-text"],
+      "explanation": {
+        "model": "openssl x509 -in server.crt -noout -text",
+        "lines": ["-text → 사람이 읽는 형식", "-noout → 끝에 PEM 본문을 다시 찍지 않음"],
+        "pitfalls": ["요청서(CSR)는 openssl req -in server.csr -noout -text로 봅니다."],
+        "verify": ["Issuer, Validity, X509v3 Subject Alternative Name 줄 확인"],
+        "help": ["man openssl-x509 → /-text"]
+      },
+      "tags": ["openssl", "verify"]
+    },
+    {
+      "id": "ca-009", "topic": "ca", "type": "write", "difficulty": "basic",
+      "prompt": "server.crt가 ca.crt로 서명된 것이 맞는지 검사하는 명령을 쓰세요.",
+      "answers": ["openssl verify -CAfile ca.crt server.crt"],
+      "keywords": ["verify", "ca.crt", "server.crt"],
+      "explanation": {
+        "model": "openssl verify -CAfile ca.crt server.crt",
+        "lines": ["-CAfile → 믿을 CA 인증서", "출력 server.crt: OK → 맞음"],
+        "pitfalls": ["CA를 시스템 신뢰 목록에 넣었다면 -CAfile 없이도 OK가 나옵니다."],
+        "verify": ["server.crt: OK"],
+        "help": ["man openssl-verify"]
+      },
+      "tags": ["openssl", "verify"]
+    },
+    {
+      "id": "ca-010", "topic": "ca", "type": "order", "difficulty": "basic",
+      "prompt": "사설 CA로 dmz-srv 웹 인증서를 만드는 순서대로 놓으세요.",
+      "choices": ["CA 키(ca.key) 만들기", "CA 인증서(ca.crt) 자체 서명", "서버 키·요청서(server.key, server.csr) 만들기", "CA로 요청서 서명(server.crt)", "웹 서버에 인증서 설정, 클라이언트에 CA 신뢰 등록"],
+      "explanation": {
+        "model": "CA 키 → CA 인증서 → 서버 키·CSR → 서명 → 배포·신뢰 등록",
+        "lines": ["CA는 한 번만 만들고 여러 서버 인증서에 씀"],
+        "pitfalls": ["서명할 때 SAN(-extfile)을 빠뜨리지 않습니다."],
+        "verify": ["openssl verify -CAfile ca.crt server.crt → OK"],
+        "help": ["man openssl-req, man openssl-x509"]
+      },
+      "tags": ["flow"]
+    },
+    {
+      "id": "ca-011", "topic": "ca", "type": "choice", "difficulty": "basic",
+      "prompt": "openssl x509 -req … -CAcreateserial을 쓰면 생기는 파일은?",
+      "choices": ["ca.srl (일련번호 파일)", "ca.crl (폐기 목록)", "index.txt (발급 목록)", "server.pem (키와 인증서 묶음)"],
+      "answer": "ca.srl (일련번호 파일)",
+      "explanation": {
+        "model": "ca.srl",
+        "lines": ["다음 인증서 일련번호를 적어 두는 파일. 이름은 CA 인증서 이름을 따름"],
+        "pitfalls": ["두 번째 서명부터는 -CAserial ca.srl을 쓰거나 -CAcreateserial을 그대로 써도 됩니다."],
+        "verify": ["ls → ca.srl", "cat ca.srl → 16진수 번호"],
+        "help": ["man openssl-x509 → /-CAserial"]
+      },
+      "tags": ["openssl"]
+    },
+    {
+      "id": "ca-012", "topic": "ca", "type": "write", "difficulty": "basic",
+      "prompt": "요청서 server.csr의 내용(Subject 등)을 사람이 읽을 수 있게 출력하는 명령을 쓰세요.",
+      "answers": ["openssl req -in server.csr -noout -text", "openssl req -in server.csr -text -noout", "openssl req -noout -text -in server.csr", "openssl req -text -noout -in server.csr", "openssl req -in server.csr -text"],
+      "keywords": ["req", "server.csr", "-text"],
+      "explanation": {
+        "model": "openssl req -in server.csr -noout -text",
+        "lines": ["req -in → 요청서를 읽음", "-text -noout → 내용만 출력"],
+        "pitfalls": ["x509 -in server.csr은 형식이 달라 오류가 납니다."],
+        "verify": ["Subject: … CN = {{DMZ_FQDN}}"],
+        "help": ["man openssl-req → /-text"]
+      },
+      "tags": ["openssl", "csr"]
+    }
+  ]
+}

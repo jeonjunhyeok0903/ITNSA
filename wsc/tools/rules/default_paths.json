@@ -131,7 +131,8 @@
   }
  ],
  "defaults": [
-  {
+  {"path":"/etc/proftpd","why":"proftpd-core — ProFTPD 패키지의 설정 폴더(2023-3 FTP 채점이 이 폴더를 찾음)"},
+    {
    "path": "/etc/passwd",
    "why": "base-passwd — 모든 데비안 시스템의 계정 파일"
   },

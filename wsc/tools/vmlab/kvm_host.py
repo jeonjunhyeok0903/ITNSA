@@ -293,6 +293,14 @@ def cmd_apply():
         d = need(h)
         if h not in ready:
             put(d, '/root/.wsc-askpass', ASKPASS % q(JOB['password'])); sh(d, 'chmod 700 /root/.wsc-askpass'); ready.add(h)
+        # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로. 답안이 .link로 이름을 붙이면 랩의 10-ensXX.link(사전순으로 앞섬)를 먼저 지움
+        if s.get('text'):
+            s['text'] = re.sub(r'(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0([1-9])', lambda m: mac(h, int(m.group(1)) - 1), s['text'])
+            if 'MACAddress=' in s['text']: sh(d, 'rm -f /etc/systemd/network/10-ens*.link')
+        if t == 'sh':  # 사람이 암호를 입력하는 명령은 랩이 대신 넣음
+            pw = q(JOB['password'])
+            s['text'] = re.sub(r'(?m)^(kdb5_ldap_util .*\bstashsrvpw\b.*)$', lambda m: "printf '%%s\\n%%s\\n%%s\\n' %s %s %s | %s" % (pw, pw, pw, m.group(1)), s['text'])
+            s['text'] = re.sub(r'(?m)^kadmin -p (\S+) -q ', lambda m: 'kadmin -p %s -w %s -q ' % (m.group(1), pw), s['text'])
         if t == 'file':
             c, o = sh(d, 'mkdir -p "$(dirname %s)" && touch %s' % (q(s['path']), q(s['path']))); put(d, s['path'], s['text']); what = '파일 ' + s['path']
         elif t == 'reboot': c, o = reboot(d); what = '재부팅'

@@ -246,6 +246,8 @@
   // 연결표 과제의 채점 글에만 나오는 주소 모양: IPv6 역방향 이름(니블), 네 자리 역방향 이름, 정규식 안의 "10.0.0.(" 와 "10\.0\.0\.1" — 나머지는 remapText가 바꾼다
   function remapSpec(R, task, text) {
     return text
+      // 세 자리까지만 적은 정규식(10\.2\.4\.(…) 등)도 바꿈 — 안 바꾸면 주소를 바꿔 뽑은 과제에서 맞게 풀어도 X
+      .replace(/(?<![\d.])(\d{1,3})\\\.(\d{1,3})\\\.(\d{1,3})(?!\d|\\?\.\d)/g, (m, a, b, c) => { const ng = R.map[`${task}|${+a}.${+b}`]; return ng ? `${ng}.${c}`.replace(/\./g, '\\.') : m; })
       .replace(/(?<![\d.])\d{1,3}(?:\\\.\d{1,3}){3}(?!\d)/g, m => remapText(R, task, m.replace(/\\/g, '')).replace(/\./g, '\\.'))
       .replace(/(?<![0-9a-f.])((?:[0-9a-f]\.){12,32})ip6\.arpa/gi, (m, n) => {
         const hex = n.split('.').filter(Boolean).reverse(), key = [0, 4, 8].map(i => parseInt(hex.slice(i, i + 4).join(''), 16).toString(16)).join(':');
@@ -689,12 +691,13 @@
   // 시스템 구성표(기출 2024형: Device | IP Address | Services | Note, 장비 칸은 세로 병합, 주소는 오른쪽 정렬)
   function systemTable(T, services) {
     const order = ['isp', 'firewall', 'router', 'switch', 'server', 'client'];
-    const rows = T.hosts.filter(h => h.ifs.length || h.l2).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    const rows = T.hosts.filter(h => h.ifs.length || h.l2 || (h.ip6 || []).length).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
     const v6 = rows.some(h => (h.ip6 || []).length);
     const head = ['Device', 'IP Address', ...(v6 ? ['IPv6 Address'] : []), 'Services', 'Note'];
     const out = [head.map(t => ({ t, rs: 1, cs: 1, al: 'C' }))];
     for (const h of rows) {
-      const ips = h.l2 ? (h.mgmtIfs.length ? h.mgmtIfs.map(f => `${f.ip}/${f.len}`) : ['-']) : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}`);
+      let ips = h.l2 ? (h.mgmtIfs.length ? h.mgmtIfs.map(f => `${f.ip}/${f.len}`) : ['-']) : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}`);
+      if (!ips.length) ips = ['-']; // IPv6만 쓰는 장비도 구성표에 나옴(IPv4 칸은 '-')
       const n = ips.length;
       const svc = (services[h.name] || []).join(', ') || (h.role === 'router' ? 'Routing' : h.role === 'firewall' ? 'Firewall' : h.l2 ? 'Switching' : '');
       const note = h.notes ? h.notes.join('\n') : h.role === 'client' ? 'GUI' : h.l2 ? `L2 (${h.uplink.join(', ')})` : '';
@@ -977,7 +980,7 @@
   }
   function buildSolution(c) {
     // 연결표 과제는 기출솔루션 절에서 이 조합에 없는 서비스 부분을 먼저 뺀다(data/spec의 sol·base)
-    const SOL = !c.spec ? c.SOL : Object.fromEntries(Object.entries(c.SOL).map(([t, x]) => { const ex = c.spec.S[t]; return [t, !ex ? x : Object.assign({}, x, { secs: x.secs.map(s => Object.assign({}, s, { basic: ex.spec.base ? SPEC.solBase(ex, String(s.no)) : s.basic, body: SPEC.solBody(ex, String(s.no), s.body) })) })]; }));
+    const SOL = !c.spec ? c.SOL : Object.fromEntries(Object.entries(c.SOL).map(([t, x]) => { const ex = c.spec.S[t]; return [t, !ex ? x : Object.assign({}, x, { secs: x.secs.map(s => Object.assign({}, s, { basic: ex.spec.base ? SPEC.solBase(ex, String(s.no)) : s.basic, title: SPEC.solTitle(ex, String(s.no), s.title), body: SPEC.solBody(ex, String(s.no), s.body) })) })]; }));
     const { sec, res, picks, mapped, flat, rm, topo, hostsTx, extend, baseTask, backbone: BB, shared } = c; // shared: 연결표 과제에서 다른 요구사항 항목으로 함께 채점하는 요구사항 → 그 항목 번호
     const newNo = {}; flat.forEach(f => { if (!f.src.placeholder) for (const n of f.src.sol || [f.src.no]) (newNo[`${f.task}|${n}`] = newNo[`${f.task}|${n}`] || []).push(f.no); }); // 나눈 항목은 새 번호가 여럿, sol = 추가 작성 항목이 기대는 기출솔루션 절의 번호
     const nosOf = i => flat.filter(f => f.pick === i).map(f => f.no);

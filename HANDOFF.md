@@ -6,6 +6,8 @@
 >
 > **2026-12-15 주소 변경**: 배포 주소 **https://itnsa.vercel.app**(Vercel 프로젝트 이름 `mysw` → `sit`, Git 연결 `jeonjunhyeok0903/SIT`). `https://mysw.vercel.app`은 Vercel 도메인 설정에서 308 → itnsa(경로 유지, 실제 응답 확인). Supabase URL Configuration: Site URL `https://itnsa.vercel.app`, Redirect URLs에 `https://itnsa.vercel.app/auth/callback` 추가(예전 mysw 콜백도 남김). `SIT_PRIVATE_TOKEN`(SIT-private Contents 읽기 전용, 이름 `SIT-private-read`, 만료 없음 — 지우거나 바꾸면 Vercel 빌드가 멈춤)은 주인이 Vercel env(Production)에 넣음. SIT Actions secret에도 같은 이름으로 넣으면 CI `test-private`가 돈다. Vercel 대시보드의 Redeploy는 메일 인증 코드를 물으므로 AI는 main 병합으로 배포를 다시 돌린다. claude.ai 커넥터 주소를 예전 주소로 등록했다면 새 주소로 다시 복사.
 
+> **2026-12-21 GitHub 정리 — 저장소는 이제 2개**: 주인 계정의 SIT 관련 저장소는 **`ITNSA`(공개, 사이트 본체)**와 **`ITNSA-private`(비공개 자료, Vercel 빌드가 생성기를 받는 곳)**뿐. CM 저장소는 `cm/`에 기록째 합친 뒤(PR #35, 병합 `f34c107`, 배포 확인) **삭제**, 2027_WSC 저장소도 **삭제**(내용은 `wsc/`·ITNSA-private에 이미 있음, 비공개라 `namjin22/2027_WSC` 포크도 함께 지워짐 — 포크에만 있던 커밋은 없었음). SIT와 무관한 저장소(Yuja-Backend·Yuja-Frontend·test1-github-·desktop-tutorial·My-todo-list-1.0-)도 삭제. 지운 저장소는 https://github.com/settings/deleted_repositories 에서 한동안 복구 가능. **이제 옆 폴더 `../CM`·`2027_WSC`는 쓰지 않는다** — 명령어 훈련은 `cm/`에서 고쳐 커밋 → `npm run sync:cm` 결과도 커밋(아래 "명령어 훈련 메뉴" 항목). 참고: PR의 Vercel 미리보기 배포는 모든 PR에서 실패한다(`ITNSA_PRIVATE_TOKEN`이 Production에만 있어 `scripts/wsc-generator.mjs`가 멈춤) — main 배포는 정상이니 PR에서는 GitHub Actions `test`만 보면 된다.
+
 새 세션에서 첫 메시지로: **"HANDOFF.md 읽고 이어서 진행해줘"**
 
 ## 프로젝트
@@ -135,18 +137,22 @@
     실서비스: 관리자 설정에 "WSC 멤버" 카드(추가 양식, 빈 목록) 표시, 공개 키로 두 표 읽기·멤버 추가는 거부(42501). 미확인: 실제 친구 추가·삭제
 - 2026-12-14: **명령어 훈련 메뉴(/cm)** (배포됨 `f8731f4`) — 옆 폴더 `CM` 저장소(Cisco·Linux·Windows 명령어 암기 훈련)를 MySW 화면으로 합침
   - 권한은 WSC 메뉴와 같음(`canUseWsc`): 메뉴·`/cm`(404 안내) 모두 서버에서 확인
-  - 코드는 `src/cm` = CM 저장소 main 커밋의 복사본(`src/cm/source.json`에 커밋·날짜). **직접 고치지 말고** CM에서 고쳐 커밋한 뒤 `npm run sync:cm`. 채점 테스트도 CM 저장소에서 `npm test`
+  - 코드는 `src/cm` = `cm/src`(2026-12-21부터 이 저장소 `cm/`, 예전 CM 저장소)의 커밋된 내용 복사본(`src/cm/source.json`에 커밋·날짜). **직접 고치지 말고** `cm/`에서 고쳐 커밋한 뒤 `npm run sync:cm` 결과도 커밋. 채점 테스트는 `cm/`에서 `npm install` 후 `npm test`(CI `cm` 잡이 테스트와 src/cm 동기화를 확인)
   - 문제와 시뮬레이터는 브라우저로 내려가는 JS에 들어간다 → 화면은 막혀 있어도 JS 파일 주소를 알면 로그인 없이 받을 수 있음. 공개하면 안 되는 문제는 `src/cm/data`에 넣지 말 것(문제 관리 화면에서 파일로 가져오기)
   - 진도·오답·가져온 문제는 **이 기기(localStorage, `cm:`)에만** 저장. 기기 간 동기화 안 됨, 같은 브라우저를 쓰면 계정이 달라도 공유됨. 서버 저장으로 바꾸려면 CM의 `setStorage`
   - 화면 이동은 `/cm#/…`. 주소의 #만 바꾸면 Next.js 라우터가 몰라서 "뒤로"가 안 먹으므로 `src/lib/cmNavigate.ts`(pushState)로 옮긴다
   - 확인함(로컬 모드 빌드): 실전 입력·채점, 뒤로/앞으로/새로고침, 375px, 허용 안 된 경우 404와 메뉴 숨김. 실서비스에서 새 버전이 올라가고 비로그인은 막히는 것 확인. 미확인: 실제 로그인 계정, 실제 폰 키보드
-  - `.gitignore`의 `data/`가 `src/cm/data`까지 빼서 첫 배포가 실패했음 → `/data/`(맨 위 폴더만)로 바꿈. 자세한 인계는 CM 저장소의 `HANDOFF.md`
+  - `.gitignore`의 `data/`가 `src/cm/data`까지 빼서 첫 배포가 실패했음 → `/data/`(맨 위 폴더만)로 바꿈. 자세한 인계는 `cm/HANDOFF.md`(예전 CM 저장소의 것)
 - 2026-12-15: **학습 화면 "③ 실습" 탭** — 배운 개념을 브라우저 터미널에서 바로 쳐 보고 채점(개념 한 줄 → 구성도 → 할 일 → 채점 → 틀린 까닭). 명령어 메뉴를 쓸 수 있는 사람에게만 보임(`canUseWsc`)
   - 짧은 실습 30개(Cisco 17·Linux 8·Windows 5)는 `src/lib/practiceData.ts`, 주제 → 실습 고르기와 채점은 `src/lib/practice.ts`, 화면은 `src/components/PracticePanel.tsx`. 시뮬레이터·채점은 `src/cm`의 것을 그대로 씀(`src/cm`은 안 고침)
 - 2026-12-18: **명령어 메뉴에 "서비스 퀴즈"(`/cm#/quiz`)** — CM `be14e45`를 `sync:cm`으로 가져옴(브랜치 `feat/cm-quiz`). 1과제 Linux 주제별(Template·Basic Configuration·FW & NAT·CA) 랜덤 문제, 유형 5개(작성·객관식·빈칸·순서·예측), 해설 ①~⑤, 기록(`cm:quiz`, 이 기기에만). 문제는 `src/cm/data/quiz.json`(직접 만든 문제라 공개해도 됨). 주제·문제 추가·채점 테스트는 CM 저장소에서(`src/data/quiz.json`, `tests/quiz.test.ts`). 이 동기화에 CM의 PowerShell Tab 수정(`ac629af`, PR #21과 같은 내용)도 함께 들어감
   - 실습을 더하거나 고치면 **`npm run test:practice`**: 정답이 단계마다 통과하는지, 아무것도 안 했을 때 0점인지, 확인 명령이 되는지, 주제 이름으로 알맞은 실습이 골라지는지 본다. `-- --show`는 확인 명령의 출력까지 보여 줌
   - 한계: 장비 한 대만 흉내 내므로 통신·이웃 관계는 확인 못 함. 설정 결과의 글자를 비교하므로 뜻만 같고 적는 방식이 다르면(`--dports 22,80`, 존 파일의 `IN` 생략) 틀렸다고 나올 수 있음. 실습을 고를 때는 주제 이름과 카테고리만 봄(대화 내용은 안 봄)
   - 끝낸 실습은 이 기기(localStorage `mysw:practice-done`)에만 저장
+- 2026-12-21: **CM 저장소를 `cm/`에 기록째 합침**(PR #35, 병합 `f34c107`, 배포됨) — 2027_WSC를 `wsc/`에 합친 것과 같은 방식(subtree merge라 CM 커밋 해시 그대로). `sync:cm`은 옆 폴더 `../CM` 대신 이 저장소의 `cm/src`(HEAD에 커밋된 것)를 읽음. `cm/`은 타입 검사(`tsconfig` exclude)·배포(`.vercelignore`)에서 빠짐. CI에 `cm` 잡(`cm/` npm test + `src/cm`이 `cm/src`와 같은지, `source.json` 제외) 추가. 병합 뒤 CM 저장소는 README에 옮김 안내를 남기고 삭제
+  - 확인함: `cm/src`에 sync 규칙(`@/`→`@/cm/`, `main.tsx`·`app/app.css` 제외)을 적용한 결과 = 기존 `src/cm` 71개 파일 모두 같음(화면 변화 없음). main `f34c107` 검사 5/5(Vercel "Deployment has completed"), 사이트 응답·비로그인 `/cm` → `/login` 확인
+  - 미확인: 그 PC에 Node가 없어 `npm run sync:cm`·`npm test`를 직접 돌리지 않음(CI `cm` 잡으로만 확인). 로그인한 계정으로 `/cm` 화면은 안 열어 봄
+  - 같이 일하는 사람에게 알릴 것: CM·2027_WSC 저장소 삭제, `../CM` 필요 없음. 각자 PC의 예전 `CM`·`2027_WSC` 폴더는 지워도 됨(남은 작업이 있으면 먼저 ITNSA로 옮기기)
 
 ## 남은 일 (순서대로)
 0. WSC: 실제 친구 추가·삭제(설정 → WSC 멤버), 실제 폰에서 생성기 열기 확인.
