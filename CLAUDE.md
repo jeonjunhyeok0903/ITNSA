@@ -17,7 +17,7 @@
 - 실행해서 확인한 것과 확인 못 한 것을 나눠 보고한다. 실행하지 않은 것을 "됨·검증됨"이라고 쓰지 않는다.
 
 ## 사이트 쪽 메모
-- **화면에 보이는 이름(로고 옆 글자·브라우저 탭·앱 설치 이름)은 `SIT`만 쓰고 뒤에 설명을 붙이지 않는다**(2026-12-15 주인 지시). 사이트 주소는 itnsa.vercel.app 그대로.
+- **화면에 보이는 이름(로고 옆 글자·브라우저 탭·앱 설치 이름)은 `ITNSA`만 쓰고 뒤에 설명을 붙이지 않는다**(2026-12-23 이남진 요청 — 2026-12-15의 `SIT` 표기를 바꿈). 사이트 주소는 itnsa.vercel.app.
 - 이름은 MySW → SIT → ITNSA로 바꿨지만 환경변수 `MYSW_…`, 쿠키 `mysw_…`, localStorage `mysw:`, DB 함수 `mysw_…`, `data/mysw.json`은 기존 데이터·로그인을 지키려고 그대로 둔다(바꾸면 로그인·기록이 끊김).
 - WSC 메뉴: `src/app/wsc/`(iframe) + `src/app/api/wsc/generator/route.ts`(허용된 사람만, CSP). 생성기 HTML은 `npm run build`의 prebuild `scripts/wsc-generator.mjs`가 준비(로컬 `wsc/랜덤과제생성기.html` → 없으면 `ITNSA_PRIVATE_TOKEN`(없으면 예전 이름 `SIT_PRIVATE_TOKEN`)으로 ITNSA-private에서 → 없으면 Vercel은 실패, 로컬은 안내 페이지). `src/wsc/generator.*`는 만들어지는 파일(커밋 안 함).
 - 확인: `npm run typecheck`, `npm run build`. **로고는 예전 MySW 때부터 쓰던 굽이진 S 길 그대로**(주인 지시 — 이름이 바뀌어도 로고는 바꾸지 않는다). `src/components/Logo.tsx` 한 곳에서 `src/app/pwa-icon`이 가져다 쓰고, 탭 아이콘 `src/app/icon.svg`는 같은 모양을 따로 적음. 쓰지 않던 아이콘 시안 폴더(`brand/itnsa/` N, `brand/sit/` 점·선 S, `wsc/brand/mit/` M)는 2026-12-15 지움.
