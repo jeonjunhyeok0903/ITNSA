@@ -39,7 +39,7 @@ self.addEventListener("fetch", (event) => {
       fetch(req).catch(
         () =>
           new Response(
-            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SIT</title><body style="font-family:sans-serif;padding:40px;text-align:center;background:#121211;color:#eee"><h2>인터넷 연결이 없어요</h2><p>연결되면 다시 열어 주세요.</p></body>',
+            '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ITNSA</title><body style="font-family:sans-serif;padding:40px;text-align:center;background:#121211;color:#eee"><h2>인터넷 연결이 없어요</h2><p>연결되면 다시 열어 주세요.</p></body>',
             { headers: { "Content-Type": "text/html; charset=utf-8" } },
           ),
       ),
