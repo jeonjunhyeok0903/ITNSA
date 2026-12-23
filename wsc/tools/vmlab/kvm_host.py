@@ -285,9 +285,9 @@ def reboot(d):
 
 
 def cmd_apply():
-    fail, ready, last = [], set(), None
+    fail, ready, last, moved = [], set(), None, set()
     for i, s in enumerate(JOB['steps'], 1):
-        if s['title'] != last: last = s['title']; say('■ ' + last)
+        if s['title'] != last: last = s['title']; say('■ ' + last); moved = set()
         h, t = s['host'], s['type']
         if t == 'manual': say('  - 수동: ' + s['text']); continue
         d = need(h)
@@ -311,7 +311,10 @@ def cmd_apply():
             c, o = sh(d, 'mkdir -p "$(dirname %s)" && touch %s' % (q(s['path']), q(s['path']))); put(d, s['path'], s['text']); what = '파일 ' + s['path']
         elif t == 'reboot': c, o = reboot(d); what = '재부팅'
         else:
-            c, o = sh(d, PRE + s['text'] + '\n'); what = next((x for x in s['text'].split('\n') if x.strip()), '') + ' …'
+            # 사람의 터미널처럼 같은 절 안에서는 'cd'한 폴더가 다음 블록에도 남음(절이 바뀌면 /root부터)
+            keep = ('' if h in moved else 'rm -f /root/.wsc-cwd\n') + 'cd "$(cat /root/.wsc-cwd 2>/dev/null)" 2>/dev/null || cd /root\ntrap "pwd > /root/.wsc-cwd" EXIT\n'
+            moved.add(h)
+            c, o = sh(d, PRE + keep + s['text'] + '\n'); what = next((x for x in s['text'].split('\n') if x.strip()), '') + ' …'
         say('  %s %s: %s' % ('✗' if c else '✓', h, what))
         if c:
             fail.append({'n': i, 'host': h, 'what': what, 'code': c, 'out': o[-1500:]})
