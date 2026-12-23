@@ -1,3 +1,4 @@
+import { studyDates } from "./date";
 import "server-only";
 import { summarizeSession } from "./ai";
 import type { Ctx } from "./context";
@@ -9,7 +10,7 @@ import type { DB } from "./types";
 export async function ensureSummaries(ctx: Ctx, date: string) {
   const db = await ctx.db.read();
   const stale = db.sessions.filter(
-    (s) => s.date === date && s.messages.some((m) => m.role === "assistant") && (!s.summary || s.summary.updatedAt < s.updatedAt),
+    (s) => studyDates(s).includes(date) && s.messages.some((m) => m.role === "assistant") && (!s.summary || s.summary.updatedAt < s.updatedAt),
   );
   for (const s of stale) {
     const summary = await summarizeSession(ctx.ai, s);
@@ -32,7 +33,7 @@ type Block =
 const VERDICT = { correct: "⭕ 정답", partial: "🔺 부분 정답", incorrect: "❌ 오답" } as const;
 
 function buildBlocks(db: DB, date: string): { title: string; blocks: Block[] } {
-  const sessions = db.sessions.filter((s) => s.date === date);
+  const sessions = db.sessions.filter((s) => studyDates(s).includes(date));
   const cardsOfDay = db.flashcards.filter((c) => c.date === date);
   const quizzesOfDay = db.quizzes.filter((q) => q.date === date && q.gradedAt);
   const avg = quizzesOfDay.length ? Math.round(quizzesOfDay.reduce((a, q) => a + (q.score ?? 0), 0) / quizzesOfDay.length) : null;

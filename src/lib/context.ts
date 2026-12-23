@@ -122,7 +122,9 @@ async function cloudCtx(): Promise<Ctx | null> {
     return p;
   };
 
-  const { data: srow } = await sb.from("user_settings").select("data").eq("user_id", uid).maybeSingle();
+  const { data: srow, error: serror } = await sb.from("user_settings").select("data").eq("user_id", uid).maybeSingle();
+  // 실패를 "설정 없음"으로 넘기면 다음 저장이 키·노션 연결을 지운다
+  if (serror) throw new Error(`설정을 불러오지 못했어요: ${serror.message}`);
   let settings = decryptSettings((srow?.data as Record<string, string> | undefined) ?? null);
 
   return {
