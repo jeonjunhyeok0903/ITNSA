@@ -164,8 +164,10 @@ function reqs(text) {
     if (/^\s*#*\s*3\.\s*(부록|과제\s*부록)/.test(l)) break;
     // 장비별로 묶인 과제지(### A. fw.worldskills.org / #### 가. …) → 제목 뒤에 장비 이름(같은 "가. DNS 서비스"가 여러 번 나와도 구분)
     const g = l.match(/^\s*(?:#{2,4}\s*)?[A-Z]\.\s+(\S+)/); if (g) { grp = g[1].split('.')[0]; continue; }
-    const m = l.match(/^\s*(?:#{2,4}\s*)?([가-힣])\.\s*(.+?)\s*$/);
-    if (m && m[2].length < 60 && !/[다요]\.$/.test(m[2])) out.push({ key: m[1], title: `${m[1]}. ${m[2].replace(/\s*\(\s*\d+\s*점\s*\)\s*$/, '')}${grp ? ` (${grp})` : ''}` });
+    // 제목(###) 끝의 장비 목록은 길이에서 뺀다 — "라. Spanning Tree Protocol (DS1, … AS4)"를 놓치면 그 뒤 답안 절이 모두 한 칸씩 밀린다. '하.' 다음은 15.부터 숫자로 이어진다(3과제)
+    const num = out.length >= 14 && l.match(/^\s*#{3,4}\s+(\d{2})\.\s*(.+?)\s*$/);
+    const m = l.match(/^\s*(?:#{2,4}\s*)?([가-힣])\.\s*(.+?)\s*$/) || (num && +num[1] === out.length + 1 ? num : null);
+    if (m && (/^\s*#/.test(l) ? m[2].replace(/\s*\([^()]*\)$/, '') : m[2]).length < 60 && !/[다요]\.$/.test(m[2])) out.push({ key: m[1], title: `${m[1]}. ${m[2].replace(/\s*\(\s*\d+\s*점\s*\)\s*$/, '')}${grp ? ` (${grp})` : ''}` });
   }
   return out;
 }

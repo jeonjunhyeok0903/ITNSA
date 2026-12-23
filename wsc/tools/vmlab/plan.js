@@ -145,6 +145,16 @@ if (nested.length) {
 // "ROAD-CA와 ROAD-CA2에 각각 10GB 하드디스크를 3개씩 추가" → 앞에 이름이 나온 장비들의 추가 디스크 수·크기(2021-2 S2D — 기본 4GB로는 풀을 못 만든다)
 { const flat = text.replace(/\s+/g, ' '); for (const m of flat.matchAll(/(\d+)\s*GB\s*(?:의\s*)?하드\s*디스크를\s*(\d+)\s*개씩?\s*추가/g)) { let pre = flat.slice(Math.max(0, m.index - 80), m.index); const cut = [...pre.matchAll(/(?:\d\)|다\.|\))\s/g)].pop(); if (cut) pre = pre.slice(cut.index + cut[0].length); /* 같은 문장 안의 이름만(앞 제목 "(STORAGE, STG1, STG2)" 제외) */ for (const h of hosts) if (new RegExp('(^|[^A-Za-z0-9-])' + h.name.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])', 'i').test(pre)) { h.disks = Math.max(h.disks || 0, +m[2]); h.diskGB = h.diskGB || +m[1]; } } }
 
+// 3과제: 토폴로지.yaml의 구름(외부 연결)에 붙는 PC·서버도 VMware VM으로 만들고, 랜카드를 CML의 그 브리지가 이어진 VMnet에 꽂는다(config.json cml.vnets)
+let pcnet = null;
+if (section === 3 && find(/\.ya?ml$/i) && cfg.cml && cfg.cml.vnets) {
+  const C = require('./cml.js'), ansF = find(/^모범답안.*\.md$/), T = C.parse(fs.readFileSync(path.join(dir, find(/\.ya?ml$/i)), 'utf8'));
+  const st = ansF ? require('./answer.js').parse(fs.readFileSync(path.join(dir, ansF), 'utf8'), hosts.map(h => h.name)).flatMap(x => x.steps) : [];
+  pcnet = C.pcNets(T, st, C.pcMax(cfg.cml.vnets)).net;
+  // 구성표만으로는 네트워크 장비인지 서버인지 모르는 이름(HQ1-SVR, S1SERVER) → 답안이 그 장비에서 쓰는 명령으로
+  for (const h of hosts) if (pcnet[h.name] && h.template === 'cml') { const mine = st.filter(s => s.host === h.name); h.template = mine.some(s => s.type === 'ps') ? 'winsrv-gui' : mine.some(s => /\bnmcli\b/.test(s.text || '')) ? 'debian-gui' : 'debian-cli'; }
+}
+
 // ── 4. 구간·게이트웨이 ──
 const segs = new Map();
 const seg = net => { if (!segs.has(net)) segs.set(net, { name: `${cfg.segmentPrefix}-${taskId}-${net.replace('/', '_')}`, net, members: [] }); return segs.get(net); };
@@ -219,6 +229,7 @@ for (const h of hosts) {
     }
   }
 }
+if (pcnet) for (const h of hosts) if (pcnet[h.name] && h.nics[0]) h.nics[0].vnet = cfg.cml.vnets[pcnet[h.name]];
 // IPv6 기본 게이트웨이: 같은 /64에 IPv6가 있는 라우터
 const p64 = a => a.split('/')[0].toLowerCase().split(':').slice(0, 4).join(':');
 for (const h of hosts) {
@@ -264,7 +275,7 @@ const adDomain = (roots[0] || (text.match(/포레스트\s*"([A-Za-z0-9.-]+)"/) |
 const plan = {
   _설명: '이 파일을 고친 뒤 lab.ps1 로 실행합니다. template: ' + Object.keys(cfg.templates).join(' | ') + ' | cml(3과제 Cisco — 만들지 않음) | hyperv(parent 장비의 Hyper-V 안에 만듦) | skip',
   task: taskId, section, source: path.join(dir, source), created: new Date().toISOString().slice(0, 19),
-  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.parent ? { parent: h.parent } : {}), ...(domOf[h.name] && domOf[h.name] !== adDomain ? { adDomain: domOf[h.name] } : {}), ...(h.hv ? { hv: h.hv } : {}), ...(h.disks ? { disks: h.disks } : {}), ...(h.diskGB ? { diskGB: h.diskGB } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.name ? { name: n.name } : {}, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
+  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.parent ? { parent: h.parent } : {}), ...(domOf[h.name] && domOf[h.name] !== adDomain ? { adDomain: domOf[h.name] } : {}), ...(h.hv ? { hv: h.hv } : {}), ...(h.disks ? { disks: h.disks } : {}), ...(h.diskGB ? { diskGB: h.diskGB } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.vnet ? { vnet: n.vnet } : {}, n.name ? { name: n.name } : {}, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
   segments: [...segs.values()],
   ...(adDomain ? { adDomain } : {}),
   warnings,

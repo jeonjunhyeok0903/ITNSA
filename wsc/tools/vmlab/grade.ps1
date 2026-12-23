@@ -10,6 +10,8 @@
 #   - "# 자동:" 줄 = 사람 대신 도구가 하는 확인(연결표의 & 줄에서 온다). 그 번호는 맨 뒤에 돌리고, 바꾼 것은 끝나면 되돌린다. 빼려면 -NoAuto
 #       장비 X · 로그온 X 도메인\사용자(자동 로그온으로 실제 로그온) · 사용자 X 도메인\사용자(그 사용자로 실행만) · 끄기 X · 켜기 X · 망 X 대역
 #       $ 명령 · ~ 나와야 하는 정규식 · !~ 나오면 안 되는 정규식 · 시간 N(명령 제한 초) · 다시 N(맞을 때까지 N초 되풀이) · 뒤(되돌린 뒤에 할 일, 판정 안 함) · 남음 글(사람이 볼 것)
+#       장비가 CML 장비면 telnet으로 치고, 한 줄에 " ; "로 여러 명령을 이어 적는다(설정 모드가 이어지게)
+#   - "# 자동: 입력 N" 줄 = 그 장비 부분의 "# 직접 입력:" 줄을 도구가 CML 장비에 그대로 치고 N초 기다린다(링크를 내리고 다시 올리는 장애 시험) — 자리 그대로 차례에 한다
 #       명령 안의 {암호} = config의 Windows 계정 암호 · {난수 001-050} = 그 사이 번호 하나(그 채점 번호 안에서는 같은 값)
 param(
   [Parameter(Mandatory = $true)][string]$Plan,
@@ -59,7 +61,7 @@ function GuestOp($h, [string[]]$a) {
 $scF = Get-ChildItem -LiteralPath $taskDir -Filter '채점스크립트*.txt' | Select-Object -First 1
 if (-not $scF) { Write-Host "채점스크립트*.txt 없음: $taskDir" -ForegroundColor Red; exit 1 }
 $lines = Get-Content -Encoding UTF8 $scF.FullName
-function NewPart($d) { [pscustomobject]@{ dev = $d; cmds = @(); expect = @(); tmo = 0 } }
+function NewPart($d) { [pscustomobject]@{ dev = $d; cmds = @(); expect = @(); tmo = 0; man = @(); type = $null } }
 $blocks = @(); $cur = $null
 foreach ($l in $lines) {
   if ($l -match '^#\s*(\d+)번') { if ($cur) { $blocks += $cur }; $cur = [pscustomobject]@{ no = $Matches[1]; score = 1.0; parts = @(); auto = @() }; continue }
@@ -75,6 +77,8 @@ foreach ($l in $lines) {
   if (-not $cur.parts.Count) { $cur.parts += NewPart $null }
   $pt = $cur.parts[-1]
   if ($l -match '^#\s*기대\s*:\s*(.+)$') { $pt.expect += $Matches[1].Trim(); continue }
+  if ($l -match '^#\s*직접 입력\s*:\s*(.+)$') { $pt.man += $Matches[1].Trim(); continue }
+  if ($l -match '^#\s*자동\s*:\s*입력\s+(\d+)\s*$') { $pt.type = [int]$Matches[1]; continue }
   if ($l -match '^#\s*자동\s*:\s*(.+)$') { $cur.auto += $Matches[1].Trim(); continue }
   if ($l -match '^#\s*배점\s*:\s*([\d.]+)') { $cur.score = [double]$Matches[1]; continue }
   if ($l -match '^#\s*시간\s*:\s*(\d+)') { $pt.tmo = [int]$Matches[1]; continue }   # 이 부분 명령의 시간 제한(초)
@@ -98,6 +102,12 @@ foreach ($b in $blocks) {
 
 $cmlF = Join-Path (Split-Path $planPath) 'cml-mgmt.json'
 $cmlMgmt = if (Test-Path $cmlF) { Get-Content -Raw -Encoding UTF8 $cmlF | ConvertFrom-Json } else { $null }
+# CML 장비에 telnet으로 명령 → 출력 줄들(ASA는 관리 포트가 23번뿐)
+function CmlRun([string]$dev, [string]$ip, [string[]]$cmds) {
+  $old = $env:PORT; if ($cmlMgmt."@$dev") { $env:PORT = '23' }
+  try { return @(& node (Join-Path $here 'tel.js') $ip @cmds 2>&1 | ForEach-Object { "$_" }) } finally { $env:PORT = $old }
+}
+function CmlIp([string]$dev) { if (-not $cmlMgmt -or -not $dev) { return $null }; $q = $cmlMgmt.PSObject.Properties | Where-Object { $_.Name -ieq $dev } | Select-Object -First 1; if ($q) { return $q.Value }; return $null }
 $report = New-Object Collections.Generic.List[string]
 $summary = New-Object Collections.Generic.List[object]
 $report.Add("# $($P.task) 채점 출력 ($(Get-Date -Format 'yyyy-MM-dd HH:mm'))")
@@ -129,6 +139,17 @@ function WinRun($h, [string]$vmn, [string[]]$cmds, [int]$tmo, [string]$tag) {
 }
 
 # 장비 하나에서 명령 실행 → @{ r = 'O'|'X'|'-'|'수동'; miss = @() }
+# 리눅스 VM에서 명령들을 돌리고 출력 파일 경로를 돌려준다(명령마다 시간 제한)
+function LinRun($h, [string[]]$cmds, [int]$tmo, [string]$tag) {
+  $v = Join-Path (Join-Path $root $h.name) "$($h.name).vmx"
+  $sh = @('#!/bin/bash', 'exec > /root/wsc-grade.out 2>&1', 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
+  foreach ($c in $cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $tmo bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }
+  $f = Join-Path $Out "_g$tag.sh"; [IO.File]::WriteAllText($f, ($sh -join "`n") + "`n", $utf8)
+  GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-grade.sh') | Out-Null
+  GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-grade.sh') | Out-Null
+  $o = Join-Path $Out "_g$tag.out"; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-grade.out', $o) | Out-Null
+  return $o
+}
 function RunPart($no, $pt, [int]$k) {
   $dev = $pt.dev
   $report.Add(''); $report.Add("===== $($no)번 · 장비: $(if ($dev) { $dev } else { '?' }) =====")
@@ -139,10 +160,15 @@ function RunPart($no, $pt, [int]$k) {
   # Hyper-V 안의 VM이면 부모 VM에서 PowerShell Direct로 실행
   $vmn = ''; if ($h -and $h.template -eq 'hyperv') { $vmn = $h.name; $h = $P.hosts | Where-Object { $_.name -eq $h.parent } | Select-Object -First 1 }
   # CML 장비(3과제): cml.js가 남긴 관리 주소로 telnet
-  $mip = if ($cmlMgmt -and $dev) { $cmlMgmt.($dev) } else { $null }
-  if (-not $mip -and $cmlMgmt -and $dev) { $kk = $cmlMgmt.PSObject.Properties | Where-Object { $_.Name -ieq $dev } | Select-Object -First 1; if ($kk) { $mip = $kk.Value } }
+  $mip = CmlIp $dev
+  if ($pt.type -ne $null -and -not $NoAuto) {   # 사람 대신 치기: 설정을 넣고 정해진 시간만큼 기다린다
+    if (-not $mip) { $report.Add("($dev 관리 주소 없음 — 직접 입력할 것)"); return @{ r = '수동'; miss = @("${dev}: 직접 입력") } }
+    $o = CmlRun $dev $mip (@($pt.man) + @('end')); $o | ForEach-Object { $report.Add($_) }; Write-Host ("{0}번 ({1}) 도구가 입력 → {2}초 기다림" -f $no, $dev, $pt.type)
+    if (($o -join "`n") -match '(?m)^ERR ') { return @{ r = '수동'; miss = @("${dev}: 접속 실패") } }
+    Start-Sleep $pt.type; if (-not $pt.cmds.Count) { return @{ r = '함'; miss = @() } }
+  }
   if ($mip) {
-    $o = & node (Join-Path $here 'tel.js') $mip @($pt.cmds) 2>&1 | ForEach-Object { "$_" }
+    $o = CmlRun $dev $mip $pt.cmds
     $txt = ($o -join "`n"); $o | ForEach-Object { $report.Add($_) }
     if ($txt -match '^ERR ') { $report.Add("(접속 실패 $mip — CML에서 랩이 START 됐는지, 관리망 bridge0 확인)") }
     # 프롬프트 줄(R1#show ...)은 빼고 대조
@@ -158,12 +184,7 @@ function RunPart($no, $pt, [int]$k) {
     if (-not $pt.tmo -and ($pt.cmds -match 'Test-NetConnection')) { $tmo = [Math]::Max($tmo, 60) }   # 첫 실행은 이름 찾기까지 20초를 넘길 때가 있다
     if (-not $pt.tmo -and ($pt.cmds -match 'Get-WindowsFeature')) { $tmo = [Math]::Max($tmo, 120) }   # 역할이 많은 서버에서 처음 부르면 20초를 넘긴다
     if ($os -eq 'linux') {
-      $sh = @('#!/bin/bash', 'exec > /root/wsc-grade.out 2>&1', 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
-      foreach ($c in $pt.cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $tmo bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }
-      $f = Join-Path $Out "_g$($no)-$k.sh"; [IO.File]::WriteAllText($f, ($sh -join "`n") + "`n", $utf8)
-      GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-grade.sh') | Out-Null
-      GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-grade.sh') | Out-Null
-      $o = Join-Path $Out "_g$($no)-$k.out"; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-grade.out', $o) | Out-Null
+      $f = Join-Path $Out "_g$($no)-$k.sh"; $o = LinRun $h $pt.cmds $tmo "$($no)-$k"
     } else {
       $f = Join-Path $Out "_g$($no)-$k.ps1"; $o = WinRun $h $vmn $pt.cmds $tmo "$($no)-$k"
       # 시간 초과 때문에 안 맞으면(PC가 바빠 VM이 느릴 때) 넉넉한 시간으로 한 번만 더
@@ -193,7 +214,7 @@ foreach ($b in @($blocks | Where-Object { -not $_.auto.Count }) + $late) {
   $rs = @(); $k = 0
   # 자동 줄이 있으면 사람이 볼 부분(명령 없는 부분)은 그것으로 대신한다
   $left = ''
-  foreach ($pt in $b.parts) { $k++; if ($b.auto.Count -and -not $pt.cmds.Count) { continue }; $rs += RunPart $b.no $pt $k }
+  foreach ($pt in $b.parts) { $k++; if ($b.auto.Count -and -not $pt.cmds.Count -and $pt.type -eq $null) { continue }; $q = RunPart $b.no $pt $k; if ($q.r -ne '함') { $rs += $q } }
   if ($b.auto.Count) { $ar = RunAuto $b.no $b.auto; $rs += $ar.rs; $left = $ar.left }
   $judged = @($rs | Where-Object { $_.r -in 'O', 'X' })
   $r = if (@($rs | Where-Object r -eq 'X').Count) { 'X' } elseif ($judged.Count -and $judged.Count -eq $rs.Count) { 'O' } elseif (@($rs | Where-Object r -eq '수동').Count) { '수동' } elseif ($judged.Count) { 'O' } else { '-' }

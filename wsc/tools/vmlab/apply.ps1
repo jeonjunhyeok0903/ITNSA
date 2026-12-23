@@ -47,7 +47,7 @@ function WaitGuest($h, [int]$timeout = 900) {
   while (((Get-Date) - $t0).TotalSeconds -lt $timeout) { if ((G $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }; Start-Sleep 10 }
   return -1
 }
-function ConnectNics($h) { $v = VmxOf $h; for ($i = 0; $i -lt @($h.nics).Count; $i++) { if ($h.nics[$i].segment) { VR @('connectNamedDevice', $v, "ethernet$i") | Out-Null } } }
+function ConnectNics($h) { $v = VmxOf $h; for ($i = 0; $i -lt @($h.nics).Count; $i++) { if ($h.nics[$i].segment -or $h.nics[$i].vnet) { VR @('connectNamedDevice', $v, "ethernet$i") | Out-Null } } }
 
 . (Join-Path $here 'nested.ps1')
 # Hyper-V 안의 VM: 부모 VM에서 래퍼를 돌린다
@@ -67,10 +67,10 @@ function GrowCpu($h, $v) {
   Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $h.hv.cpu)
 }
 
-$manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''
+$manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''; $moved = @{}
 foreach ($s in $all) {
   $n++
-  if ($s.title -ne $lastSec) { Say ""; Say ("■ {0}" -f $s.title) 'Cyan'; $lastSec = $s.title }
+  if ($s.title -ne $lastSec) { Say ""; Say ("■ {0}" -f $s.title) 'Cyan'; $lastSec = $s.title; $moved = @{} }
   if ($s.type -eq 'manual') { $manual += "$($s.title) / $($s.host): $($s.text)"; Say ("  - 수동: {0}" -f $s.text) 'Yellow'; continue }
   $h = $P.hosts | Where-Object { $_.name -eq $s.host } | Select-Object -First 1
   # Hyper-V 안의 VM이면 명령은 부모 VM($g)에서 PowerShell Direct로 보낸다
@@ -88,22 +88,40 @@ foreach ($s in $all) {
   # 이 단계가 C:\<지급 재료 이름>을 쓰면 먼저 넣는다(한 VM에 한 번)
   if ($os -eq 'windows' -and $s.type -eq 'ps') { foreach ($gf in $gives) { $k = "$($g.name)|$($gf.Name)"; if (-not $given[$k] -and $s.text -match ('(?i)(C:\\(?:[^\s"''<>|*?\\]+\\)*)' + [regex]::Escape($gf.Name))) { $gd = $Matches[1].TrimEnd('\'); if ($gd -ne 'C:') { G $g @('createDirectoryInGuest', $v, $gd) | Out-Null }; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, ($gd + '\' + $gf.Name)); if ($r -match '(?m)^Error') { Say ("  ✗ {0}: 지급 재료 {1} 넣기 실패 — {2}" -f $g.name, $gf.Name, $r) 'Red' } else { $given[$k] = 1; Say ("  ⇢ {0}: 지급 재료 {1}\{2}" -f $g.name, $gd, $gf.Name) } } } }
   $tag = "{0:D3}" -f $n
+  # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로 (kvm_host.py와 같은 규칙)
+  if ($os -eq 'linux' -and $s.text -match '(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0[1-9]') {
+    $vt = [IO.File]::ReadAllText($v)
+    $s.text = [regex]::Replace($s.text, '(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0([1-9])', { param($m) $k = [int]$m.Groups[1].Value - 1; if ($vt -match ('(?m)^ethernet' + $k + '\.address = "([^"]+)"')) { $Matches[1].ToLower() } else { $m.Value } })
+  }
   switch ($s.type) {
     'file' {
       $f = Join-Path $tmp "$tag.file"
       if ($os -eq 'linux') {
         [IO.File]::WriteAllText($f, ($s.text -replace "`r", ''), $utf8)
-        $d = ($s.path -replace '/[^/]*$', ''); if ($d) { G $h @('runProgramInGuest', $v, '/bin/mkdir', '-p', $d) | Out-Null }
       } else {
         [IO.File]::WriteAllText($f, (($s.text -replace "`r", '') -replace "`n", "`r`n"), $utf8)
         G $h @('createDirectoryInGuest', $v, (Split-Path $s.path)) | Out-Null
       }
-      $r = G $h @('copyFileFromHostToGuest', $v, $f, $s.path)
-      if ($r -match 'Error') { Say ("  ✗ {0}: 파일 {1} — {2}" -f $h.name, $s.path, $r) 'Red'; $fail++ } else { Say ("  ✓ {0}: 파일 {1}" -f $h.name, $s.path) 'Green' }
+      if ($os -eq 'linux') {
+        # vmrun이 복사한 파일은 권한이 rwxrw-rw-라 keepalived·sudo 등이 설정 파일로 받지 않는다 → 임시 파일로 넣고 사람이 편집기로 저장한 것처럼(새 파일 644, 있던 파일은 권한·주인 그대로) 쓴다
+        $wf = Join-Path $tmp "$tag.write.sh"; $q = "'" + ($s.path -replace "'", "'\''") + "'"
+        [IO.File]::WriteAllText($wf, "#!/bin/bash`nset -e; umask 022; mkdir -p `"`$(dirname $q)`"; cat /root/wsc-file.tmp > $q; rm -f /root/wsc-file.tmp`n", $utf8)
+        $r = "$(G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-file.tmp'))`n$(G $h @('copyFileFromHostToGuest', $v, $wf, '/root/wsc-write.sh'))`n$(G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-write.sh'))"
+      } else { $r = G $h @('copyFileFromHostToGuest', $v, $f, $s.path) }
+      if ($r -match 'Error|non-zero') { Say ("  ✗ {0}: 파일 {1} — {2}" -f $h.name, $s.path, $r) 'Red'; $fail++ } else { Say ("  ✓ {0}: 파일 {1}" -f $h.name, $s.path) 'Green' }
+      # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
+      $keys = @([regex]::Matches($s.text, '<([\w.-]+\.(?:key|pub)) 내용>') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+      if ($os -eq 'linux' -and $keys.Count) {
+        $kf = Join-Path $tmp "$tag.keys.sh"; $kt = "#!/bin/bash`nset -e`n"; foreach ($k in $keys) { $kt += "f=`$(find /etc /root -name '$k' | head -1); [ -n `"`$f`" ]; x=`$(cat `"`$f`"); sed -i `"s|<$k [^>]*>|`$x|`" '$($s.path)'`n" }
+        [IO.File]::WriteAllText($kf, $kt, $utf8); G $h @('copyFileFromHostToGuest', $v, $kf, '/root/wsc-keys.sh') | Out-Null
+        if ((G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-keys.sh')) -match 'non-zero|Error') { Say ("  ✗ {0}: {1}에 키 내용을 넣지 못함 ({2})" -f $h.name, $s.path, ($keys -join ', ')) 'Red'; $fail++ }
+      }
     }
     'sh' {
+      # 사람의 터미널처럼 같은 절 안에서는 'cd'한 폴더가 다음 블록에도 남음(절이 바뀌면 /root부터)
+      $keep = $(if ($moved[$h.name]) { '' } else { "rm -f /root/.wsc-cwd`n" }) + "cd `"`$(cat /root/.wsc-cwd 2>/dev/null)`" 2>/dev/null || cd /root`ntrap 'pwd > /root/.wsc-cwd' EXIT`n"; $moved[$h.name] = 1
       $f = Join-Path $tmp "$tag.sh"
-      [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`nset -e`n" + ($s.text -replace "`r", '') + "`n", $utf8)
+      [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force`numask 022; cd /root; exec < /dev/null`n[ -x `$SSH_ASKPASS ] || { printf '#!/bin/sh\ncase `"`$1`" in *yes/no*) echo yes;; *) echo `"%s`";; esac\n' '$($cfg.accounts.linux.password)' > `$SSH_ASKPASS; chmod 700 `$SSH_ASKPASS; }`nset -e`n$keep" + ($s.text -replace "`r", '') + "`n", $utf8)
       G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-step.sh') | Out-Null
       $r = G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-step.sh')
       $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null

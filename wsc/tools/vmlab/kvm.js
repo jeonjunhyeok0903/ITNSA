@@ -72,8 +72,16 @@ function labSh(text) {
   // 'dpkg-reconfigure slapd' 대화 창에 사람이 넣는 값(주석)을 debconf에 미리 넣음 — 그대로 두면 관리자 암호가 아무 값이나 됨
   t = t.replace(/^dpkg-reconfigure slapd[ \t]*#.*?DNS 도메인 (\S+) → 조직 (\S+) → 관리자 암호 (\S+).*$/gm, (m, dom, org, pw) =>
     `printf 'slapd %s\\n' 'slapd/domain string ${dom}' 'shared/organization string ${org}' 'slapd/password1 password ${pw}' 'slapd/password2 password ${pw}' 'slapd/no_configuration boolean false' 'slapd/move_old_database boolean true' | debconf-set-selections && DEBIAN_FRONTEND=noninteractive dpkg-reconfigure slapd`);
+  // 사람이 암호를 입력하는 명령은 랩이 대신 넣음(과제 공통 암호) — 학교 서버(kvm)와 PC(apply.ps1)가 같이 쓴다
+  const pw = "'" + require('./config.js')().accounts.linux.password.replace(/'/g, "'\\''") + "'";
+  t = t.replace(/^kdb5_ldap_util .*\bstashsrvpw\b.*$/gm, m => `printf '%s\\n%s\\n%s\\n' ${pw} ${pw} ${pw} | ${m}`)
+    .replace(/^kdb5_ldap_util(?:.*\\\n)*.*$/gm, m => /\bcreate\b/.test(m) ? `printf '%s\\n%s\\n' ${pw} ${pw} | ${m}` : m) // create(여러 줄)는 마스터 키 암호를 두 번 물음
+    .replace(/^smbpasswd -a (\S+).*$/gm, (m, u) => `printf '%s\\n%s\\n' ${pw} ${pw} | smbpasswd -s -a ${u}`)
+    .replace(/^kadmin -p (\S+) -q /gm, (m, u) => `kadmin -p ${u} -w ${pw} -q `);
   // 랩에는 DVD가 없고 패키지는 로컬 저장소에서 받음
   t = t.replace(/^apt-cdrom add.*$/gm, 'true');
+  // DVD만 있는 데비안에서는 apt update가 늘 오류로 끝나지만 설치는 된다(사람은 그냥 넘어감) → 단계가 멈추지 않게
+  t = t.replace(/^(apt(?:-get)? update)[ \t]*$/gm, '$1 || true');
   // 랩이 이미 넣어 둔 주소가 남아 있으면 'Address already assigned'로 networking이 실패함
   t = t.replace(/systemctl restart networking/g, 'for i in $(awk \'/^iface/ && $2!="lo" {print $2}\' /etc/network/interfaces); do ip addr flush dev $i scope global 2>/dev/null; done; systemctl restart networking');
   return t;
@@ -91,7 +99,7 @@ function steps(md, hosts, secs) {
   return list.flatMap(({ s, x: step }) => splitReboot(step).map(x =>
     ['sh', 'file', 'reboot', 'manual'].includes(x.type) ? { ...x, ...(x.type === 'sh' ? { text: labSh(x.text) } : {}), title: s.title } : { host: x.host, type: 'manual', title: s.title, text: `${x.type} 단계는 이 랩에서 못 함 (${x.host})` }));
 }
-module.exports = { parseGrade, judge, total, steps, findHost };
+module.exports = { parseGrade, judge, total, steps, findHost, labSh, splitReboot };
 if (require.main === module) main().catch(e => die(e.message));
 
 // ── 명령줄 ──

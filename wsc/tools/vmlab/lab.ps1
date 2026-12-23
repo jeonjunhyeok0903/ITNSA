@@ -88,7 +88,7 @@ function ConnectNics($h) {
   $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { return }
   $bad = @()
   for ($i = 0; $i -lt @($h.nics).Count; $i++) {
-    if (-not $h.nics[$i].segment) { continue }
+    if (-not $h.nics[$i].segment -and -not $h.nics[$i].vnet) { continue }
     $r = VR @('connectNamedDevice', $v, "ethernet$i"); if ($r -match 'Error') { $bad += "ethernet$i($r)" }
   }
   if ($bad.Count) { Log ("{0}: NIC reconnect failed {1}" -f $h.name, ($bad -join ', ')) }
@@ -167,7 +167,9 @@ foreach ($h in $hosts) {
     foreach ($n in $h.nics) {
       $L += "ethernet$i.present = `"TRUE`""; $L += "ethernet$i.virtualDev = `"$($t.nic)`""
       $L += "ethernet$i.addressType = `"static`""; $L += "ethernet$i.address = `"$(MacOf $h.name $i)`""
-      if ($n.segment) { $L += "ethernet$i.connectionType = `"pvn`""; $L += "ethernet$i.pvnID = `"$(PvnId $n.segment)`""; $L += "ethernet$i.startConnected = `"TRUE`"" }
+      # 3과제: CML VM의 랜카드와 같은 VMnet에 꽂아 CML 안의 스위치·라우터와 잇는다(계획.json의 vnet — plan.js가 config.json cml.vnets로 채움)
+      if ($n.vnet) { $L += "ethernet$i.connectionType = `"custom`""; $L += "ethernet$i.vnet = `"$($n.vnet)`""; $L += "ethernet$i.startConnected = `"TRUE`"" }
+      elseif ($n.segment) { $L += "ethernet$i.connectionType = `"pvn`""; $L += "ethernet$i.pvnID = `"$(PvnId $n.segment)`""; $L += "ethernet$i.startConnected = `"TRUE`"" }
       else { $L += "ethernet$i.connectionType = `"hostonly`""; $L += "ethernet$i.startConnected = `"FALSE`"" }
       $i++
     }
@@ -203,6 +205,12 @@ foreach ($h in $hosts) {
       # 서버 설치 ISO를 CD(D:)에 넣어 둔다 — 경기장처럼 설치 미디어가 남아 있는 상태. 솔루션의 D:\sources\boot.wim·install.wim(2020-2 WDS 등)이 그대로 된다(2026-12-21)
       $L = @($L | Where-Object { $_ -notmatch '^sata0(\.present|:1\.)' })
       $L += 'sata0.present = "TRUE"'; $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"'
+    }
+    # 리눅스: 데비안 설치 디스크 전부를 CD로 — 1번 디스크에 없는 패키지(krb5-kdc-ldap 등)도 받게. 게스트에서는 LinuxScript가 file: 저장소로 잡는다(2026-12-23)
+    $deb = @($cfg.iso.debian | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    if ($t.os -eq 'linux' -and $deb.Count) {
+      $L = @($L | Where-Object { $_ -notmatch '^sata0(\.present|:[1-4]\.)' }); $L += 'sata0.present = "TRUE"'; $k = 0
+      foreach ($iso in $deb) { $k++; $L += "sata0:$k.present = `"TRUE`""; $L += "sata0:$k.deviceType = `"cdrom-image`""; $L += "sata0:$k.fileName = `"$($iso -replace '/', '\')`""; $L += "sata0:$k.startConnected = `"TRUE`"" }
     }
     if ($t.os -eq 'windows') {
       # sysprep 템플릿은 첫 부팅에 OOBE에서 멈춘다 → unattend.xml 플로피(이동식 미디어 암시적 검색)로 자동 통과
@@ -258,6 +266,8 @@ function LinuxScript($h) {
     $i++
   }
   $s += 'if [ "$NM" != active ]; then systemctl restart networking || { ifdown -a --exclude=lo; ifup -a; }; fi'
+  # 설치 디스크를 붙여 둔 채 file: 저장소로 — cdrom: 저장소는 apt update가 늘 실패하고, 디스크가 여러 장이면 바꿔 끼우라고 물어 자동 적용이 멈춘다
+  $s += 'n=0; for c in /dev/sr*; do [ -b "$c" ] || continue; d=/media/wsc-$(basename $c); mkdir -p $d; mount -o ro $c $d 2>/dev/null; [ -d $d/dists/trixie ] || { umount $d 2>/dev/null; rmdir $d; continue; }; grep -q " $d " /etc/fstab || echo "$c $d udf,iso9660 ro,nofail 0 0" >> /etc/fstab; [ $n = 0 ] && : > /etc/apt/sources.list; n=1; echo "deb [trusted=yes] file:$d trixie $(cd $d/dists/trixie; ls -d main contrib non-free-firmware 2>/dev/null | tr "\n" " ")" >> /etc/apt/sources.list; done; [ $n = 0 ] || apt-get update'
   if ($Level -ge 2) {
     $s += 'timedatectl set-timezone Asia/Seoul'
     $s += 'grep -q "set si ic nu" /etc/vim/vimrc.local 2>/dev/null || echo "set si ic nu" >> /etc/vim/vimrc.local'

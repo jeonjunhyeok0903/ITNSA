@@ -315,13 +315,6 @@ def cmd_apply():
         if s.get('text'):
             s['text'] = re.sub(r'(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0([1-9])', lambda m: mac(h, int(m.group(1)) - 1), s['text'])
             if 'MACAddress=' in s['text']: sh(d, 'rm -f /etc/systemd/network/10-ens*.link')
-        if t == 'sh':  # 사람이 암호를 입력하는 명령은 랩이 대신 넣음
-            pw = q(JOB['password'])
-            s['text'] = re.sub(r'(?m)^(kdb5_ldap_util .*\bstashsrvpw\b.*)$', lambda m: "printf '%%s\\n%%s\\n%%s\\n' %s %s %s | %s" % (pw, pw, pw, m.group(1)), s['text'])
-            # 'kdb5_ldap_util … create'(여러 줄)는 마스터 키 암호를 두 번 물음
-            s['text'] = re.sub(r'(?m)^kdb5_ldap_util(?:.*\\\n)*.*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | %s" % (pw, pw, m.group(0)) if re.search(r'\bcreate\b', m.group(0)) else m.group(0), s['text'])
-            s['text'] = re.sub(r'(?m)^smbpasswd -a (\S+).*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | smbpasswd -s -a %s" % (pw, pw, m.group(1)), s['text'])
-            s['text'] = re.sub(r'(?m)^kadmin -p (\S+) -q ', lambda m: 'kadmin -p %s -w %s -q ' % (m.group(1), pw), s['text'])
         if t == 'file':  # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
             s['text'] = re.sub(r'<([\w.-]+\.(?:key|pub)) 내용>', lambda m: sh(d, 'cat "$(find /etc /root -name %s | head -1)"' % q(m.group(1)))[1].strip(), s['text'])
         if t == 'file':
