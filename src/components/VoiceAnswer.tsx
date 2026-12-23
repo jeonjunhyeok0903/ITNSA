@@ -65,8 +65,19 @@ export default function VoiceAnswer({ topic, question, onText }: { topic: string
   const [live, setLive] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const stopRef = useRef<() => void>(() => {});
+  // 받아쓰기는 몇 초 뒤에 돌아온다 — 녹음을 시작할 때의 onText를 쓰면 그사이 입력한 답이 되돌아간다
+  const onTextRef = useRef(onText);
+  onTextRef.current = onText;
+  const startingRef = useRef(false); // 마이크 허용을 기다리는 동안 두 번 눌러도 녹음은 하나만
+  const aliveRef = useRef(true);
 
-  useEffect(() => () => stopRef.current(), []);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      stopRef.current();
+    };
+  }, []);
 
   async function startRecording() {
     setMsg(null);
@@ -78,6 +89,7 @@ export default function VoiceAnswer({ topic, question, onText }: { topic: string
       setMsg({ ok: false, text: "마이크를 쓸 수 없어요. 주소창 왼쪽의 자물쇠(사이트 설정)에서 마이크를 허용해 주세요." });
       return;
     }
+    if (!aliveRef.current) return stream.getTracks().forEach((t) => t.stop());
     const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"].find((t) => MediaRecorder.isTypeSupported(t));
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     const chunks: Blob[] = [];
@@ -120,6 +132,7 @@ export default function VoiceAnswer({ topic, question, onText }: { topic: string
     stopRef.current = stop;
 
     rec.onstop = async () => {
+      if (!aliveRef.current) return; // 다른 퀴즈로 넘어갔으면 버린다
       setLevel(0);
       if (Date.now() - started < 700) {
         setState("idle");
@@ -142,7 +155,7 @@ export default function VoiceAnswer({ topic, question, onText }: { topic: string
           } else setMsg({ ok: false, text: r.error ?? "받아쓰기에 실패했어요." });
         } else if (!r.text) setMsg({ ok: false, text: "말소리를 못 알아들었어요. 조금 더 크게 다시 말해 주세요." });
         else {
-          onText(r.text);
+          onTextRef.current(r.text);
           setMsg({ ok: true, text: "받아쓴 내용을 답안에 넣었어요. 필요하면 고쳐서 제출하세요." });
         }
       } catch (err) {
@@ -186,7 +199,7 @@ export default function VoiceAnswer({ topic, question, onText }: { topic: string
       setState("idle");
       setLive("");
       if (finalText.trim()) {
-        onText(finalText.trim());
+        onTextRef.current(finalText.trim());
         setMsg({ ok: true, text: "받아쓴 내용을 답안에 넣었어요." });
       }
     };
@@ -198,7 +211,10 @@ export default function VoiceAnswer({ topic, question, onText }: { topic: string
 
   const toggle = () => {
     if (state === "recording") stopRef.current();
-    else if (state === "idle") (useBrowser ? startBrowser : startRecording)();
+    else if (state === "idle" && !startingRef.current) {
+      startingRef.current = true;
+      void Promise.resolve((useBrowser ? startBrowser : startRecording)()).finally(() => (startingRef.current = false));
+    }
   };
 
   const mm = `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;

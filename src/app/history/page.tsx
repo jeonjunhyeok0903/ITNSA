@@ -139,7 +139,7 @@ export default function HistoryPage() {
                   </a>
                 )}
                 {notionReady && (
-                  <button className="btn btn-sm" disabled={exporting !== null} onClick={() => exportDay(d.date)}>
+                  <button className="btn btn-sm" disabled={exporting !== null} onClick={() => (!d.notion || confirm("이미 보낸 날이에요. 정리 방식에 따라 같은 내용이 한 번 더 붙을 수 있어요. 다시 보낼까요?")) && exportDay(d.date)}>
                     {exporting === d.date ? "정리해서 보내는 중…" : d.notion ? "노션 다시 보내기" : "노션으로 보내기"}
                   </button>
                 )}

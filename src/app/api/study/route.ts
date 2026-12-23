@@ -12,6 +12,14 @@ export const maxDuration = 300;
  * body: { sessionId, message, attachmentIds? }
  */
 export async function POST(req: Request) {
+  try {
+    return await answer(req);
+  } catch (err) {
+    return fail(err); // 저장 실패 등이 이유 없는 500이 되지 않게
+  }
+}
+
+async function answer(req: Request) {
   let ctx;
   try {
     ctx = await requireCtx();
