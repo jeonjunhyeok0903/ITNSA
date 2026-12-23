@@ -1,10 +1,13 @@
 ﻿# 모범답안 단계 적용 (vmrun 게스트 작업만 사용)
 #   powershell -File tools\vmlab\apply.ps1 -Plan <계획.json> -Steps <단계.json> [-Log <파일>]
 #   단계.json = [{sec, title, host, type: sh|ps|file|reboot|manual, text, path}]  (run.ps1이 고른 절만 넘김)
+#   지급 재료: -Give <폴더>(없으면 과제 폴더의 '지급 재료' — CLI 패키지가 부록의 지급 파일을 씀, 설치 파일(msi 등)은 사람이 넣음) 안의 파일을,
+#   그 이름을 C:\…\<이름>으로 쓰는 Windows 단계 앞에 그 VM의 같은 경로로 복사(처음 나온 경로, VM마다 한 번)
 param(
   [Parameter(Mandatory = $true)][string]$Plan,
   [Parameter(Mandatory = $true)][string]$Steps,
   [string]$Log,
+  [string]$Give,
   [switch]$NoGui
 )
 $ErrorActionPreference = 'Continue'
@@ -16,19 +19,28 @@ $all = @((Get-Content -Raw -Encoding UTF8 $Steps | ConvertFrom-Json) | ForEach-O
 $vmrun = $cfg.vmrun; $root = Join-Path $cfg.vmRoot $P.task
 $utf8 = New-Object Text.UTF8Encoding $false
 $tmp = Join-Path (Split-Path $Plan) 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
+if (-not $Give) { $Give = Join-Path (Split-Path (Split-Path $Plan)) '지급 재료' }
+$gives = @(if (Test-Path -LiteralPath $Give) { Get-ChildItem -LiteralPath $Give -File }); $given = @{}
 if (-not $Log) { $Log = Join-Path (Split-Path $Plan) 'apply.log' }
 
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c; Add-Content -LiteralPath $Log -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8 }
 function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
+# 재부팅: 게스트가 "다시 시작하는 중"에서 멈추면 vmrun도 끝없이 기다린다(2026-12-23 Win11) → 6분 안에 안 끝나면 강제로
+function ResetVm([string]$v) {
+  $p = Start-Process -FilePath $vmrun -ArgumentList "-T ws reset `"$v`" soft" -PassThru -WindowStyle Hidden
+  if (-not $p.WaitForExit(360000)) { Say '  … 6분째 재부팅이 안 끝나 강제로 다시 켬' 'Yellow'; VR @('reset', $v, 'hard') | Out-Null; if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { } } }
+}
 function VmxOf($h) { Join-Path (Join-Path $root $h.name) ("{0}.vmx" -f $h.name) }
 function Acct($h) { $t = $cfg.templates.($h.template); $k = if ($t.account) { $t.account } else { $t.os }; $cfg.accounts.$k }
 function G($h, [string[]]$a) {
   $ac = Acct $h
   # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
-  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us = @(); $ad = Get-WscAdAdmin $P $h; if ($ad -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@($ad, $cfg.accounts.windows.password) }
   $us += ,@($ac.user, $ac.password)
   # vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다(다른 랩이 vmrun을 동시에 쓸 때) → 몇 번 다시
-  foreach ($u in $us) { for ($t = 0; $t -lt 4; $t++) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch 'is not powered on') { break }; Start-Sleep 8 }; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
+  # 컴퓨터 계정이 DC에 아직 복제되지 않았으면 도메인 계정이 'Unknown error'로 실패한다 → 이 계정으로 파일 확인도 안 되면 로컬 계정으로(명령을 두 번 실행하지 않게 확인부터)
+  if ($us.Count -gt 1 -and $a[0] -eq 'runProgramInGuest') { $p = & $vmrun -T ws -gu $us[0][0] -gp $us[0][1] fileExistsInGuest $a[1] 'C:\Windows\System32\cmd.exe' 2>&1; if (($p -join "`n") -match 'Unknown error') { $us = @(,$us[1]) } }
+  foreach ($u in $us) { for ($t = 0; $t -lt 4; $t++) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch 'is not powered on') { break }; Start-Sleep 8 }; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)' -and -not ($a[0] -ne 'runProgramInGuest' -and ($r -join "`n") -match '(?m)^Error: Unknown error')) { break } }
   return (($r | ForEach-Object { "$_" }) -join "`n") }
 function WaitGuest($h, [int]$timeout = 900) {
   $v = VmxOf $h; $t0 = Get-Date; $probe = if ($cfg.templates.($h.template).os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\System32\cmd.exe' }
@@ -40,7 +52,7 @@ function ConnectNics($h) { $v = VmxOf $h; for ($i = 0; $i -lt @($h.nics).Count; 
 . (Join-Path $here 'nested.ps1')
 # Hyper-V 안의 VM: 부모 VM에서 래퍼를 돌린다
 function NestedRun($g, $v, [string]$vmn, [string]$scr, [string]$outF) {
-  $us = @(); if ($P.adDomain) { $us += (($P.adDomain -split '\.')[0].ToUpper() + '\Administrator') }; $us += 'Administrator'
+  $us = @(); $ad = Get-WscAdAdmin $P ($P.hosts | Where-Object { $_.name -eq $vmn } | Select-Object -First 1); if ($ad) { $us += $ad }; $us += 'Administrator'
   $f = Join-Path $tmp 'nested.ps1'; [IO.File]::WriteAllText($f, (NestedWrap $vmn $scr $outF $us $cfg.accounts.windows.password), (New-Object Text.UTF8Encoding $true))
   G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-nested.ps1') | Out-Null
   G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-nested.ps1') | Out-Null
@@ -55,7 +67,7 @@ function GrowCpu($h, $v) {
   Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $h.hv.cpu)
 }
 
-$manual = @(); $fail = 0; $n = 0; $lastSec = ''
+$manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''
 foreach ($s in $all) {
   $n++
   if ($s.title -ne $lastSec) { Say ""; Say ("■ {0}" -f $s.title) 'Cyan'; $lastSec = $s.title }
@@ -73,6 +85,8 @@ foreach ($s in $all) {
     $w = WaitGuest $g 900; ConnectNics $g
     if ($w -lt 0) { Say ("  ✗ {0}: 켜졌지만 응답 없음" -f $h.name) 'Red'; $fail++; continue }
   }
+  # 이 단계가 C:\<지급 재료 이름>을 쓰면 먼저 넣는다(한 VM에 한 번)
+  if ($os -eq 'windows' -and $s.type -eq 'ps') { foreach ($gf in $gives) { $k = "$($g.name)|$($gf.Name)"; if (-not $given[$k] -and $s.text -match ('(?i)(C:\\(?:[^\s"''<>|*?\\]+\\)*)' + [regex]::Escape($gf.Name))) { $gd = $Matches[1].TrimEnd('\'); if ($gd -ne 'C:') { G $g @('createDirectoryInGuest', $v, $gd) | Out-Null }; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, ($gd + '\' + $gf.Name)); if ($r -match '(?m)^Error') { Say ("  ✗ {0}: 지급 재료 {1} 넣기 실패 — {2}" -f $g.name, $gf.Name, $r) 'Red' } else { $given[$k] = 1; Say ("  ⇢ {0}: 지급 재료 {1}\{2}" -f $g.name, $gd, $gf.Name) } } } }
   $tag = "{0:D3}" -f $n
   switch ($s.type) {
     'file' {
@@ -92,19 +106,33 @@ foreach ($s in $all) {
       [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`nset -e`n" + ($s.text -replace "`r", '') + "`n", $utf8)
       G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-step.sh') | Out-Null
       $r = G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-step.sh')
-      $lf = Join-Path $tmp "$tag.$($h.name).log"; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null
+      $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       if ($r -match 'non-zero|Error') { Say ("  ✗ {0}: {1} …  ({2})" -f $h.name, $first, ($r -split "`n")[0]) 'Red'; if (Test-Path $lf) { Get-Content $lf -Encoding UTF8 | Select-Object -Last 5 | ForEach-Object { Say "      $_" 'DarkGray' } }; $fail++ }
       else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
     }
     'ps' {
       $f = Join-Path $tmp "$tag.ps1"
-      $body = "`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
+      $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
+      $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
-      G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
-      if ($vmn) { NestedRun $g $v $vmn 'C:\Windows\Temp\wsc-step.ps1' 'C:\Windows\Temp\wsc-step.log' }
-      else { G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null }
-      $lf = Join-Path $tmp "$tag.$($h.name).log"; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+      if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
+      # 앞서 멈춘 적용이 게스트에서 계속 돌며 기록 파일을 잡고 있으면 이 단계가 실행되지 않고 옛 기록이 이 단계의 결과로 보인다(2026-12-23) → 위에서 먼저 끝냄
+      # vmrun이 순간적으로 실패하면 단계가 실행되지 않은 채 넘어간다 → 표시가 없으면 다시 실행(실행된 것은 되풀이하지 않는다)
+      for ($try = 1; $try -le 3; $try++) {
+        G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
+        if ($vmn) { NestedRun $g $v $vmn 'C:\Windows\Temp\wsc-step.ps1' 'C:\Windows\Temp\wsc-step.log' }
+        else { G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null }   # -NonInteractive: 입력·확인 창을 기다리며 멈추는 대신 오류로 끝남
+        $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+        if ($vmn -or $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { break }
+        $idf = Join-Path $tmp 'step.id'; Remove-Item -LiteralPath $idf -Force -ErrorAction SilentlyContinue
+        if (-not (Test-Path $lf)) { Start-Sleep 15; WaitGuest $g 300 | Out-Null }
+        G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.id', $idf) | Out-Null
+        $ran = if (Test-Path $idf) { (Get-Content -Raw $idf).Trim() -eq $id } else { Test-Path $lf }
+        if ($ran) { break }
+        Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue   # 앞 단계의 기록일 수 있다
+        Say ("  … {0}: 단계가 실행되지 않아 다시 시도 ({1})" -f $h.name, $try) 'Yellow'
+      }
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
       if (-not (Test-Path $lf)) { Start-Sleep 10; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null; if (Test-Path $lf) { $txt = Get-Content -Raw -Encoding UTF8 $lf } }
@@ -120,8 +148,23 @@ foreach ($s in $all) {
         if ((G $g @('fileExistsInGuest', $v, 'C:\Windows\Temp\wsc-reboot.txt')) -match 'exists') { Say ("  ✓ {0}: 다시 올라옴" -f $h.name) 'Green' } else { Say ("  ✗ {0}: 재부팅 후 응답 없음" -f $h.name) 'Red'; $fail++ }
         continue
       }
-      VR @('reset', $v, 'soft') | Out-Null; Start-Sleep 45
+      ResetVm $v; Start-Sleep 45
       $w = WaitGuest $h 1200; ConnectNics $h
+      # DC 승격이 가끔 오류 8200으로 되돌려진다(결과 기록은 못 가져옴) → 정말 DC가 됐는지 보고 아니면 두 번까지 다시 승격
+      for ($try = 1; $try -le 2 -and $w -ge 0 -and $promo[$h.name]; $try++) {
+        $rf = Join-Path $tmp 'role.ps1'; $rt = Join-Path $tmp 'role.txt'; Remove-Item -LiteralPath $rt -Force -ErrorAction SilentlyContinue
+        [IO.File]::WriteAllText($rf, "[string](Get-CimInstance Win32_ComputerSystem).DomainRole | Out-File -Encoding ascii C:\Windows\Temp\wsc-role.txt")
+        G $h @('copyFileFromHostToGuest', $v, $rf, 'C:\Windows\Temp\wsc-role.ps1') | Out-Null
+        G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-role.ps1') | Out-Null
+        G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-role.txt', $rt) | Out-Null
+        if (-not (Test-Path $rt) -or (Get-Content -Raw $rt).Trim() -in '4', '5') { break }
+        Say ("  … {0}: 승격이 되지 않아 다시 승격 ({1})" -f $h.name, $try) 'Yellow'
+        G $h @('copyFileFromHostToGuest', $v, $promo[$h.name], 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
+        G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null
+        Start-Sleep 10; ResetVm $v; Start-Sleep 45
+        $w = WaitGuest $h 1200; ConnectNics $h
+      }
+      $promo.Remove($h.name)
       if ($w -lt 0) { Say ("  ✗ {0}: 재부팅 후 응답 없음" -f $h.name) 'Red'; $fail++ } else { Say ("  ✓ {0}: 다시 올라옴" -f $h.name) 'Green'; GrowCpu $h $v }
     }
   }

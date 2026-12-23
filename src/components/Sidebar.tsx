@@ -45,7 +45,7 @@ export function Sidebar({ sessions, ai, wsc }: Props) {
     <aside className="sticky top-0 hidden h-dvh w-60 shrink-0 flex-col gap-6 border-r border-line bg-surface px-4 py-5 lg:flex">
       <Link href="/" className="flex items-center gap-2.5 px-2">
         <Logo size={26} className="text-accent" />
-        <span className="text-base font-bold tracking-tight">SIT</span>
+        <span className="text-base font-bold tracking-tight">ITNSA</span>
       </Link>
 
       <nav className="flex flex-col gap-0.5">

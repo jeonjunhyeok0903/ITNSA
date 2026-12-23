@@ -1,0 +1,320 @@
+{
+  "format": "cm-problems",
+  "version": 1,
+  "problems": [
+    {
+      "id": "mock-cml-border",
+      "track": "cisco-cml",
+      "device": "router",
+      "category": "모의 과제",
+      "title": "본사 경계 라우터 종합",
+      "set": "모의 과제",
+      "level": 3,
+      "timeLimit": 900,
+      "description": "본사 경계 라우터 `HQ-R1`을 구성하세요.\n\n- 호스트 이름 `HQ-R1`, 도메인 조회 끄기\n- `G0/0` 외부: `203.0.113.2/30`, 설명 `TO-ISP`\n- `G0/1.10` VLAN 10 `10.1.10.1/24`, `G0/1.20` VLAN 20 `10.1.20.1/24`\n- `Loopback0` `1.1.1.1/32`\n- 기본 경로: `203.0.113.1`\n- DHCP 풀 `V10`: VLAN 10, DNS `10.1.20.5`, 도메인 `skill39.net`, `.1`~`.20` 제외\n- PAT: 이름 ACL `NAT-LAN`(10.1.10.0/24, 10.1.20.0/24)을 외부 인터페이스 주소로 변환\n- GRE 터널 `Tunnel0`: `172.16.0.1/30`, 출발지 `G0/0`, 목적지 `198.51.100.2`\n- OSPF 1: 라우터 ID `1.1.1.1`, Loopback0·VLAN 10·VLAN 20·터널을 area 0, VLAN 인터페이스는 passive\n- 확장 ACL `BLOCK-TELNET`: 모든 곳에서 오는 telnet 차단, 나머지 허용 → G0/0 들어오는 방향\n- NTP 서버 `10.1.20.5`, 로그 서버 `10.1.20.5`",
+      "answer": [
+        "enable",
+        "configure terminal",
+        "hostname HQ-R1",
+        "no ip domain-lookup",
+        "interface GigabitEthernet0/0",
+        " description TO-ISP",
+        " ip address 203.0.113.2 255.255.255.252",
+        " ip nat outside",
+        " no shutdown",
+        "interface GigabitEthernet0/1",
+        " no shutdown",
+        "interface GigabitEthernet0/1.10",
+        " encapsulation dot1Q 10",
+        " ip address 10.1.10.1 255.255.255.0",
+        " ip nat inside",
+        "interface GigabitEthernet0/1.20",
+        " encapsulation dot1Q 20",
+        " ip address 10.1.20.1 255.255.255.0",
+        " ip nat inside",
+        "interface Loopback0",
+        " ip address 1.1.1.1 255.255.255.255",
+        "interface Tunnel0",
+        " ip address 172.16.0.1 255.255.255.252",
+        " tunnel source GigabitEthernet0/0",
+        " tunnel destination 198.51.100.2",
+        " exit",
+        "ip route 0.0.0.0 0.0.0.0 203.0.113.1",
+        "ip dhcp excluded-address 10.1.10.1 10.1.10.20",
+        "ip dhcp pool V10",
+        " network 10.1.10.0 255.255.255.0",
+        " default-router 10.1.10.1",
+        " dns-server 10.1.20.5",
+        " domain-name skill39.net",
+        " exit",
+        "ip access-list standard NAT-LAN",
+        " permit 10.1.10.0 0.0.0.255",
+        " permit 10.1.20.0 0.0.0.255",
+        " exit",
+        "ip nat inside source list NAT-LAN interface GigabitEthernet0/0 overload",
+        "router ospf 1",
+        " router-id 1.1.1.1",
+        " passive-interface GigabitEthernet0/1.10",
+        " passive-interface GigabitEthernet0/1.20",
+        " network 1.1.1.1 0.0.0.0 area 0",
+        " network 10.1.10.0 0.0.0.255 area 0",
+        " network 10.1.20.0 0.0.0.255 area 0",
+        " network 172.16.0.0 0.0.0.3 area 0",
+        " exit",
+        "ip access-list extended BLOCK-TELNET",
+        " deny tcp any any eq telnet",
+        " permit ip any any",
+        " exit",
+        "interface GigabitEthernet0/0",
+        " ip access-group BLOCK-TELNET in",
+        " exit",
+        "ntp server 10.1.20.5",
+        "logging host 10.1.20.5",
+        "end",
+        "copy running-config startup-config"
+      ]
+    },
+    {
+      "id": "mock-pt-core",
+      "track": "cisco-pt",
+      "device": "switch",
+      "category": "모의 과제",
+      "title": "액세스 스위치 종합",
+      "set": "모의 과제",
+      "level": 2,
+      "timeLimit": 600,
+      "description": "2960 스위치 `SW1`을 구성하세요.\n\n- 호스트 이름 `SW1`, 특권 암호 `Skill39`(secret), 평문 암호 암호화\n- VTP 도메인 `SKILL39`, 모드 transparent\n- VLAN 10 `SALES`, 20 `DEV`, 99 `MGMT`\n- `Fa0/1`~`Fa0/12` VLAN 10, `Fa0/13`~`Fa0/20` VLAN 20 액세스 포트, PortFast\n- `Fa0/21`~`Fa0/24` 사용 안 함\n- `G0/1`~`G0/2`: LACP active, 채널 그룹 1 → `Port-channel1` 트렁크, 네이티브 VLAN 99\n- VLAN 10 루트 브리지(우선순위 4096), Rapid PVST+\n- 관리 주소 VLAN 99 `192.168.99.11/24`, 게이트웨이 `192.168.99.1`\n- 로컬 사용자 `admin`/`Skill39`(secret), VTY 0~4 로컬 로그인",
+      "answer": [
+        "enable",
+        "configure terminal",
+        "hostname SW1",
+        "enable secret Skill39",
+        "service password-encryption",
+        "vtp domain SKILL39",
+        "vtp mode transparent",
+        "vlan 10",
+        " name SALES",
+        "vlan 20",
+        " name DEV",
+        "vlan 99",
+        " name MGMT",
+        " exit",
+        "spanning-tree mode rapid-pvst",
+        "spanning-tree vlan 10 priority 4096",
+        "interface range FastEthernet0/1 - 12",
+        " switchport mode access",
+        " switchport access vlan 10",
+        " spanning-tree portfast",
+        "interface range FastEthernet0/13 - 20",
+        " switchport mode access",
+        " switchport access vlan 20",
+        " spanning-tree portfast",
+        "interface range FastEthernet0/21 - 24",
+        " shutdown",
+        "interface range GigabitEthernet0/1 - 2",
+        " channel-group 1 mode active",
+        "interface Port-channel1",
+        " switchport mode trunk",
+        " switchport trunk native vlan 99",
+        "interface Vlan99",
+        " ip address 192.168.99.11 255.255.255.0",
+        " no shutdown",
+        " exit",
+        "ip default-gateway 192.168.99.1",
+        "username admin secret Skill39",
+        "line vty 0 4",
+        " login local",
+        "end"
+      ]
+    },
+    {
+      "id": "mock-linux-server",
+      "track": "linux",
+      "category": "모의 과제",
+      "title": "파일 · 웹 · DHCP 서버 종합",
+      "set": "모의 과제",
+      "level": 3,
+      "timeLimit": 1200,
+      "env": {
+        "hostname": "debian",
+        "disks": [
+          "10G",
+          "10G"
+        ]
+      },
+      "description": "서버 `srv1`을 구성하세요.\n\n- 호스트 이름 `srv1`\n- 그룹 `dev`, 사용자 `user01`~`user05`(홈 폴더, bash, 그룹 `dev`, 암호 `Skill39**`)\n- `/dev/sdb`와 `/dev/sdc`로 LVM: 볼륨 그룹 `vg_data`, 논리 볼륨 `lv_share`(15G), ext4, `/srv/share`에 부팅 때 자동 마운트\n- `/srv/share`: 그룹 `dev`, 권한 `2770`\n- Nginx: `/etc/nginx/sites-available/intra` 사이트 (포트 8080, 이름 `intra.skill39.net`, 루트 `/var/www/intra`, `index.html` 내용 `Intra Page`), 기본 사이트 끄기\n- ISC DHCP: `ens33`, `10.10.0.0/24`, `10.10.0.100`~`10.10.0.200`, 게이트웨이 `10.10.0.1`, DNS `10.10.0.5`\n- root가 매일 새벽 3시에 `/srv/share`를 `/root/share.tgz`로 백업하는 cron",
+      "answer": [
+        "hostnamectl set-hostname srv1",
+        "groupadd dev",
+        "for i in 01 02 03 04 05; do useradd -m -s /bin/bash -G dev user$i; echo \"user$i:Skill39**\" | chpasswd; done",
+        "apt install -y lvm2 nginx isc-dhcp-server",
+        "pvcreate /dev/sdb /dev/sdc",
+        "vgcreate vg_data /dev/sdb /dev/sdc",
+        "lvcreate -L 15G -n lv_share vg_data",
+        "mkfs.ext4 /dev/vg_data/lv_share",
+        "mkdir -p /srv/share",
+        "echo \"/dev/vg_data/lv_share /srv/share ext4 defaults 0 2\" >> /etc/fstab",
+        "mount -a",
+        "chgrp dev /srv/share",
+        "chmod 2770 /srv/share",
+        "mkdir -p /var/www/intra",
+        "echo \"Intra Page\" > /var/www/intra/index.html",
+        {
+          "file": "/etc/nginx/sites-available/intra",
+          "content": [
+            "server {",
+            "    listen 8080;",
+            "    server_name intra.skill39.net;",
+            "    root /var/www/intra;",
+            "    index index.html;",
+            "}"
+          ]
+        },
+        "ln -s /etc/nginx/sites-available/intra /etc/nginx/sites-enabled/",
+        "rm /etc/nginx/sites-enabled/default",
+        "nginx -t",
+        "systemctl restart nginx",
+        {
+          "file": "/etc/default/isc-dhcp-server",
+          "content": [
+            "INTERFACESv4=\"ens33\"",
+            "INTERFACESv6=\"\""
+          ]
+        },
+        {
+          "file": "/etc/dhcp/dhcpd.conf",
+          "content": [
+            "subnet 10.10.0.0 netmask 255.255.255.0 {",
+            "    range 10.10.0.100 10.10.0.200;",
+            "    option routers 10.10.0.1;",
+            "    option domain-name-servers 10.10.0.5;",
+            "}"
+          ]
+        },
+        "systemctl restart isc-dhcp-server",
+        "echo \"0 3 * * * tar czf /root/share.tgz /srv/share\" | crontab -"
+      ]
+    },
+    {
+      "id": "mock-win-dc",
+      "track": "windows",
+      "category": "모의 과제",
+      "title": "도메인 서버 종합",
+      "set": "모의 과제",
+      "level": 3,
+      "timeLimit": 1200,
+      "env": {
+        "hostname": "WIN-A1",
+        "disks": [
+          "40G"
+        ]
+      },
+      "description": "새 서버를 `corp.local`의 첫 도메인 컨트롤러 `HQ-DC`로 만들고 서비스를 구성하세요.\n\n- 고정 주소 `172.16.1.10/24`, 게이트웨이 `172.16.1.1`, DNS `127.0.0.1` (`Ethernet0`)\n- 이름 `HQ-DC`, AD DS·DNS·DHCP 역할(관리 도구 포함)\n- 새 포리스트 `corp.local`, DSRM 암호 `Skill39**`\n- DNS: 역방향 영역 `172.16.1.0/24`(도메인 복제), `www` → `172.16.1.20`(PTR 포함), 전달자 `1.1.1.1`\n- DHCP: 권한 부여(`HQ-DC.corp.local`, `172.16.1.10`), 범위 `LAN` `172.16.1.100`~`.150`/24, 라우터 `172.16.1.1`, DNS `172.16.1.10`\n- OU `HQ` 아래 OU `Manager`와 `Staff`, 글로벌 그룹 `G-Manager`(Manager OU), `G-Staff`(Staff OU)\n- 사용자 `manager`(Manager OU), `staff1`~`staff10`(Staff OU): 암호 `Skill39**`, 사용, 만료 안 함, 해당 그룹 가입\n- 새 디스크 1을 `D:` NTFS(레이블 `Data`), `D:\\Profiles` 폴더를 숨김 공유 `Profiles$`(Everyone 모든 권한)\n- GPO `No-USB`: `HKLM\\Software\\Policies\\Microsoft\\Windows\\RemovableStorageDevices`의 `Deny_All` = DWord 1, `HQ` OU에 연결",
+      "answer": [
+        "New-NetIPAddress -InterfaceAlias Ethernet0 -IPAddress 172.16.1.10 -PrefixLength 24 -DefaultGateway 172.16.1.1",
+        "Set-DnsClientServerAddress -InterfaceAlias Ethernet0 -ServerAddresses 127.0.0.1",
+        "Rename-Computer HQ-DC -Restart",
+        "Install-WindowsFeature AD-Domain-Services,DNS,DHCP -IncludeManagementTools",
+        "$pw = ConvertTo-SecureString 'Skill39**' -AsPlainText -Force",
+        "Install-ADDSForest -DomainName corp.local -InstallDns -SafeModeAdministratorPassword $pw -Force",
+        "Add-DnsServerPrimaryZone -NetworkId 172.16.1.0/24 -ReplicationScope Domain",
+        "Add-DnsServerResourceRecordA -ZoneName corp.local -Name www -IPv4Address 172.16.1.20 -CreatePtr",
+        "Set-DnsServerForwarder 1.1.1.1",
+        "Add-DhcpServerInDC -DnsName HQ-DC.corp.local -IPAddress 172.16.1.10",
+        "Add-DhcpServerv4Scope -Name LAN -StartRange 172.16.1.100 -EndRange 172.16.1.150 -SubnetMask 255.255.255.0",
+        "Set-DhcpServerv4OptionValue -ScopeId 172.16.1.0 -Router 172.16.1.1 -DnsServer 172.16.1.10",
+        "New-ADOrganizationalUnit HQ",
+        "'Manager','Staff' | % { New-ADOrganizationalUnit $_ -Path 'OU=HQ,DC=corp,DC=local' }",
+        "'Manager','Staff' | % { New-ADGroup \"G-$_\" -GroupScope Global -Path \"OU=$_,OU=HQ,DC=corp,DC=local\" }",
+        "New-ADUser manager -Path 'OU=Manager,OU=HQ,DC=corp,DC=local' -AccountPassword $pw -Enabled $true -PasswordNeverExpires $true",
+        "Add-ADGroupMember G-Manager manager",
+        "1..10 | % { New-ADUser \"staff$_\" -Path 'OU=Staff,OU=HQ,DC=corp,DC=local' -AccountPassword $pw -Enabled $true -PasswordNeverExpires $true\n  Add-ADGroupMember G-Staff \"staff$_\" }",
+        "Initialize-Disk 1 -PassThru | New-Partition -UseMaximumSize -DriveLetter D | Format-Volume -FileSystem NTFS -NewFileSystemLabel Data",
+        "New-Item D:\\Profiles -ItemType Directory",
+        "New-SmbShare -Name 'Profiles$' -Path D:\\Profiles -FullAccess Everyone",
+        "New-GPO No-USB",
+        "Set-GPRegistryValue No-USB -Key 'HKLM\\Software\\Policies\\Microsoft\\Windows\\RemovableStorageDevices' -ValueName Deny_All -Type DWord -Value 1",
+        "New-GPLink No-USB -Target 'OU=HQ,DC=corp,DC=local'"
+      ]
+    },
+    {
+      "id": "mock-win-gui-ca",
+      "track": "windows",
+      "type": "gui",
+      "category": "모의 과제",
+      "title": "AD CS 엔터프라이즈 루트 CA 구성",
+      "set": "모의 과제",
+      "level": 2,
+      "timeLimit": 150,
+      "description": "역할은 설치돼 있습니다. 서버 관리자에서 엔터프라이즈 루트 CA `CORP-CA`(유효 기간 10년)를 구성하세요.",
+      "gui": [
+        {
+          "screen": "서버 관리자",
+          "click": "알림(깃발)",
+          "choices": [
+            "관리",
+            "도구",
+            "보기"
+          ]
+        },
+        {
+          "screen": "서버 관리자 - 배포 후 구성",
+          "click": "대상 서버의 Active Directory 인증서 서비스 구성",
+          "choices": [
+            "이 서버를 도메인 컨트롤러로 승격",
+            "역할 및 기능 추가"
+          ]
+        },
+        {
+          "screen": "AD CS 구성 - 역할 서비스",
+          "click": "인증 기관",
+          "choices": [
+            "인증 기관 웹 등록",
+            "온라인 응답자",
+            "네트워크 장치 등록 서비스"
+          ]
+        },
+        {
+          "screen": "AD CS 구성 - 설치 유형",
+          "click": "엔터프라이즈 CA",
+          "choices": [
+            "독립 실행형 CA"
+          ]
+        },
+        {
+          "screen": "AD CS 구성 - CA 유형",
+          "click": "루트 CA",
+          "choices": [
+            "하위 CA"
+          ]
+        },
+        {
+          "screen": "AD CS 구성 - 개인 키",
+          "click": "새 개인 키 만들기",
+          "choices": [
+            "기존 개인 키 사용"
+          ]
+        },
+        {
+          "screen": "AD CS 구성 - CA 이름",
+          "field": "이 CA의 일반 이름",
+          "input": "CORP-CA"
+        },
+        {
+          "screen": "AD CS 구성 - 유효 기간",
+          "field": "유효 기간(년)",
+          "input": "10"
+        },
+        {
+          "screen": "AD CS 구성 - 확인",
+          "click": "구성",
+          "choices": [
+            "다음",
+            "이전",
+            "취소"
+          ]
+        }
+      ]
+    }
+  ]
+}

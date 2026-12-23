@@ -1,3 +1,4 @@
+import Inline from "@/components/Inline";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCtx } from "@/lib/context";
@@ -167,7 +168,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
               <ul className="card divide-y divide-line overflow-hidden py-1">
                 {weakCards.map((c) => (
                   <li key={c.id} className="flex items-center gap-3 px-5 py-3">
-                    <span className="min-w-0 flex-1 text-sm">{c.front}</span>
+                    <span className="min-w-0 flex-1 text-sm"><Inline text={c.front} /></span>
                     <span className="shrink-0 text-xs text-bad">{c.lapses ? `${c.lapses}번 틀림` : "틀림"}</span>
                   </li>
                 ))}

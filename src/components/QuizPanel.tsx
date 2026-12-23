@@ -1,4 +1,5 @@
 "use client";
+import Inline from "./Inline";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { clearDraft, loadDraft, pullDraft, saveDraft } from "@/lib/draft";
@@ -291,15 +292,26 @@ function QuestionCard({
   topic: string;
 }) {
   const [added, setAdded] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
   const g = q.grading;
 
   async function addToCards() {
-    const { cards } = await api<{ cards: Flashcard[] }>("/api/flashcards", {
-      method: "POST",
-      body: { sessionId, front: q.question, back: q.modelAnswer, source: "quiz" },
-    });
-    cards.forEach(onCardAdded);
-    setAdded(true);
+    if (adding) return;
+    setAdding(true);
+    setAddError(null);
+    try {
+      const { cards } = await api<{ cards: Flashcard[] }>("/api/flashcards", {
+        method: "POST",
+        body: { sessionId, front: q.question, back: q.modelAnswer, source: "quiz" },
+      });
+      cards.forEach(onCardAdded);
+      setAdded(true);
+    } catch (err) {
+      setAddError(`카드를 추가하지 못했어요: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setAdding(false);
+    }
   }
 
   return (
@@ -347,13 +359,14 @@ ${t}` : t)} />}
             </Section>
           )}
           <Section title="모범 답안" tone="accent">
-            <p className="whitespace-pre-wrap">{q.modelAnswer}</p>
+            <p className="whitespace-pre-wrap"><Inline text={q.modelAnswer} /></p>
           </Section>
           {g && g.verdict !== "correct" && (
-            <button className="btn btn-sm self-start" disabled={added || inCards} onClick={addToCards}>
+            <button className="btn btn-sm self-start" disabled={added || inCards || adding} onClick={addToCards}>
               {added || inCards ? "✓ 복습 카드에 들어 있어요" : "이 문제를 플래시카드로 추가"}
             </button>
           )}
+          {addError && <p className="text-xs text-bad">{addError}</p>}
         </div>
       )}
     </li>

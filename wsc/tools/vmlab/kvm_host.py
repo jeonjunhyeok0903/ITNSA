@@ -208,6 +208,16 @@ def setup_sh(h):
     return '\n'.join(s + ['touch ' + READY]) + '\n'
 
 
+# 직접 풀기(kvm.js practice): 랩이 넣은 이름·주소를 지워 설치 직후처럼. 랜카드 이름(ens33…)은 그대로 둔다
+BLANK_SH = r'''rm -f /etc/network/interfaces.d/wsc
+printf 'source /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n' > /etc/network/interfaces
+for i in /sys/class/net/ens*; do i=${i##*/}; ip addr flush dev $i; ip link set $i down; done
+: > /etc/resolv.conf
+'''
+BLANK_NAME_SH = r'''hostnamectl set-hostname debian; sed -i 's/^127\.0\.1\.1.*/127.0.1.1 debian/' /etc/hosts
+'''
+
+
 def cmd_up():
     if not os.path.exists(BASE): die('랩 이미지 없음 — 먼저: node tools/vmlab/kvm.js base')
     hs = JOB['hosts']; new = [h for h in hs if not look(h['name'])]
@@ -237,6 +247,13 @@ def cmd_up():
         say('  %s %s: %s' % ('✗' if c else '✓', h['name'], o.strip()[-400:] if c else ', '.join(a for n in h['nics'] for a in (n.get('ip4') or ['DHCP']))))
         bad += bool(c); done += not c
     if bad: die('%d대 실패' % bad)
+    if JOB.get('blank'):
+        # 방금 만든 VM만 — 이미 있던 VM(풀던 것)은 지우지 않는다. GUI 장비의 NIC는 NetworkManager 몫이라 이름만
+        for h in new:
+            c, o = sh(look(h['name']), ('' if h.get('gui') else BLANK_SH) + BLANK_NAME_SH, 60)
+            if c: die('%s: 빈 상태로 만들지 못함 %s' % (h['name'], o.strip()[-200:]))
+        if new: say('✓ %d대를 설치 직후 상태로 (이름 debian · 주소 없음)' % len(new))
+        if len(new) < len(hs): say('⚠ 이미 있던 VM %d대는 지난 작업 상태 그대로입니다. 처음부터 하려면 revert(지난번도 practice였을 때) 또는 down 뒤 practice' % (len(hs) - len(new)))
     if done or any(SNAP not in look(h['name']).snapshotListNames() for h in hs): cmd_snapshot()
 
 
@@ -285,19 +302,36 @@ def reboot(d):
 
 
 def cmd_apply():
-    fail, ready, last = [], set(), None
+    fail, ready, last, moved = [], set(), None, set()
     for i, s in enumerate(JOB['steps'], 1):
-        if s['title'] != last: last = s['title']; say('■ ' + last)
+        if s['title'] != last: last = s['title']; say('■ ' + last); moved = set()
         h, t = s['host'], s['type']
         if t == 'manual': say('  - 수동: ' + s['text']); continue
         d = need(h)
         if h not in ready:
             put(d, '/root/.wsc-askpass', ASKPASS % q(JOB['password'])); sh(d, 'chmod 700 /root/.wsc-askpass'); ready.add(h)
+            sh(d, 'for i in /sys/class/net/ens*; do ip link set ${i##*/} up; done')  # 랩이 이름을 바꾼 NIC가 내려간 채면 GUI의 NetworkManager가 장치를 못 씀
+        # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로. 답안이 .link로 이름을 붙이면 랩의 10-ensXX.link(사전순으로 앞섬)를 먼저 지움
+        if s.get('text'):
+            s['text'] = re.sub(r'(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0([1-9])', lambda m: mac(h, int(m.group(1)) - 1), s['text'])
+            if 'MACAddress=' in s['text']: sh(d, 'rm -f /etc/systemd/network/10-ens*.link')
+        if t == 'sh':  # 사람이 암호를 입력하는 명령은 랩이 대신 넣음
+            pw = q(JOB['password'])
+            s['text'] = re.sub(r'(?m)^(kdb5_ldap_util .*\bstashsrvpw\b.*)$', lambda m: "printf '%%s\\n%%s\\n%%s\\n' %s %s %s | %s" % (pw, pw, pw, m.group(1)), s['text'])
+            # 'kdb5_ldap_util … create'(여러 줄)는 마스터 키 암호를 두 번 물음
+            s['text'] = re.sub(r'(?m)^kdb5_ldap_util(?:.*\\\n)*.*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | %s" % (pw, pw, m.group(0)) if re.search(r'\bcreate\b', m.group(0)) else m.group(0), s['text'])
+            s['text'] = re.sub(r'(?m)^smbpasswd -a (\S+).*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | smbpasswd -s -a %s" % (pw, pw, m.group(1)), s['text'])
+            s['text'] = re.sub(r'(?m)^kadmin -p (\S+) -q ', lambda m: 'kadmin -p %s -w %s -q ' % (m.group(1), pw), s['text'])
+        if t == 'file':  # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
+            s['text'] = re.sub(r'<([\w.-]+\.(?:key|pub)) 내용>', lambda m: sh(d, 'cat "$(find /etc /root -name %s | head -1)"' % q(m.group(1)))[1].strip(), s['text'])
         if t == 'file':
             c, o = sh(d, 'mkdir -p "$(dirname %s)" && touch %s' % (q(s['path']), q(s['path']))); put(d, s['path'], s['text']); what = '파일 ' + s['path']
         elif t == 'reboot': c, o = reboot(d); what = '재부팅'
         else:
-            c, o = sh(d, PRE + s['text'] + '\n'); what = next((x for x in s['text'].split('\n') if x.strip()), '') + ' …'
+            # 사람의 터미널처럼 같은 절 안에서는 'cd'한 폴더가 다음 블록에도 남음(절이 바뀌면 /root부터)
+            keep = ('' if h in moved else 'rm -f /root/.wsc-cwd\n') + 'cd "$(cat /root/.wsc-cwd 2>/dev/null)" 2>/dev/null || cd /root\ntrap "pwd > /root/.wsc-cwd" EXIT\n'
+            moved.add(h)
+            c, o = sh(d, PRE + keep + s['text'] + '\n'); what = next((x for x in s['text'].split('\n') if x.strip()), '') + ' …'
         say('  %s %s: %s' % ('✗' if c else '✓', h, what))
         if c:
             fail.append({'n': i, 'host': h, 'what': what, 'code': c, 'out': o[-1500:]})

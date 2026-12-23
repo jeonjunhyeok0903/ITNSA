@@ -4,6 +4,7 @@
 #   -Level 2 : 1 + 공통 기본 설정 (시간대, Win IPv6 끄기·ICMP 허용, Linux vimrc 등)
 #   -Level 3 : 2 + <계획 폴더>\apply\<장비>.sh|.ps1 실행 (모범답안 일부 적용)
 #   -NoSnapshot : 스냅샷 생략   -SnapshotOnly : '풀이 시작' 스냅샷만 새로 찍기(있으면 지우고)
+#   -NoMemFile : VM 메모리를 디스크 파일(.vmem)로 만들지 않는다 — PC 메모리가 넉넉하고 디스크가 모자랄 때
 #   -Stop    : 이 과제 VM 모두 끄기      -Destroy : 이 과제 VM 모두 삭제(복제본만, 템플릿은 그대로)
 param(
   [Parameter(Mandatory = $true)][string]$Plan,
@@ -16,6 +17,7 @@ param(
   [switch]$Reconnect,
   [switch]$NoSnapshot,
   [switch]$SnapshotOnly,
+  [switch]$NoMemFile,
   [int]$BootTimeout = 1200
 )
 $ErrorActionPreference = 'Continue'
@@ -31,8 +33,6 @@ $utf8 = New-Object Text.UTF8Encoding $false
 
 function Log($m) { $l = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath $log -Value $l -Encoding UTF8 }
 function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
-function Hash([string]$s) { [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s)) }
-function PvnId([string]$name) { $x = (Hash ("WSC:" + $name)) | ForEach-Object { $_.ToString('x2') }; ($x[0..7] -join ' ') + '-' + ($x[8..15] -join ' ') }
 function MacOf([string]$hostName, [int]$i) { $h = Hash ("$($P.task)|$hostName|$i"); '00:50:56:{0:x2}:{1:x2}:{2:x2}' -f ($h[0] -band 0x3f), $h[1], $h[2] }
 function VmxOf($h) { Join-Path (Join-Path $root $h.name) ("{0}.vmx" -f $h.name) }
 function Acct($h) {
@@ -43,7 +43,7 @@ function Acct($h) {
 function GuestOp($h, [string[]]$a) {
   $ac = Acct $h; $pw = if ($ac.password) { $ac.password } else { '""' }
   # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
-  $us = @(); if ($P.adDomain -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@((($P.adDomain -split '\.')[0].ToUpper() + '\Administrator'), $cfg.accounts.windows.password) }
+  $us = @(); $ad = Get-WscAdAdmin $P $h; if ($ad -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@($ad, $cfg.accounts.windows.password) }
   $us += ,@($ac.user, $pw)
   foreach ($u in $us) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)') { break } }
   return (($r | ForEach-Object { "$_" }) -join "`n")
@@ -171,21 +171,38 @@ foreach ($h in $hosts) {
       else { $L += "ethernet$i.connectionType = `"hostonly`""; $L += "ethernet$i.startConnected = `"FALSE`"" }
       $i++
     }
-    # 과제지에 "디스크를 디바이스에 추가"(백업 등)가 있는 장비 → 빈 디스크(4GB, scsi0:1~)
+    # 과제지에 "디스크를 디바이스에 추가"(백업 등)가 있는 장비 → 빈 디스크(4GB, nvme0:1~ 또는 scsi0:1~)
     for ($k = 1; $k -le [int]$h.disks; $k++) {
       $vd = Join-Path (Split-Path $v) ("disk$k.vmdk")
       if (-not (Test-Path -LiteralPath $vd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s "$(if ($h.diskGB) { $h.diskGB } else { 4 })GB" -a lsilogic -t 0 $vd 2>&1 | Out-Null }
-      $L = @($L | Where-Object { $_ -notmatch "^scsi0:$k\." }); $L += "scsi0:$k.present = `"TRUE`""; $L += "scsi0:$k.fileName = `"disk$k.vmdk`""
+      # 템플릿에 SCSI 컨트롤러가 없으면(NVMe만) VMware가 scsi0:k를 꺼 버린다 → 시스템 디스크와 같은 컨트롤러에 붙인다(2026-12-21)
+      $bus = if ($L -match '^nvme0:0\.present = "TRUE"') { 'nvme0' } else { 'scsi0' }
+      $L = @($L | Where-Object { $_ -notmatch "^(scsi0|nvme0):$k\." }); $L += "${bus}:$k.present = `"TRUE`""; $L += "${bus}:$k.fileName = `"disk$k.vmdk`""
     }
     # Hyper-V를 설치할 장비(hv): VT-x 전달 + 메모리 + 과제지의 추가 하드디스크 + 서버 ISO
     # 주의: VBS가 켜진 호스트(VMware ULM 모드)에서는 VT-x를 켠 Windows가 CPU 2개 이상이면 부팅 때 0x1E로 멈춘다.
     #       Hyper-V가 설치된 뒤에는 괜찮으므로 1개로 시작하고, apply.ps1이 설치 후 재부팅 때 hv.cpu개로 늘린다
     if ($h.hv) {
-      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|scsi0:[1-9]\.|sata0:1\.)' })
+      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket|(scsi0|nvme0):[1-9]\.|sata0:[123]\.)' })   # 위에서 붙인 추가 디스크 줄도 지우고 다시 쓴다(안 지우면 nvme0:1이 두 번 → vmx를 못 읽음)
       $L += 'vhv.enable = "TRUE"'; $L += 'numvcpus = "1"'; $L += 'cpuid.coresPerSocket = "1"'; $L += "memsize = `"$([int]$h.hv.memGB * 1024)`""
       for ($k = 1; $k -le [int]$h.disks; $k++) { $L += "nvme0:$k.present = `"TRUE`""; $L += "nvme0:$k.fileName = `"disk$k.vmdk`"" }
+      # 랩 전용: 안쪽 VM 디스크가 시스템 디스크(64GB)를 채우지 않게 큰 데이터 디스크(300GB, 쓰는 만큼만 커짐)를 더 붙인다 → 게스트 설정이 C:\VM·C:\VDI 폴더로 연결(2022-2는 vSRV·vCLIENT·VDI 3대로 C:가 꽉 찼다)
+      $hd = Join-Path (Split-Path $v) 'hvdata.vmdk'; $k = [int]$h.disks + 1
+      if (-not (Test-Path -LiteralPath $hd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s 300GB -a lsilogic -t 0 $hd 2>&1 | Out-Null }
+      # 안쪽에 Windows 11 VM을 만드는 과제(2022-2)는 RDS가 13GB 템플릿을 통째로 복사하는데, NVMe끼리 복사하면 VMware가 컨트롤러를 초기화해 "I/O 장치 오류"로 끝난다 → SATA로
+      # (다른 과제는 디스크 번호가 바뀌지 않게 NVMe 그대로)
+      $needClient = @($P.hosts | Where-Object { $_.parent -eq $h.name -and $_.role -eq 'client' }).Count -gt 0
+      $hdAt = if ($needClient) { 'sata0:3' } else { "nvme0:$k" }
+      $L += "$hdAt.present = `"TRUE`""; $L += "$hdAt.fileName = `"hvdata.vmdk`""
       if ($cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) { $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"' }
       else { Log ("{0}: Windows Server ISO 없음 (config.json iso.winsrv)" -f $h.name) }
+      # 안쪽에 Windows 11 VM을 만드는 과제(2022-2 vCLIENT)용 — config.local.json에 iso.winclient가 있으면 두 번째 CD로
+      #   안쪽 VM에 클라이언트가 있을 때만 — 없는데 붙이면 CD가 E:를 먼저 차지해 과제의 E: 디스크가 안 생긴다(2023-2 STORAGE)
+      if ($needClient -and $cfg.iso.winclient -and (Test-Path -LiteralPath $cfg.iso.winclient)) { $L += 'sata0:2.present = "TRUE"'; $L += 'sata0:2.deviceType = "cdrom-image"'; $L += "sata0:2.fileName = `"$($cfg.iso.winclient -replace '/', '\')`""; $L += 'sata0:2.startConnected = "TRUE"' }
+    } elseif ($h.template -like 'winsrv*' -and $cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) {
+      # 서버 설치 ISO를 CD(D:)에 넣어 둔다 — 경기장처럼 설치 미디어가 남아 있는 상태. 솔루션의 D:\sources\boot.wim·install.wim(2020-2 WDS 등)이 그대로 된다(2026-12-21)
+      $L = @($L | Where-Object { $_ -notmatch '^sata0(\.present|:1\.)' })
+      $L += 'sata0.present = "TRUE"'; $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"'
     }
     if ($t.os -eq 'windows') {
       # sysprep 템플릿은 첫 부팅에 OOBE에서 멈춘다 → unattend.xml 플로피(이동식 미디어 암시적 검색)로 자동 통과
@@ -197,6 +214,7 @@ foreach ($h in $hosts) {
       $L = @($L | Where-Object { $_ -notmatch '^floppy0\.' -and $_ -notmatch '^vmx\.onpoweron\d+\.' })
       $L += 'floppy0.present = "TRUE"'; $L += 'floppy0.fileType = "file"'; $L += 'floppy0.fileName = "unattend.flp"'; $L += 'floppy0.startConnected = "TRUE"'
     }
+    if ($NoMemFile) { $L = @($L | Where-Object { $_ -notmatch '^mainMem\.useNamedFile' }); $L += 'mainMem.useNamedFile = "FALSE"' }
     [IO.File]::WriteAllLines($v, $L, $utf8)
     Log ("{0}: cloned from {1} (NIC {2}{3})" -f $h.name, $h.template, $h.nics.Count, $(if ([int]$h.disks) { ", disk +$($h.disks)" } else { '' }))
   } else { Log ("{0}: already exists" -f $h.name) }
@@ -204,7 +222,16 @@ foreach ($h in $hosts) {
 # ── 2. 부팅 ──
 $running = VR @('list')
 foreach ($h in $hosts) { $v = VmxOf $h; if ((Test-Path -LiteralPath $v) -and $running -notmatch [regex]::Escape($v)) { VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null; Log ("{0}: start" -f $h.name) } }
-Start-Sleep 15; foreach ($h in $hosts) { ConnectNics $h }
+Start-Sleep 15
+# 메모리가 모자라면 vmrun start가 조용히 실패한다 → 켜졌는지 보고 다시 켜고, 그래도 안 되면 20분씩 기다리지 말고 바로 멈춘다
+function OffHosts { $on = VR @('list'); @($hosts | Where-Object { $v = VmxOf $_; (Test-Path -LiteralPath $v) -and $on -notmatch [regex]::Escape($v) }) }
+$off = @(OffHosts)
+for ($t = 0; $off.Count -and $t -lt 3; $t++) {
+  foreach ($h in $off) { $r = VR @('start', (VmxOf $h), $(if ($NoGui) { 'nogui' } else { 'gui' })); Log ("{0}: 꺼져 있어 다시 켬 {1}" -f $h.name, $r) }
+  Start-Sleep 20; $off = @(OffHosts)
+}
+if ($off.Count) { Log ("✗ 켜지지 않은 VM: {0} — 메모리가 모자란지 확인(그 VM 폴더의 vmware.log). 다른 VM을 끄고 같은 명령을 다시 실행하면 이어서 한다" -f (($off | ForEach-Object name) -join ', ')); exit 1 }
+foreach ($h in $hosts) { ConnectNics $h }
 if ($Level -eq 0) { Log 'level 0: cloned and started only'; exit 0 }
 
 # ── 3. 게스트 설정 스크립트 ──
@@ -243,10 +270,13 @@ function WinScript($h) {
   $s = @('$ErrorActionPreference = "Continue"', 'Start-Transcript C:\Windows\Temp\wsc-setup.log -Force | Out-Null')
   # Win11 템플릿은 15분 쉬면 절전(ACPI S1)으로 들어가고 VMware가 그때 VM을 꺼 버린다 → 절전·최대 절전·화면 끄기 해제
   $s += 'powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0; powercfg /change monitor-timeout-ac 0; powercfg /hibernate off'
+  # 켜 두면 유지 관리가 C:를 통째로 조각 모음해 링크드 클론이 대당 1GB → 8GB로 커진다(랩 하나에 60GB 넘게, 2026-12-23) → 끔
+  $s += 'schtasks /Change /TN "\Microsoft\Windows\Defrag\ScheduledDefrag" /Disable | Out-Null'
+  $s += 'Get-NetAdapter | ForEach-Object { Rename-NetAdapter -Name $_.Name -NewName ("wsc" + $_.ifIndex) -ErrorAction SilentlyContinue }'   # 새 이름이 다른 랜카드의 처음 이름과 겹치지 않게
   $i = 0; $has6 = $false
   foreach ($n in $h.nics) {
     $mac = (MacOf $h.name $i).ToUpper().Replace(':', '-')
-    $nm = if ($n.net) { $n.net.Replace('/', '_') } else { "NIC$i" }
+    $nm = if ($n.name) { $n.name } elseif ($n.net) { $n.net.Replace('/', '_') } else { "NIC$i" }
     $s += "`$a = Get-NetAdapter | Where-Object { `$_.MacAddress -eq '$mac' } | Select-Object -First 1"
     $s += "if (`$a) { Rename-NetAdapter -Name `$a.Name -NewName '$nm' -ErrorAction SilentlyContinue; `$x = `$a.ifIndex"
     if ($n.ip4) {
@@ -262,11 +292,17 @@ function WinScript($h) {
     if (-not $has6) { $s += "Get-NetAdapter | ForEach-Object { Disable-NetAdapterBinding -Name `$_.Name -ComponentID ms_tcpip6 }" }
     $s += "Get-NetFirewallRule -Name FPS-ICMP4-ERQ-In* -ErrorAction SilentlyContinue | Enable-NetFirewallRule"
   }
+  if ($h.hv) { # 랩 전용 데이터 디스크(300GB) → 파티션 두 개를 C:\VM·C:\VDI 폴더로 연결(드라이브 문자 없음 — 과제의 디스크 문자와 겹치지 않게)
+    $s += '$d = Get-Disk | Where-Object { $_.PartitionStyle -eq ''RAW'' -and $_.Size -ge 290GB } | Select-Object -First 1'
+    $s += 'if ($d) { Initialize-Disk $d.Number -PartitionStyle GPT; foreach ($x in @(@(''C:\VM'', 150GB), @(''C:\VDI'', 0))) { New-Item -ItemType Directory -Force $x[0] | Out-Null; $p = if ($x[1]) { New-Partition -DiskNumber $d.Number -Size $x[1] } else { New-Partition -DiskNumber $d.Number -UseMaximumSize }; $p | Format-Volume -FileSystem NTFS -NewFileSystemLabel (Split-Path $x[0] -Leaf) -Confirm:$false | Out-Null; $p | Add-PartitionAccessPath -AccessPath $x[0] } }'
+  }
   $s += "if (`$env:COMPUTERNAME -ne '$($h.name)') { Rename-Computer -NewName '$($h.name)' -Force; 'WSC-REBOOT' }"
   $s += 'Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias,IPAddress,PrefixLength | Out-String | Write-Output'
   $s += 'Stop-Transcript | Out-Null'; $s += "'WSC-DONE' | Set-Content C:\Windows\Temp\wsc.done"; $s += "'WSC-DONE'"
   return ($s -join "`r`n") + "`r`n"
 }
+# vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다 → 몇 번 다시
+function SoftReset([string]$v) { for ($t = 0; $t -lt 5; $t++) { $r = VR @('reset', $v, 'soft'); if (-not $r) { return '' }; Start-Sleep 8 }; return $r }
 function WaitGuest($h, [int]$timeout) {
   $v = VmxOf $h; $t0 = Get-Date; $os = $cfg.templates.($h.template).os
   $probe = if ($os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\System32\cmd.exe' }
@@ -311,7 +347,7 @@ foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts |
     # unattend가 컴퓨터 이름을 이미 정하므로 보통 재부팅 불필요. 이름을 바꿨을 때만(WSC-REBOOT) 재부팅
     $lg = Join-Path $tmp "$($h.name).log"
     # shutdown.exe를 게스트 작업으로 부르면 재부팅이 안 될 때가 있다 → VMware Tools 재시작(reset soft)
-    if ((Test-Path $lg) -and ((Get-Content -Raw $lg) -match 'WSC-REBOOT')) { $r = VR @('reset', $v, 'soft'); Log ("{0}: reboot for rename {1}" -f $h.name, $(if ($r) { $r } else { 'OK' })); $rebootWait += $h }
+    if ((Test-Path $lg) -and ((Get-Content -Raw $lg) -match 'WSC-REBOOT')) { $r = SoftReset $v; Log ("{0}: reboot for rename {1}" -f $h.name, $(if ($r) { $r } else { 'OK' })); $rebootWait += $h }
   }
   $ok = (Test-Path (Join-Path $tmp "$($h.name).log")) -and ((Get-Content -Raw (Join-Path $tmp "$($h.name).log")) -match 'WSC-DONE|IPAddress')
   Log ("{0}: guest setup {1} (ready after {2}s)" -f $h.name, $(if ($ok) { 'OK' } else { 'CHECK guest\' + $h.name + '.log' }), $w)
@@ -321,7 +357,11 @@ if ($rebootWait.Count) { Start-Sleep 60 }
 foreach ($h in $rebootWait) {
   $w = WaitGuest $h 900; ConnectNics $h
   $cn = GuestOp $h @('readVariable', (VmxOf $h), 'guestEnv', 'COMPUTERNAME')
+  # 재부팅이 안 먹어 옛 이름 그대로면 한 번 더(그냥 두면 옛 이름으로 도메인에 가입된다)
+  $want = ($h.name -replace '[^A-Za-z0-9-]', '-'); if ($want.Length -gt 15) { $want = $want.Substring(0, 15) }
+  if ("$cn".Trim() -ne $want) { Log ("{0}: still {1}, reboot again {2}" -f $h.name, "$cn".Trim(), (SoftReset (VmxOf $h))); Start-Sleep 60; $w = WaitGuest $h 900; ConnectNics $h; $cn = GuestOp $h @('readVariable', (VmxOf $h), 'guestEnv', 'COMPUTERNAME') }
   Log ("{0}: back after reboot ({1}s), COMPUTERNAME={2}" -f $h.name, $w, $cn)
 }
 if (-not $NoSnapshot) { Snap }
 Log '=== done ==='
+exit 0

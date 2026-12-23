@@ -246,6 +246,8 @@
   // 연결표 과제의 채점 글에만 나오는 주소 모양: IPv6 역방향 이름(니블), 네 자리 역방향 이름, 정규식 안의 "10.0.0.(" 와 "10\.0\.0\.1" — 나머지는 remapText가 바꾼다
   function remapSpec(R, task, text) {
     return text
+      // 세 자리까지만 적은 정규식(10\.2\.4\.(…) 등)도 바꿈 — 안 바꾸면 주소를 바꿔 뽑은 과제에서 맞게 풀어도 X
+      .replace(/(?<![\d.])(\d{1,3})\\\.(\d{1,3})\\\.(\d{1,3})(?!\d|\\?\.\d)/g, (m, a, b, c) => { const ng = R.map[`${task}|${+a}.${+b}`]; return ng ? `${ng}.${c}`.replace(/\./g, '\\.') : m; })
       .replace(/(?<![\d.])\d{1,3}(?:\\\.\d{1,3}){3}(?!\d)/g, m => remapText(R, task, m.replace(/\\/g, '')).replace(/\./g, '\\.'))
       .replace(/(?<![0-9a-f.])((?:[0-9a-f]\.){12,32})ip6\.arpa/gi, (m, n) => {
         const hex = n.split('.').filter(Boolean).reverse(), key = [0, 4, 8].map(i => parseInt(hex.slice(i, i + 4).join(''), 16).toString(16)).join(':');
@@ -288,7 +290,7 @@
   // 원래 구성에서 라우터가 방화벽보다 인터넷 쪽에 있으면(router-outer, 예: 2022-3 PUBLIC-R·2024-3 PUB-R1) 그 라우터에 백본을 붙인다
   //  — 방화벽(안쪽 장비)에 붙이면 기출 구조와 달라짐
   const OUTER_ROUTER = true;
-  function buildTopology(picks, mapped, hostsDB, tx, r, only, fixed, exact) { // exact: 장비 목록이 이미 정해진 과제(연결표) — 그 장비를 모두, 인터페이스도 모두 그린다
+  function buildTopology(picks, mapped, hostsDB, tx, r, only, fixed, exact, allHosts) { // exact: 장비 목록이 이미 정해진 과제(연결표) — 그 장비를 모두, 인터페이스도 모두 그린다
     const tasks = [...new Set(picks.map(p => p.task))];
     const all = [];
     for (const task of tasks) {
@@ -415,7 +417,28 @@
         gw.ifs.push({ ip, len: 24, net: backbone, extra: true, zone: [...new Set(gr.flatMap(h => h.ifs.map(f => f.net)))].filter(n => n && n !== backbone) }); bs.members.push(gw.name);
       }
     }
-    return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links, gwInfo, zones: groups.length };
+    // 라우터·방화벽이 없는 섬(서버·PC만)은 다른 장비와 통신할 길이 없어 '모든 장비' 요구(CA 배포 등)가 풀리지 않는다
+    //   → 다른 묶음의 라우터(없으면 방화벽·ISP)가 그 대역에 인터페이스를 하나 더 갖는다. 주소는 원래 그 기출의 라우터 주소
+    //   (답안에 이미 적힌 gateway 줄과 맞게), 없으면 끝에서부터 빈 주소. 1과제(리눅스)만 — 랩에서 확인한 범위
+    const bridges = [];
+    if (exact !== 'net' && groups.length > 1 && tasks.every(t => /-1$/.test(t))) {
+      const rank = h => /투명|transparent/i.test(h.note || '') ? 9 : ({ router: 0, firewall: 1, isp: 2 }[h.role] ?? 9);
+      const border = g => g.some(h => rank(h) < 9);
+      const gws = groups.filter(border).flat().filter(h => rank(h) < 9).sort((x, y) => rank(x) - rank(y) || y.ifs.length - x.ifs.length);
+      const num = ip => ip.split('.').reduce((a, b) => a * 256 + +b, 0), str = n => [24, 16, 8, 0].map(k => (n >>> k) & 255).join('.');
+      for (const g of gws.length ? groups.filter(g => !border(g)) : []) {
+        const first = g.find(h => h.ifs.some(f => f.ip !== 'DHCP'));
+        if (!first) continue;
+        const f = first.ifs.find(x => x.ip !== 'DHCP'), used = new Set(hosts.flatMap(h => h.ifs.map(x => x.ip)));
+        const orig = ((allHosts && allHosts(first.task)) || hostsDB[first.task] || []).filter(h => /router|firewall|isp/.test(h.role)).flatMap(h => (h.ip4 || []).map(x => netOf(tx(first.task, x)))).find(o => o.net === f.net && !used.has(o.ip));
+        let n = num(f.net.split('/')[0]) + 2 ** (32 - f.len) - 2; while (used.has(str(n))) n--;
+        const gw = gws[0], ip = orig ? orig.ip : str(n);
+        gw.ifs.push({ ip, len: f.len, net: f.net, extra: true });
+        const sg = segs.get(f.net); sg.members.push(gw.name); delete sg.uplink;
+        bridges.push({ gw: gw.name, ip, len: f.len, net: f.net, k: gw.ifs.length - 1, hosts: g.filter(h => h.ifs.some(x => x.net === f.net && x.ip !== 'DHCP')).map(h => h.name) });
+      }
+    }
+    return { hosts, segs: [...segs.values()].filter(s => s.members.length), backbone, links, gwInfo, bridges, zones: groups.length };
   }
 
   // 기출 구역 연결: 경계 장비(INTERNET 구간 ★ 주소가 있는 장비)마다 자기 구역 내부망과 다른 구역으로 가는 경로
@@ -453,7 +476,8 @@
   // 인터페이스 이름: 기출솔루션 관례(Linux VMware ens33·ens37·ens38…, Windows Ethernet0·1…, IOS Gi0/N) — 기존 인터페이스 다음 번호
   function backboneConfig(z, sec) {
     const { gw, ip, routes, k } = z, ios = sec === 3 && !/^(server|client)$/.test(gw.role);
-    const L = [`**${gw.name}** — INTERNET 구간 ${ip}/24${routes.length ? ', 경로 ' + routes.length + '개' : ''}`, ''];
+    const what = `INTERNET 구간 ${ip}/24${routes.length ? ', 경로 ' + routes.length + '개' : ''}`;
+    const L = sec === 1 ? [`#### ${gw.name}`, '', `**${what}**`] : [`**${gw.name}** — ${what}`, '']; // 1과제는 장비 제목이어야 랩 도구가 그 장비에서 실행
     if (ios && gw.role === 'firewall') { // ASA
       const ifn = `GigabitEthernet0/${k}`;
       L.push('```', `interface ${ifn}`, ' nameif internet', ' security-level 0', ` ip address ${ip} 255.255.255.0`, ' no shutdown', ...routes.map(r => `route internet ${r.net.split('/')[0]} ${maskOf(+r.net.split('/')[1])} ${r.via}`), '```');
@@ -465,7 +489,8 @@
       L.push('```powershell', `New-NetIPAddress -InterfaceAlias ${ifn} -IPAddress ${ip} -PrefixLength 24`, ...routes.map(r => `New-NetRoute -DestinationPrefix ${r.net} -InterfaceAlias ${ifn} -NextHop ${r.via}`), '```');
     } else { // Linux(Debian, ifupdown)
       const ifn = ['ens33', 'ens37', 'ens38', 'ens39', 'ens40', 'ens41'][k] || `ens${33 + k}`;
-      L.push('```', `# /etc/network/interfaces 에 추가 → systemctl restart networking`, `auto ${ifn}`, `iface ${ifn} inet static`, `    address ${ip}/24`, ...routes.map(r => `    up ip route add ${r.net} via ${r.via}`), '```');
+      const conf = ['', `auto ${ifn}`, `iface ${ifn} inet static`, `    address ${ip}/24`, ...routes.map(r => `    up ip route replace ${r.net} via ${r.via}`), ''].join('\\n');
+      L.push('```bash', `printf '${conf}' >> /etc/network/interfaces`, `ifup ${ifn}`, '```');
     }
     if (routes.length) L.push('', `- 경로: ${routes.map(r => `${r.net} → ${r.via}(${r.to})`).join(', ')}`);
     return L;
@@ -689,12 +714,13 @@
   // 시스템 구성표(기출 2024형: Device | IP Address | Services | Note, 장비 칸은 세로 병합, 주소는 오른쪽 정렬)
   function systemTable(T, services) {
     const order = ['isp', 'firewall', 'router', 'switch', 'server', 'client'];
-    const rows = T.hosts.filter(h => h.ifs.length || h.l2).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    const rows = T.hosts.filter(h => h.ifs.length || h.l2 || (h.ip6 || []).length).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
     const v6 = rows.some(h => (h.ip6 || []).length);
     const head = ['Device', 'IP Address', ...(v6 ? ['IPv6 Address'] : []), 'Services', 'Note'];
     const out = [head.map(t => ({ t, rs: 1, cs: 1, al: 'C' }))];
     for (const h of rows) {
-      const ips = h.l2 ? (h.mgmtIfs.length ? h.mgmtIfs.map(f => `${f.ip}/${f.len}`) : ['-']) : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}`);
+      let ips = h.l2 ? (h.mgmtIfs.length ? h.mgmtIfs.map(f => `${f.ip}/${f.len}`) : ['-']) : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}`);
+      if (!ips.length) ips = ['-']; // IPv6만 쓰는 장비도 구성표에 나옴(IPv4 칸은 '-')
       const n = ips.length;
       const svc = (services[h.name] || []).join(', ') || (h.role === 'router' ? 'Routing' : h.role === 'firewall' ? 'Firewall' : h.l2 ? 'Switching' : '');
       const note = h.notes ? h.notes.join('\n') : h.role === 'client' ? 'GUI' : h.l2 ? `L2 (${h.uplink.join(', ')})` : '';
@@ -956,9 +982,29 @@
       return m ? '#'.repeat(Math.min(6, m[1].length + by)) + ' ' + head(m[2]) : l;
     }).join('\n');
   }
+  // "### 작업 순서" 표 — 요구사항 번호 순서로 하면 막힌다(예: DNS가 도메인보다 먼저 나옴). 순서는 연결표의 order = 기출솔루션 절 번호를 할 순서대로
+  //   order: ['1', '4', ['14', '클라이언트 가입'], …, '14'] — [절, 소제목 앞부분] = 그 절에서 그 소제목만 먼저. 없으면 절 번호 순서
+  //   마지막 칸(출처 §절)은 풀이 랩 도구가 읽는다(tools/vmlab/answer.js)
+  function workOrder(c, tasks, SOL, shown, placed, backbone) {
+    const sec = c.sec;
+    const base = [], rest = [], cap = x => x.replace(/[\s—]+$/, ''), first = t => t.split('\n').filter(l => /^#{3,6} /.test(l)).map(l => l.replace(/^#+ /, ''));
+    for (const t of tasks) {
+      const S = (SOL[t] || {}).secs || [], own = c.spec.S[t].spec.order || [], nos = S.map(s => String(s.no));
+      const has = (no, sub) => first(shown[`${t}|${no}`] || '').some(h => h.startsWith(c.rm(t, sub))), subs = no => own.filter(e => Array.isArray(e) && e[0] === no && has(no, e[1])).map(e => c.rm(t, e[1]));
+      for (const e of [...own, ...nos.filter(n => !own.includes(n))]) {
+        const [no, sub0] = Array.isArray(e) ? e : [e], key = `${t}|${no}`, s = S[nos.indexOf(no)], sub = sub0 && c.rm(t, sub0);
+        if (!s || shown[key] === undefined || (sub && !has(no, sub0))) continue;
+        const ti = c.rm(t, s.title).replace(/\|/g, '/');
+        (s.basic ? base : rest).push([ti + (sub ? ` — **"${cap(sub)}" 부분만**` : subs(no).length ? ` (${subs(no).map(x => `"${cap(x)}"`).join(', ')} 빼고)` : ''), placed[key], `${t} §${no}${sub ? ` "${sub}"` : ''}`]);
+      }
+    }
+    const rows = [...base, ...(backbone ? [['기출 구역 연결', sec === 1 ? '0. 기본 구성' : '0. 기본 구성(0-1-1)', '-']] : []), ...rest];
+    if (rows.length < 2) return [];
+    return ['### 작업 순서', '', '> 아래 절은 과제지 요구사항 번호대로 적혀 있습니다. 할 때는 이 표의 순서로 하세요. 앞 단계가 끝나야 뒤 단계가 됩니다.', ...(tasks.length > 1 ? ['> 기출마다 서버와 도메인이 따로라서 기본 구성만 모두 먼저 하고, 그다음은 기출 하나씩 끝내면 됩니다.'] : []), '', '| 순서 | 할 일 | 이 문서에서 | 출처 |', '|---|---|---|---|', ...rows.map((r, i) => `| ${i + 1} | ${r.join(' | ')} |`), ''];
+  }
   function buildSolution(c) {
     // 연결표 과제는 기출솔루션 절에서 이 조합에 없는 서비스 부분을 먼저 뺀다(data/spec의 sol·base)
-    const SOL = !c.spec ? c.SOL : Object.fromEntries(Object.entries(c.SOL).map(([t, x]) => { const ex = c.spec.S[t]; return [t, !ex ? x : Object.assign({}, x, { secs: x.secs.map(s => Object.assign({}, s, { basic: ex.spec.base ? SPEC.solBase(ex, String(s.no)) : s.basic, body: SPEC.solBody(ex, String(s.no), s.body) })) })]; }));
+    const SOL = !c.spec ? c.SOL : Object.fromEntries(Object.entries(c.SOL).map(([t, x]) => { const ex = c.spec.S[t]; return [t, !ex ? x : Object.assign({}, x, { secs: x.secs.map(s => Object.assign({}, s, { basic: ex.spec.base ? SPEC.solBase(ex, String(s.no)) : s.basic, title: SPEC.solTitle(ex, String(s.no), s.title), body: SPEC.solBody(ex, String(s.no), s.body) })) })]; }));
     const { sec, res, picks, mapped, flat, rm, topo, hostsTx, extend, baseTask, backbone: BB, shared } = c; // shared: 연결표 과제에서 다른 요구사항 항목으로 함께 채점하는 요구사항 → 그 항목 번호
     const newNo = {}; flat.forEach(f => { if (!f.src.placeholder) for (const n of f.src.sol || [f.src.no]) (newNo[`${f.task}|${n}`] = newNo[`${f.task}|${n}`] || []).push(f.no); }); // 나눈 항목은 새 번호가 여럿, sol = 추가 작성 항목이 기대는 기출솔루션 절의 번호
     const nosOf = i => flat.filter(f => f.pick === i).map(f => f.no);
@@ -1051,25 +1097,47 @@
     L.push('| # | 요구사항 | 출처 | 솔루션 절 | 채점 번호 |', '|---|---|---|---|---|');
     picks.forEach((p, i) => L.push(`| ${i + 1} | ${p.title} | ${p.task} | ${plan[i].hits.map(k => '§' + SOL[p.task].secs[k].no).join(' ') || '없음'}${plan[i].how === 'guess' ? ' (추정)' : ''} | ${nosOf(i).join(', ')} |`));
     L.push('');
+    // 작업 순서 표는 아래 절을 다 쓴 뒤 여기에 끼운다(실제로 실린 절만)
+    const orderAt = L.length, shown = {};
+    const zoneLinks = () => {
+      if (sec === 1) L.push(`### 0-${++bn}. 기출 구역 연결 (${topo.backbone} INTERNET 구간) (기본 구성 뒤)`, '', `섞은 기출 구역마다 경계 장비 하나에 INTERNET 구간 주소(★)를 주고, 다른 구역 내부망으로 가는 정적 경로를 넣습니다.`, '');
+      else L.push(`### 0-1-1. 기출 구역 연결 (${topo.backbone} INTERNET 구간)`, '', `섞은 기출 구역마다 경계 장비 하나에 INTERNET 구간 주소(★)를 주고, 다른 구역 내부망으로 가는 정적 경로를 넣습니다.`, '');
+        for (const z of backboneZones(topo)) L.push(...backboneConfig(z, sec), '');
+        L.push('- 구역 안의 다른 라우터·서버가 상대 구역에 가야 하면 경계 장비를 기본 게이트웨이로 쓰거나, 그 구역 라우팅 프로토콜에 정적 경로를 재분배(`redistribute static`)합니다.', '- 방화벽 정책·NAT를 쓰는 구역은 상대 구역 대역을 허용하고 NAT 예외로 둡니다. 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders를 추가합니다.', '');
+    };
     // 0. 기본 구성
     L.push('## 0. 기본 구성', '');
     if (topo) {
       L.push('### 0-1. 주소 설정 (시스템 구성표와 같음)', '', '| 장비 | 주소 | 비고 |', '|---|---|---|');
       for (const h of topo.hosts) L.push(`| ${h.name} | ${h.l2 ? (h.mgmtIfs.map(f => `${f.ip}/${f.len} (관리)`).join('<br>') || '-') + ` · L2, ${h.uplink.join('·')}에 연결` : h.ifs.map(f => f.ip === 'DHCP' ? 'DHCP' : `${f.ip}/${f.len}${f.extra ? ' ★' : ''}`).concat(c.spec ? h.ip6 || [] : []).join('<br>') || '-'} | ${(h.src || []).join(', ')}${h.ifs.some(f => f.extra) ? ' · ★ 기출 구역 연결용 새 주소' : ''} |`);
       L.push('');
-      if (topo.backbone) {
-        L.push(`### 0-1-1. 기출 구역 연결 (${topo.backbone} INTERNET 구간)`, '', `섞은 기출 구역마다 경계 장비 하나에 INTERNET 구간 주소(★)를 주고, 다른 구역 내부망으로 가는 정적 경로를 넣습니다.`, '');
-        for (const z of backboneZones(topo)) L.push(...backboneConfig(z, sec), '');
-        L.push('- 구역 안의 다른 라우터·서버가 상대 구역에 가야 하면 경계 장비를 기본 게이트웨이로 쓰거나, 그 구역 라우팅 프로토콜에 정적 경로를 재분배(`redistribute static`)합니다.', '- 방화벽 정책·NAT를 쓰는 구역은 상대 구역 대역을 허용하고 NAT 예외로 둡니다. 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders를 추가합니다.', '');
-      }
+      if (topo.backbone && sec !== 1) zoneLinks();
     } else if (sec === 4) L.push('- 주소는 기준 기출 원본 토폴로지 그대로입니다(과제지 부록 구성도 참고).', '');
     let bn = topo ? 1 : 0;
+    // 장비 이름: 기출 답지는 표·설명으로만 적은 곳이 많아 장비마다 칠 명령을 먼저 둔다(뒤 절이 다른 이름을 정하면 그 값이 덮어씀)
+    const named = sec === 1 && topo ? topo.hosts.filter(h => !h.l2).map(h => h.name) : [];
+    if (named.length) L.push(`### 0-${++bn}. 장비 이름`, '', ...named.flatMap(n => [`#### ${n}`, '', '```bash', `hostnamectl set-hostname ${n}`, '```', '']));
+    // 리눅스 과제의 라우터·방화벽은 패킷 전달을 켜야 다른 대역에 닿는다. 기출 답지는 이 줄을 라우팅·방화벽 절에 두는 일이 많아
+    // 그 요구사항이 안 뽑히면 답안에서 통째로 빠진다(답안대로 해도 scp 등이 안 됨) → 기본 구성에 늘 넣는다
+    const fwd = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && /^(router|firewall|isp)$/.test(h.role) && new Set(h.ifs.map(f => f.net).filter(Boolean)).size > 1).map(h => h.name) : [];
+    if (fwd.length) L.push(`### 0-${++bn}. 패킷 전달(라우터·방화벽)`, '', `#### ${fwd.join(', ')}`, '', '**IP forwarding 켜기** — 대역 사이를 잇는 장비는 이 설정이 없으면 다른 대역으로 아무것도 넘어가지 않습니다', '```bash', 'echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/90-forward.conf', 'echo "net.ipv6.conf.all.forwarding=1" >> /etc/sysctl.d/90-forward.conf', 'sysctl --system', '```', '');
     basics.forEach(([t, list]) => list.forEach(([s]) => {
       const txt = prune(t, chap(t, rm(t, s.body))).text;
-      placed[`${t}|${s.no}`] = '0. 기본 구성';
+      placed[`${t}|${s.no}`] = '0. 기본 구성'; shown[`${t}|${s.no}`] = txt;
       L.push(`### 0-${++bn}. ${rm(t, s.title)} (출처 ${t} §${s.no})`, '', shiftHeads(txt, 2, head(t)), '');
       const mh = missingHosts(t, txt); if (mh.length) L.push(c.spec ? missNote(mh, txt) : `> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 줄은 빼세요.`, '');
     }));
+    // 떨어져 있던 장비 연결 — 기본 구성 절이 interfaces 파일을 새로 쓰므로 그 뒤에 덧붙인다
+    if (topo && topo.backbone && sec === 1) zoneLinks();
+    const br = (topo && topo.bridges) || [];
+    if (br.length) {
+      const nic = k => ['ens33', 'ens37', 'ens38', 'ens39', 'ens40', 'ens41'][k] || `ens${33 + k}`;
+      L.push(`### 0-${++bn}. 떨어져 있던 구간 연결 (기본 구성 뒤)`, '', '서버만 있는 구간은 아래 장비가 인터페이스를 하나 더 가지고 잇습니다. 그 구간 장비의 기본 게이트웨이는 그 주소입니다.', '');
+      for (const b of br) {
+        L.push(`#### ${b.gw}`, '', `**${b.net} 구간 인터페이스**`, '```bash', `printf '\\nauto ${nic(b.k)}\\niface ${nic(b.k)} inet static\\n    address ${b.ip}/${b.len}\\n' >> /etc/network/interfaces`, `ifup ${nic(b.k)}`, '```', '');
+        for (const h of b.hosts) L.push(`#### ${h}`, '', `**기본 게이트웨이 ${b.ip}**`, '```bash', `printf '#!/bin/sh\\nip route replace default via ${b.ip} 2>/dev/null || true\\n' > /etc/network/if-up.d/zz-gateway`, 'chmod +x /etc/network/if-up.d/zz-gateway', `ip route replace default via ${b.ip}`, '```', '');
+      }
+    }
     // 1~N. 요구사항별
     const owner = new Map();
     picks.forEach((p, i) => {
@@ -1093,6 +1161,7 @@
         // 연결표 과제는 어떤 소제목을 뺄지 표(sol)에 적혀 있다 — 채점 번호만 보고 빼면 다른 항목에 필요한 설정까지 빠짐
         const pr = prune(p.task, chap(p.task, rm(p.task, s.body)), c.spec ? null : n => !!newNo[`${p.task}|${n}`]), txt = pr.text;
         if (c.spec && !txt.replace(/^#.*$/gm, '').trim()) continue; // 이 조합에서는 내용이 모두 빠진 절(위 안내로 대신함)
+        shown[`${p.task}|${s.no}`] = txt;
         L.push(`### ${head(p.task)(s.title + ' ' + s.tags.map(n => `[${n}]`).join(' '))}  (출처 ${p.task} §${s.no})`, '', shiftHeads(txt, 1, head(p.task)), '');
         const extra = s.tags.filter(n => !newNo[`${p.task}|${n}`] && new RegExp(`\\[${n}\\]`).test(txt));
         if (pr.cut && !c.spec) L.push(`> 이 패키지에 없는 장비·채점 항목만 다루는 소제목 ${pr.cut}개는 뺐습니다.`, '');
@@ -1100,14 +1169,25 @@
         const mh = missingHosts(p.task, txt); if (mh.length) L.push(c.spec ? missNote(mh, txt) : `> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 부분은 빼거나 패키지의 다른 장비로 옮기세요.`, '');
       }
     });
+    if (c.spec) L.splice(orderAt, 0, ...workOrder(c, tasks, SOL, shown, placed, !!(topo && topo.backbone)));
     // 확인 필요
+    // DHCP 클라이언트는 서버를 만들기 전에 켜져 주소 요청에 실패한 뒤 다시 묻지 않는다 → 마지막에 다시 받는다
+    const leases = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && h.ifs.some(f => f.ip === 'DHCP')).map(h => h.name) : [];
+    if (leases.length && /kea-dhcp4-server|isc-dhcp-server/.test(L.join('\n'))) L.push('## 마무리 — DHCP 클라이언트 주소 다시 받기', '', `#### ${leases.join(', ')}`, '', '**연결 다시 하기** — DHCP 서버를 만든 뒤에 클라이언트에서 합니다', '```bash', 'if command -v nmcli >/dev/null; then nmcli device connect ens33; else ifdown ens33; ifup ens33; fi', '```', '');
     L.push('## 확인 필요', '');
     const multi = cat => new Set(picks.filter(p => p.cat === cat).map(p => p.task)).size > 1;
     if (tasks.length > 1 && sec !== 4) L.push('- 여러 기출을 섞었으므로 기출마다 따로 있던 서비스(DNS 영역, CA, 디렉터리, 라우팅 도메인)를 하나로 쓸지 각각 둘지 정하고, 서로 참조하는 설정(전달자·신뢰 CA·LDAP 주소 등)을 맞추세요.');
     for (const cat of ['DNS', '인증기관(PKI)', '디렉터리·인증', '라우팅']) if (multi(cat)) L.push(`- ${cat}: 서로 다른 기출 ${[...new Set(picks.filter(p => p.cat === cat).map(p => p.task))].join(', ')}의 설정이 함께 들어 있습니다 → 충돌 여부 확인.`);
     L.push(`- "${TODO}" ${todo}곳 작성`, `- 실검증: ${sec === 3 ? 'CML 토폴로지(.yaml)에 설정을 넣고 채점스크립트.txt 명령으로 확인' : sec === 4 ? 'Packet Tracer에서 .pka 진행률(Assessment)과 채점기준표 확인' : 'VMware + vmrun watcher로 채점스크립트.txt 명령 실행'}`);
     if (sec !== 4) L.push('- 도메인에서 파생된 이름(NetBIOS 이름, 인증서 O=/OU=, VPN 프로파일 이름 등)은 자동으로 바꾸지 않았습니다.');
-    return { md: L.join('\n').replace(/\u0001(\d{4}-\d)\|(\d+)\u0001/g, (_, t, n) => placed[`${t}|${n}`] || `기출솔루션 ${t} ${n}장`), todo, linked: plan.filter(p => p.hits.length).length };
+    // 이 조합에 없는 장비의 주소로 복사하는 scp 줄은 주석으로 바꾼다(그대로 치면 접속이 안 돼 거기서 멈춘다)
+    const gone = new Set();
+    if (topo) {
+      const own = new Set(topo.hosts.flatMap(h => [...h.ifs, ...(h.mgmtIfs || [])].map(f => f.ip)));
+      for (const t of tasks) for (const h of hostsTx[t] || []) if (!devNames.has(h.name.toLowerCase())) for (const x of h.ip4 || []) { const ip = rm(t, String(x).split('/')[0]); if (!own.has(ip)) gone.add(ip); }
+    }
+    const skipGone = md => md.replace(/^([ \t]*)(scp\b[^\n]*@(\d+\.\d+\.\d+\.\d+):[^\r\n]*)/gm, (m, sp, cmd, ip) => gone.has(ip) ? `${sp}# 이 과제에 없는 장비라 건너뜀: ${cmd}` : m);
+    return { md: skipGone(L.join('\n')).replace(/\u0001(\d{4}-\d)\|(\d+)\u0001/g, (_, t, n) => placed[`${t}|${n}`] || `기출솔루션 ${t} ${n}장`), todo, linked: plan.filter(p => p.hits.length).length };
   }
 
   // ───────────── 연결표 과제: 장비 이름·도메인 겹침 ─────────────
@@ -1375,7 +1455,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     // 요구사항 제목 → 짧은 서비스 이름("DNS 서비스" → "DNS")
     const svcName = t => String(t || '').replace(/\s*(서비스|구성|설정|구축)\s*$/g, '').replace(/\s*(서비스|구성)\s*$/g, '').trim();
     if (sec !== 4 || !topoImg) {
-      const topoOf = () => buildTopology(picks, mapped, sec === 4 ? data.hosts : hostsTx, (t, x) => sec === 4 ? x : rm(t, x), r, res.only, fixedIp && sec !== 4, SP && NETS.length ? 'net' : !!SP);
+      const topoOf = () => buildTopology(picks, mapped, sec === 4 ? data.hosts : hostsTx, (t, x) => sec === 4 ? x : rm(t, x), r, res.only, fixedIp && sec !== 4, SP && NETS.length ? 'net' : !!SP, t => SP && SP.S[t] ? SP.S[t].spec.hosts : (data.hosts || {})[t]);
       topo = topoOf();
       // VM(장비) 수 지정: 라우터·방화벽·ISP·스위치는 그대로, 덜 쓰인 서버·클라이언트를 같은 종류의 다른 장비로 합친다
       //   (이름은 RENAME, 주소는 R.exact 로 바꿔 과제지·채점지·스크립트·모범답안 전체에 같이 반영)
@@ -1507,7 +1587,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     // ── 채점스크립트 ──
     const deb13 = flat.filter(f => (f.src.deb13 || []).length); // data/grading_deb13.js로 Debian 13 명령으로 바꾼 항목
     const L = [`# 2027 WSC 랜덤 조합 제${sec}과제 채점 스크립트 (seed ${res.seed})`, `# 원본 기출 채점 명령을 그대로 옮기고 주소만 새 대역으로 바꿈. 장비는 각 번호의 "# 장비:" 줄 참고`,
-      ...(SP ? ['# "# 기대:" = 그 장비 출력에 나와야 하는 값(정규식), "# 직접 입력:" = 로그 보기처럼 사람이 실행하는 명령, "# 확인 방법:" = 사람이 할 일·판정 기준'] : []),
+      ...(SP ? ['# "# 기대:" = 그 장비 출력에 나와야 하는 값(정규식), "# 직접 입력:" = 로그 보기처럼 사람이 실행하는 명령, "# 확인 방법:" = 사람이 할 일·판정 기준', ...(flat.some(f => (f.src.parts || []).some(p => p.lines.some(x => x.k === 'auto'))) ? ['# "# 자동:" = 풀이 랩 채점 도구(tools/vmlab/grade.ps1)가 대신 하는 일(로그온·서버 끄기·망 옮기기). 사람은 안 봐도 됨'] : [])] : []),
       ...(deb13.length ? [`# 단, ${deb13.map(f => f.no + '번').join('·')}은 옛 데비안 환경(rsyslog 로그 파일·isc-dhcp 리스·procfs 항목)을 가정한 줄을 Debian 13.2 명령으로 바꿈 — "# Debian 13 대체" 줄 아래(${deb13[0].src.deb13Status || '실검증 전'}, data/grading_deb13.js)`] : []), ''];
     for (const f of flat) {
       const it = f.src;
@@ -1593,6 +1673,8 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     const title = `제${sec}과제_${res.seed}`;
     return {
       title, baseTask, spec: SP, flat, topo, merges, vmInfo, fixedIp, balance, graders: Object.keys(graders),
+      // 지급 파일(연결표 files, 부록에 내용이 있는 것) — CLI 패키지가 '지급 재료' 폴더로 쓰고 풀이 랩 apply.ps1이 VM에 넣는다. 리눅스 경로(/…)는 모범답안이 직접 만든다
+      files: SP ? SP.files.filter(f => !/^\//.test(f.name)).map(f => ({ name: f.name.replace(/\s*\(.*\)\s*$/, ''), text: rm(f.task, f.text) })) : [],
       taskMd: toMd(T), gradeMd: toMd(S), scriptTxt: scriptOut.join('\n'), sourceMd: O.join('\n'), solutionMd: sol ? sol.md : '', svg, topoImg, yaml: netParts.length ? NET.yaml(netParts, '2027 WSC ' + title) : '', net: netParts.length ? { links: netParts.flatMap(p => NET.linkRows(p.sel, p.name)), addrs: netParts.flatMap(p => NET.addrRows(p.sel, p.name, p.tx)) } : null,
       taskHtml: page('과제지_' + title, toHtml(T)), gradeHtml: page('채점기준표_' + title, toHtml(S)),
     };

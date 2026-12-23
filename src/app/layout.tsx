@@ -7,17 +7,17 @@ import { MobileNav, Sidebar } from "@/components/Sidebar";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SIT",
+  title: "ITNSA",
   description: "AI와 함께 공부하고, 플래시카드로 외우고, 서술형 퀴즈로 확인하는 나만의 학습 공간",
-  applicationName: "SIT",
-  appleWebApp: { capable: true, title: "SIT", statusBarStyle: "default" },
+  applicationName: "ITNSA",
+  appleWebApp: { capable: true, title: "ITNSA", statusBarStyle: "default" },
   openGraph: {
     type: "website",
-    siteName: "SIT",
-    title: "SIT",
+    siteName: "ITNSA",
+    title: "ITNSA",
     description: "AI와 함께 공부하고, 플래시카드로 외우고, 서술형 퀴즈로 확인하는 IT네트워크시스템 학습 공간",
     locale: "ko_KR",
-    images: [{ url: "/pwa-icon/512", width: 512, height: 512, alt: "SIT" }],
+    images: [{ url: "/pwa-icon/512", width: 512, height: 512, alt: "ITNSA" }],
   },
   // icons를 직접 적으면 app/icon.svg 자동 연결이 꺼지므로 탭 아이콘도 함께 적는다 (로고 = Logo.tsx의 굽이진 S 길, 예전 MySW 로고 그대로)
   icons: {

@@ -101,6 +101,16 @@ export default function StudyChat({
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  // 뒤로 가기는 예전 화면 데이터를 다시 써서 그 뒤에 나눈 대화가 안 보인다 → 들어올 때 한 번 새로 받는다
+  useEffect(() => {
+    fetch(`/api/sessions/${sessionId}`, { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ session: { messages: ChatMessage[] } }>) : null))
+      .then((d) => {
+        // 그사이 여기서 말을 더 했으면(화면이 바뀌었으면) 덮어쓰지 않는다
+        if (d && d.session.messages.length > initialMessages.length) setMessages((cur) => (cur === initialMessages ? d.session.messages : cur));
+      })
+      .catch(() => {});
+  }, [sessionId, initialMessages]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
@@ -225,7 +235,8 @@ export default function StudyChat({
     setError(null);
     setSavedNote(null);
     changeInput("");
-    const attachments = ready.map((p) => p.info!);
+    const sent = ready;
+    const attachments = sent.map((p) => p.info!);
     setPending([]);
     const userMsg: ChatMessage = {
       id: crypto.randomUUID(),
@@ -240,6 +251,7 @@ export default function StudyChat({
     const controller = new AbortController();
     abortRef.current = controller;
     let acc = "";
+    let accepted = false; // 서버가 질문을 받았는가
     try {
       const res = await fetch("/api/study", {
         method: "POST",
@@ -251,6 +263,7 @@ export default function StudyChat({
         const data = await res.json().catch(() => ({}));
         throw new Error((data as { error?: string }).error || `요청 실패 (${res.status})`);
       }
+      accepted = true;
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -284,6 +297,16 @@ export default function StudyChat({
           setMessages((m) => [...m, { id: crypto.randomUUID(), role: "assistant", content: acc + "\n\n_(중단됨)_", createdAt: new Date().toISOString() }]);
       } else {
         setError(err instanceof Error ? err.message : String(err));
+        if (!accepted) {
+          // 저장되지 않은 질문: 말풍선을 지우고 입력과 첨부를 되돌린다
+          setMessages((m) => m.filter((x) => x.id !== userMsg.id));
+          setInput((cur) => {
+            const v = cur || text;
+            if (v) saveDraft(chatKey, v);
+            return v;
+          });
+          setPending((p) => [...sent, ...p]);
+        }
       }
     } finally {
       setStreaming(null);

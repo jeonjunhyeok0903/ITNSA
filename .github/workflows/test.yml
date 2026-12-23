@@ -26,6 +26,32 @@ jobs:
         working-directory: wsc/tools
         run: npm test
 
+  # CM(명령어 암기 훈련) 원본 cm/: 채점 테스트 + 사이트가 쓰는 src/cm이 cm/src와 같은지(sync:cm 빠뜨림 방지)
+  cm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: cm/package-lock.json
+      - run: npm ci
+        working-directory: cm
+      - name: npm test (cm)
+        working-directory: cm
+        run: npm test
+      # source.json(복사한 커밋 기록)은 checkout 깊이에 따라 달라져서 비교에서 뺀다
+      - name: src/cm이 cm/src와 같은지
+        run: |
+          node scripts/sync-cm.mjs
+          if [ -n "$(git status --porcelain -- src/cm ':!src/cm/source.json')" ]; then
+            git status --short -- src/cm ':!src/cm/source.json'
+            echo "::error::src/cm이 cm/src와 다릅니다 — cm/을 커밋한 뒤 npm run sync:cm 결과도 커밋하세요"
+            exit 1
+          fi
+
   site:
     runs-on: ubuntu-latest
     timeout-minutes: 15

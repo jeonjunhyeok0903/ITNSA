@@ -16,7 +16,7 @@
   const texts = (list, has) => (list || []).map(x => Array.isArray(x) ? (x.length > 1 ? (cond(x[0], has) ? x[1] : null) : x[0]) : x).filter(x => x != null);
 
   // ── 채점 글 → 장비별 부분 [{dev, lines:[{k, t}]}] ──
-  //   k: cmd 명령 / man 직접 입력하는 명령 / out 꼭 나와야 하는 줄 / ex 보기 출력 / re 판정 정규식 / note 사람이 하는 일
+  //   k: cmd 명령 / man 직접 입력하는 명령 / out 꼭 나와야 하는 줄 / ex 보기 출력 / re 판정 정규식 / note 사람이 하는 일 / auto 랩 채점 도구만 읽는 줄(로그온·끄기·망 옮기기)
   function parseCheck(text, has) {
     const parts = []; let cur = null;
     for (let l of String(text || '').replace(/\r/g, '').split('\n')) {
@@ -25,13 +25,13 @@
       if (!l.trim()) continue;
       if (l[0] === '@') { parts.push(cur = { dev: l.slice(1).trim(), lines: [] }); continue; }
       if (!cur) parts.push(cur = { dev: '', lines: [] });
-      const m = /^(\$~|\$|>~|>|~|!)(?: (.*))?$/.exec(l);
+      const m = /^(\$~|\$|>~|>|~|!|&)(?: (.*))?$/.exec(l);
       if (!m) throw new Error('채점 글을 읽을 수 없음: ' + l);
-      cur.lines.push({ k: { $: 'cmd', '$~': 'man', '>': 'out', '>~': 'ex', '~': 're', '!': 'note' }[m[1]], t: m[2] || '' });
+      cur.lines.push({ k: { $: 'cmd', '$~': 'man', '>': 'out', '>~': 'ex', '~': 're', '!': 'note', '&': 'auto' }[m[1]], t: m[2] || '' });
     }
     return parts.filter(p => p.lines.length);
   }
-  const checkText = parts => parts.map(p => [p.dev, ...p.lines.map(x => x.t)].join('\n')).join('\n');
+  const checkText = parts => parts.map(p => [p.dev, ...p.lines.filter(x => x.k !== 'auto').map(x => x.t)].join('\n')).join('\n');
 
   const itemOk = (it, has) => (it.mods || []).every(has) && (!it.any || it.any.some(has));
   const ownerOf = (it, has) => (it.owner || []).find(has) || (it.mods || [])[0] || (it.any || []).find(has);
@@ -270,6 +270,16 @@
     }
     return trimHosts(t, new Set(ex.hosts.map(h => h.name)), on);
   }
+  //   spec.titles['0']: [[조건, 찾을 글, 바꿀 글]] = 모범답안 절 제목의 글 바꾸기(안 뽑힌 내용 이름을 제목에서 뺄 때). 찾을 글이 없으면 오류(일부러)
+  function solTitle(ex, no, title) {
+    const orig = String(title); let t = orig, hs = null, hit = false;
+    const on = n => (hs = hs || solHosts(ex)).has(n), has = x => x[0] === '@' ? on(x.slice(1)) : ex.has(x);
+    for (const f of (ex.spec.titles || {})[no] || []) {
+      if (!orig.includes(f[1])) throw new Error(`${ex.task} 연결표 titles §${no}: 없는 글 "${f[1]}" (제목 "${orig}")`); // 찾는 글은 원래 제목에서 확인(앞 규칙이 이미 지운 글이어도 오류 아님)
+      if (cond(f[0], has)) { t = t.split(f[1]).join(f[2]); hit = true; }
+    }
+    return hit ? t.replace(/\s*·(?:\s*·)+/g, ' ·').replace(/(—|:|-)\s*·\s*/, '$1 ').replace(/\s*[·—]\s*$/, '').replace(/ {2,}/g, ' ').trim() : orig;
+  }
   // "#### A, B, C — 설명"과 표 첫 칸 "| A, B |"에서 구성표에 없는 장비 이름을 뺀다(모두 없으면 그 절·줄째로)
   function trimHosts(t, all, on) {
     const out = []; let fence = false, cut = 0;
@@ -299,13 +309,14 @@
     const L = [];
     if (dev) L.push(`# 장비: ${dev}`);
     const sl = part.lines.filter(x => x.k === 'cmd').reduce((a, x) => a + [...x.t.matchAll(/\bsleep (\d+)/g)].reduce((b, m) => b + +m[1], 0), 0);
-    if (sl >= 5) L.push(`# 시간: ${sl + 40}`);
+    const slow = part.lines.some(x => x.k === 'cmd' && /\bansible-playbook\b/.test(x.t)); // 플레이북은 몇 분 걸린다(기본 20초면 중간에 끊김)
+    if (sl >= 5 || slow) L.push(`# 시간: ${Math.max(sl + 40, slow ? 600 : 0)}`);
     const byHand = part.lines.some(x => x.k === 'man' || x.k === 'note'); // 사람이 보는 부분에는 보기 출력도 적는다
     for (const x of part.lines) {
       const t = tx(x.t);
       if (x.k === 'ex') { if (byHand) L.push(`#   ${t}`); }
       else if (x.k === 'cmd') L.push(t); else if (x.k === 'man') L.push(`# 직접 입력: ${t}`); else if (x.k === 'note') L.push(`# 확인 방법: ${t}`);
-      else if (x.k === 'out') L.push(`# 기대: ${expectRe(t)}`); else if (x.k === 're') L.push(`# 기대: ${t}`);
+      else if (x.k === 'out') L.push(`# 기대: ${expectRe(t)}`); else if (x.k === 're') L.push(`# 기대: ${t}`); else if (x.k === 'auto') L.push(`# 자동: ${t}`);
     }
     if (dev && !part.lines.some(x => x.k === 'cmd')) L.push('# (사람이 확인)');
     return L;
@@ -315,9 +326,9 @@
     const b = [];
     parts.forEach(p => {
       if (p.dev) b.push({ dev: devName(p.dev) });
-      for (const x of p.lines) { if (x.k === 're') continue; const t = tx(x.t); b.push(x.k === 'cmd' || x.k === 'man' ? { t, cmd: true } : { t: x.k === 'note' ? `(${t.replace(/^\((.*)\)$/, '$1')})` : t }); }
+      for (const x of p.lines) { if (x.k === 're' || x.k === 'auto') continue; const t = tx(x.t); b.push(x.k === 'cmd' || x.k === 'man' ? { t, cmd: true } : { t: x.k === 'note' ? `(${t.replace(/^\((.*)\)$/, '$1')})` : t }); }
     });
     return b;
   }
-  return { usable, verified, pick, resolve, solBody, solBase, parseCheck, cond, closure, exam, itemsOf, hostSet, minutes, byIdOf, expectRe, scriptLines, gradeBody, shortId };
+  return { usable, verified, pick, resolve, solBody, solTitle, solBase, parseCheck, cond, closure, exam, itemsOf, hostSet, minutes, byIdOf, expectRe, scriptLines, gradeBody, shortId };
 });
