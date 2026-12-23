@@ -5,7 +5,7 @@ import { canUseWsc } from "@/lib/wsc";
 import source from "@/wsc/generator.json";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "WSC — ITNSA" };
+export const metadata: Metadata = { title: "WSC — SIT" };
 
 const GENERATOR_URL = "/api/wsc/generator";
 
