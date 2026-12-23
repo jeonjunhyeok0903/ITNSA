@@ -37,9 +37,9 @@ function AutoHost([string]$dev) {
 function AutoVmx($h) { Join-Path (Join-Path $root $h.name) "$($h.name).vmx" }
 function AutoSay([string]$m) { $report.Add("[자동] $m"); Write-Host "    $m" }
 function AutoRunning($h) { $l = (& $vmrun -T ws list 2>&1 | Out-String); return $l -match [regex]::Escape((AutoVmx $h).Replace('/', '\')) }
-# 게스트가 명령을 받을 때까지
+# 게스트가 명령을 받을 때까지 (Server Core에는 explorer.exe가 없으므로 어디에나 있는 cmd.exe로 본다)
 function AutoWait($h, [int]$sec = 600) {
-  $t0 = Get-Date; while (((Get-Date) - $t0).TotalSeconds -lt $sec) { if ((GuestOp $h @('fileExistsInGuest', (AutoVmx $h), 'C:\Windows\explorer.exe')) -match 'file exists') { return $true }; Start-Sleep 5 }
+  $t0 = Get-Date; while (((Get-Date) - $t0).TotalSeconds -lt $sec) { if ((GuestOp $h @('fileExistsInGuest', (AutoVmx $h), 'C:\Windows\System32\cmd.exe')) -match 'file exists') { return $true }; Start-Sleep 5 }
   return $false
 }
 # 관리자 스크립트 글을 그대로 실행(시간 제한·메아리 없음) → 출력
