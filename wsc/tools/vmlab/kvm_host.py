@@ -285,14 +285,15 @@ def reboot(d):
 
 
 def cmd_apply():
-    fail, ready, last = [], set(), None
+    fail, ready, last, moved = [], set(), None, set()
     for i, s in enumerate(JOB['steps'], 1):
-        if s['title'] != last: last = s['title']; say('■ ' + last)
+        if s['title'] != last: last = s['title']; say('■ ' + last); moved = set()
         h, t = s['host'], s['type']
         if t == 'manual': say('  - 수동: ' + s['text']); continue
         d = need(h)
         if h not in ready:
             put(d, '/root/.wsc-askpass', ASKPASS % q(JOB['password'])); sh(d, 'chmod 700 /root/.wsc-askpass'); ready.add(h)
+            sh(d, 'for i in /sys/class/net/ens*; do ip link set ${i##*/} up; done')  # 랩이 이름을 바꾼 NIC가 내려간 채면 GUI의 NetworkManager가 장치를 못 씀
         # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로. 답안이 .link로 이름을 붙이면 랩의 10-ensXX.link(사전순으로 앞섬)를 먼저 지움
         if s.get('text'):
             s['text'] = re.sub(r'(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0([1-9])', lambda m: mac(h, int(m.group(1)) - 1), s['text'])
@@ -300,12 +301,20 @@ def cmd_apply():
         if t == 'sh':  # 사람이 암호를 입력하는 명령은 랩이 대신 넣음
             pw = q(JOB['password'])
             s['text'] = re.sub(r'(?m)^(kdb5_ldap_util .*\bstashsrvpw\b.*)$', lambda m: "printf '%%s\\n%%s\\n%%s\\n' %s %s %s | %s" % (pw, pw, pw, m.group(1)), s['text'])
+            # 'kdb5_ldap_util … create'(여러 줄)는 마스터 키 암호를 두 번 물음
+            s['text'] = re.sub(r'(?m)^kdb5_ldap_util(?:.*\\\n)*.*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | %s" % (pw, pw, m.group(0)) if re.search(r'\bcreate\b', m.group(0)) else m.group(0), s['text'])
+            s['text'] = re.sub(r'(?m)^smbpasswd -a (\S+).*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | smbpasswd -s -a %s" % (pw, pw, m.group(1)), s['text'])
             s['text'] = re.sub(r'(?m)^kadmin -p (\S+) -q ', lambda m: 'kadmin -p %s -w %s -q ' % (m.group(1), pw), s['text'])
+        if t == 'file':  # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
+            s['text'] = re.sub(r'<([\w.-]+\.(?:key|pub)) 내용>', lambda m: sh(d, 'cat "$(find /etc /root -name %s | head -1)"' % q(m.group(1)))[1].strip(), s['text'])
         if t == 'file':
             c, o = sh(d, 'mkdir -p "$(dirname %s)" && touch %s' % (q(s['path']), q(s['path']))); put(d, s['path'], s['text']); what = '파일 ' + s['path']
         elif t == 'reboot': c, o = reboot(d); what = '재부팅'
         else:
-            c, o = sh(d, PRE + s['text'] + '\n'); what = next((x for x in s['text'].split('\n') if x.strip()), '') + ' …'
+            # 사람의 터미널처럼 같은 절 안에서는 'cd'한 폴더가 다음 블록에도 남음(절이 바뀌면 /root부터)
+            keep = ('' if h in moved else 'rm -f /root/.wsc-cwd\n') + 'cd "$(cat /root/.wsc-cwd 2>/dev/null)" 2>/dev/null || cd /root\ntrap "pwd > /root/.wsc-cwd" EXIT\n'
+            moved.add(h)
+            c, o = sh(d, PRE + keep + s['text'] + '\n'); what = next((x for x in s['text'].split('\n') if x.strip()), '') + ' …'
         say('  %s %s: %s' % ('✗' if c else '✓', h, what))
         if c:
             fail.append({'n': i, 'host': h, 'what': what, 'code': c, 'out': o[-1500:]})
