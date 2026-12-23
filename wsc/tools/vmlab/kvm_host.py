@@ -208,6 +208,16 @@ def setup_sh(h):
     return '\n'.join(s + ['touch ' + READY]) + '\n'
 
 
+# 직접 풀기(kvm.js practice): 랩이 넣은 이름·주소를 지워 설치 직후처럼. 랜카드 이름(ens33…)은 그대로 둔다
+BLANK_SH = r'''rm -f /etc/network/interfaces.d/wsc
+printf 'source /etc/network/interfaces.d/*\n\nauto lo\niface lo inet loopback\n' > /etc/network/interfaces
+for i in /sys/class/net/ens*; do i=${i##*/}; ip addr flush dev $i; ip link set $i down; done
+: > /etc/resolv.conf
+'''
+BLANK_NAME_SH = r'''hostnamectl set-hostname debian; sed -i 's/^127\.0\.1\.1.*/127.0.1.1 debian/' /etc/hosts
+'''
+
+
 def cmd_up():
     if not os.path.exists(BASE): die('랩 이미지 없음 — 먼저: node tools/vmlab/kvm.js base')
     hs = JOB['hosts']; new = [h for h in hs if not look(h['name'])]
@@ -237,6 +247,13 @@ def cmd_up():
         say('  %s %s: %s' % ('✗' if c else '✓', h['name'], o.strip()[-400:] if c else ', '.join(a for n in h['nics'] for a in (n.get('ip4') or ['DHCP']))))
         bad += bool(c); done += not c
     if bad: die('%d대 실패' % bad)
+    if JOB.get('blank'):
+        # 방금 만든 VM만 — 이미 있던 VM(풀던 것)은 지우지 않는다. GUI 장비의 NIC는 NetworkManager 몫이라 이름만
+        for h in new:
+            c, o = sh(look(h['name']), ('' if h.get('gui') else BLANK_SH) + BLANK_NAME_SH, 60)
+            if c: die('%s: 빈 상태로 만들지 못함 %s' % (h['name'], o.strip()[-200:]))
+        if new: say('✓ %d대를 설치 직후 상태로 (이름 debian · 주소 없음)' % len(new))
+        if len(new) < len(hs): say('⚠ 이미 있던 VM %d대는 지난 작업 상태 그대로입니다. 처음부터 하려면 revert(지난번도 practice였을 때) 또는 down 뒤 practice' % (len(hs) - len(new)))
     if done or any(SNAP not in look(h['name']).snapshotListNames() for h in hs): cmd_snapshot()
 
 
