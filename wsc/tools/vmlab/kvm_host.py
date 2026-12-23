@@ -305,6 +305,8 @@ def cmd_apply():
             s['text'] = re.sub(r'(?m)^kdb5_ldap_util(?:.*\\\n)*.*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | %s" % (pw, pw, m.group(0)) if re.search(r'\bcreate\b', m.group(0)) else m.group(0), s['text'])
             s['text'] = re.sub(r'(?m)^smbpasswd -a (\S+).*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | smbpasswd -s -a %s" % (pw, pw, m.group(1)), s['text'])
             s['text'] = re.sub(r'(?m)^kadmin -p (\S+) -q ', lambda m: 'kadmin -p %s -w %s -q ' % (m.group(1), pw), s['text'])
+        if t == 'file':  # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
+            s['text'] = re.sub(r'<([\w.-]+\.(?:key|pub)) 내용>', lambda m: sh(d, 'cat "$(find /etc /root -name %s | head -1)"' % q(m.group(1)))[1].strip(), s['text'])
         if t == 'file':
             c, o = sh(d, 'mkdir -p "$(dirname %s)" && touch %s' % (q(s['path']), q(s['path']))); put(d, s['path'], s['text']); what = '파일 ' + s['path']
         elif t == 'reboot': c, o = reboot(d); what = '재부팅'

@@ -70,6 +70,8 @@ function labSh(text) {
   // 'dpkg-reconfigure slapd' 대화 창에 사람이 넣는 값(주석)을 debconf에 미리 넣음 — 그대로 두면 관리자 암호가 아무 값이나 됨
   t = t.replace(/^dpkg-reconfigure slapd[ \t]*#.*?DNS 도메인 (\S+) → 조직 (\S+) → 관리자 암호 (\S+).*$/gm, (m, dom, org, pw) =>
     `printf 'slapd %s\\n' 'slapd/domain string ${dom}' 'shared/organization string ${org}' 'slapd/password1 password ${pw}' 'slapd/password2 password ${pw}' 'slapd/no_configuration boolean false' 'slapd/move_old_database boolean true' | debconf-set-selections && DEBIAN_FRONTEND=noninteractive dpkg-reconfigure slapd`);
+  // 랩에는 DVD가 없고 패키지는 로컬 저장소에서 받음
+  t = t.replace(/^apt-cdrom add.*$/gm, 'true');
   // 랩이 이미 넣어 둔 주소가 남아 있으면 'Address already assigned'로 networking이 실패함
   t = t.replace(/systemctl restart networking/g, 'for i in $(awk \'/^iface/ && $2!="lo" {print $2}\' /etc/network/interfaces); do ip addr flush dev $i scope global 2>/dev/null; done; systemctl restart networking');
   return t;
@@ -82,7 +84,9 @@ function splitReboot(x) {
   return [...(head ? [{ ...x, text: head }] : []), { host: x.host, type: 'reboot' }];
 }
 function steps(md, hosts, secs) {
-  return parse(md, hosts).filter(s => !secs || s.key === '0' || secs.includes(s.key)).flatMap(s => s.steps.flatMap(splitReboot).map(x =>
+  // 답안의 '작업 순서' 표(rank)대로 — 절은 과제 번호순이라 문서 순서로 하면 뒤 절에서 만드는 것을 앞에서 씀
+  const list = parse(md, hosts).filter(s => !secs || s.key === '0' || secs.includes(s.key)).flatMap(s => s.steps.map(x => ({ s, x }))).sort((a, b) => (a.x.rank || 0) - (b.x.rank || 0));
+  return list.flatMap(({ s, x: step }) => splitReboot(step).map(x =>
     ['sh', 'file', 'reboot', 'manual'].includes(x.type) ? { ...x, ...(x.type === 'sh' ? { text: labSh(x.text) } : {}), title: s.title } : { host: x.host, type: 'manual', title: s.title, text: `${x.type} 단계는 이 랩에서 못 함 (${x.host})` }));
 }
 module.exports = { parseGrade, judge, total, steps, findHost };
