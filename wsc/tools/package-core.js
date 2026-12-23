@@ -1455,7 +1455,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     // 요구사항 제목 → 짧은 서비스 이름("DNS 서비스" → "DNS")
     const svcName = t => String(t || '').replace(/\s*(서비스|구성|설정|구축)\s*$/g, '').replace(/\s*(서비스|구성)\s*$/g, '').trim();
     if (sec !== 4 || !topoImg) {
-      const topoOf = () => buildTopology(picks, mapped, sec === 4 ? data.hosts : hostsTx, (t, x) => sec === 4 ? x : rm(t, x), r, res.only, fixedIp && sec !== 4, SP && NETS.length ? 'net' : !!SP, t => SP && SP.S[t] ? SP.S[t].spec.hosts : (data.hosts || {})[t]);
+      const topoOf = () => buildTopology(picks, mapped, sec === 4 ? data.hosts : hostsTx, (t, x) => sec === 4 ? x : rm(t, x), r, res.only, fixedIp && sec !== 4, SP && NETS.length ? 'net' : !!SP, t => [...((SP && SP.S[t] && SP.S[t].spec.hosts) || []), ...((data.hosts || {})[t] || [])]);
       topo = topoOf();
       // VM(장비) 수 지정: 라우터·방화벽·ISP·스위치는 그대로, 덜 쓰인 서버·클라이언트를 같은 종류의 다른 장비로 합친다
       //   (이름은 RENAME, 주소는 R.exact 로 바꿔 과제지·채점지·스크립트·모범답안 전체에 같이 반영)
