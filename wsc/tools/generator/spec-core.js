@@ -16,7 +16,7 @@
   const texts = (list, has) => (list || []).map(x => Array.isArray(x) ? (x.length > 1 ? (cond(x[0], has) ? x[1] : null) : x[0]) : x).filter(x => x != null);
 
   // ── 채점 글 → 장비별 부분 [{dev, lines:[{k, t}]}] ──
-  //   k: cmd 명령 / man 직접 입력하는 명령 / out 꼭 나와야 하는 줄 / ex 보기 출력 / re 판정 정규식 / note 사람이 하는 일
+  //   k: cmd 명령 / man 직접 입력하는 명령 / out 꼭 나와야 하는 줄 / ex 보기 출력 / re 판정 정규식 / note 사람이 하는 일 / auto 랩 채점 도구만 읽는 줄(로그온·끄기·망 옮기기)
   function parseCheck(text, has) {
     const parts = []; let cur = null;
     for (let l of String(text || '').replace(/\r/g, '').split('\n')) {
@@ -25,13 +25,13 @@
       if (!l.trim()) continue;
       if (l[0] === '@') { parts.push(cur = { dev: l.slice(1).trim(), lines: [] }); continue; }
       if (!cur) parts.push(cur = { dev: '', lines: [] });
-      const m = /^(\$~|\$|>~|>|~|!)(?: (.*))?$/.exec(l);
+      const m = /^(\$~|\$|>~|>|~|!|&)(?: (.*))?$/.exec(l);
       if (!m) throw new Error('채점 글을 읽을 수 없음: ' + l);
-      cur.lines.push({ k: { $: 'cmd', '$~': 'man', '>': 'out', '>~': 'ex', '~': 're', '!': 'note' }[m[1]], t: m[2] || '' });
+      cur.lines.push({ k: { $: 'cmd', '$~': 'man', '>': 'out', '>~': 'ex', '~': 're', '!': 'note', '&': 'auto' }[m[1]], t: m[2] || '' });
     }
     return parts.filter(p => p.lines.length);
   }
-  const checkText = parts => parts.map(p => [p.dev, ...p.lines.map(x => x.t)].join('\n')).join('\n');
+  const checkText = parts => parts.map(p => [p.dev, ...p.lines.filter(x => x.k !== 'auto').map(x => x.t)].join('\n')).join('\n');
 
   const itemOk = (it, has) => (it.mods || []).every(has) && (!it.any || it.any.some(has));
   const ownerOf = (it, has) => (it.owner || []).find(has) || (it.mods || [])[0] || (it.any || []).find(has);
@@ -316,7 +316,7 @@
       const t = tx(x.t);
       if (x.k === 'ex') { if (byHand) L.push(`#   ${t}`); }
       else if (x.k === 'cmd') L.push(t); else if (x.k === 'man') L.push(`# 직접 입력: ${t}`); else if (x.k === 'note') L.push(`# 확인 방법: ${t}`);
-      else if (x.k === 'out') L.push(`# 기대: ${expectRe(t)}`); else if (x.k === 're') L.push(`# 기대: ${t}`);
+      else if (x.k === 'out') L.push(`# 기대: ${expectRe(t)}`); else if (x.k === 're') L.push(`# 기대: ${t}`); else if (x.k === 'auto') L.push(`# 자동: ${t}`);
     }
     if (dev && !part.lines.some(x => x.k === 'cmd')) L.push('# (사람이 확인)');
     return L;
@@ -326,7 +326,7 @@
     const b = [];
     parts.forEach(p => {
       if (p.dev) b.push({ dev: devName(p.dev) });
-      for (const x of p.lines) { if (x.k === 're') continue; const t = tx(x.t); b.push(x.k === 'cmd' || x.k === 'man' ? { t, cmd: true } : { t: x.k === 'note' ? `(${t.replace(/^\((.*)\)$/, '$1')})` : t }); }
+      for (const x of p.lines) { if (x.k === 're' || x.k === 'auto') continue; const t = tx(x.t); b.push(x.k === 'cmd' || x.k === 'man' ? { t, cmd: true } : { t: x.k === 'note' ? `(${t.replace(/^\((.*)\)$/, '$1')})` : t }); }
     });
     return b;
   }

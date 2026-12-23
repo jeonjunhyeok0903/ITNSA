@@ -1587,7 +1587,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     // ── 채점스크립트 ──
     const deb13 = flat.filter(f => (f.src.deb13 || []).length); // data/grading_deb13.js로 Debian 13 명령으로 바꾼 항목
     const L = [`# 2027 WSC 랜덤 조합 제${sec}과제 채점 스크립트 (seed ${res.seed})`, `# 원본 기출 채점 명령을 그대로 옮기고 주소만 새 대역으로 바꿈. 장비는 각 번호의 "# 장비:" 줄 참고`,
-      ...(SP ? ['# "# 기대:" = 그 장비 출력에 나와야 하는 값(정규식), "# 직접 입력:" = 로그 보기처럼 사람이 실행하는 명령, "# 확인 방법:" = 사람이 할 일·판정 기준'] : []),
+      ...(SP ? ['# "# 기대:" = 그 장비 출력에 나와야 하는 값(정규식), "# 직접 입력:" = 로그 보기처럼 사람이 실행하는 명령, "# 확인 방법:" = 사람이 할 일·판정 기준', ...(flat.some(f => (f.src.parts || []).some(p => p.lines.some(x => x.k === 'auto'))) ? ['# "# 자동:" = 풀이 랩 채점 도구(tools/vmlab/grade.ps1)가 대신 하는 일(로그온·서버 끄기·망 옮기기). 사람은 안 봐도 됨'] : [])] : []),
       ...(deb13.length ? [`# 단, ${deb13.map(f => f.no + '번').join('·')}은 옛 데비안 환경(rsyslog 로그 파일·isc-dhcp 리스·procfs 항목)을 가정한 줄을 Debian 13.2 명령으로 바꿈 — "# Debian 13 대체" 줄 아래(${deb13[0].src.deb13Status || '실검증 전'}, data/grading_deb13.js)`] : []), ''];
     for (const f of flat) {
       const it = f.src;

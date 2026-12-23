@@ -4,7 +4,7 @@
 //   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--skip 2021-1-m04,…(뺄 요구사항)] [--verified(답안을 VM에서 확인한 요구사항만 — 연결표가 있는 과제)] [--all-modules] [--save]
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
-//   node tools/random_task.js --block dns|web|pki --level 하|중|상 [--seed N] [--out 폴더] : 서비스×난이도 블록(tools/blocks.js와 같은 결과) → tasks/1과제/B-<서비스>-L<1~3>-<seed>/
+//   node tools/random_task.js --block dns|web|pki|mail --level 하|중|상 [--seed N] [--out 폴더] : 서비스×난이도 블록(tools/blocks.js와 같은 결과) → tasks/1과제/B-<서비스>-L<1~3>-<seed>/
 //   node tools/random_task.js --compose --level 하|중|상 [--seed N] [--out 폴더] : 복합 과제(dns·pki·web을 한 네트워크로, tools/compose.js) → tasks/1과제/C-L<1~3>-<seed>/ (상 seed 1은 VM 5대 37/37, 그 밖은 Debian 13.2 단일 장비 시험만)
 //   node tools/random_task.js --section 1 --seed 7 --package [--vms N] [--any-role] [--no-vm-fit] [--random-ip] [--no-pdf] [--out 폴더] : tasks/<N>과제/R-<seed>-v<VM>/ 에 과제지·채점기준표(md+PDF)·채점스크립트.txt·출처.md·모범답안.md(초안) 생성
 //   VM 수 맞춤이 기본: --vms 없으면 기출 최대(package-core defaultVmTarget — 1·2과제 전체 장비, 3과제 서버·PC) + 같은 역할끼리만 합침.

@@ -261,7 +261,7 @@
   </section>
 
   <section id="tab-blk" class="hidden">
-    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <b>복합 과제</b>를 고르면 세 서비스를 한 네트워크로 묶은 과제(웹은 DNS로 이름을 풀고, HTTPS 인증서는 CA가 발급)가 나옵니다. <span class="badge unv" title="단일 블록: Debian 13.2 VM 한 대에서 tools/blocks_test.js(장비를 루프백 주소로 흉내) 통과 — 병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고). 복합 과제: PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 단일 블록과 복합의 다른 난이도·seed는 여러 대 VM 랩에서 풀어 본 기록이 없고, Docker 실행도 안 함.">단일 장비 시험 통과 · 복합 상 seed 1은 VM 5대 37/37</span>
+    <div class="guide"><b>서비스 블록</b> — 서비스 하나(DNS·메일·웹·인증기관)를 난이도 하·중·상으로 낸 짧은 1과제(Linux) 연습 과제입니다. <b>복합 과제</b>를 고르면 DNS·웹·인증기관 세 서비스를 한 네트워크로 묶은 과제(웹은 DNS로 이름을 풀고, HTTPS 인증서는 CA가 발급)가 나옵니다. <span class="badge unv" title="단일 블록: Debian 13.2 VM 한 대에서 tools/blocks_test.js(장비를 루프백 주소로 흉내) 통과 — 병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고), 메일 26/26(2026-12-15). 복합 과제: PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 단일 블록과 복합의 다른 난이도·seed는 여러 대 VM 랩에서 풀어 본 기록이 없고, Docker 실행도 안 함.">단일 장비 시험 통과 · 복합 상 seed 1은 VM 5대 37/37</span>
       <div class="steps"><span>① 서비스를 고릅니다</span><span>② 난이도를 고릅니다</span><span>③ <b>블록 과제 만들기</b> → 아래에서 미리보고 내려받습니다</span></div></div>
     <div class="panel">
       <div class="field"><label>서비스</label><div class="opts" id="bkSvc" role="group" aria-label="서비스"></div></div>
@@ -272,7 +272,7 @@
       <div class="pick" id="bkPick" aria-live="polite"></div>
       <div class="actions stick"><button class="btn" id="bkGo">블록 과제 만들기</button></div>
       <div class="alerts" id="bkMsg" role="alert"></div>
-      <details class="help"><summary>명령줄로 같은 과제 만들기 · 점검 상태</summary><div>seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js) 통과. 실제 서비스 시험(tools/blocks_test.js)은 Debian 13.2 VM 한 대에서 장비를 루프백 주소로 흉내 내어 돌림 — 병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고). 복합 과제는 PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 그 밖의 난이도·seed와 단일 블록은 여러 대 VM 랩에서 풀어 본 기록이 없고, Docker에서도 돌리지 않았습니다.</div></details>
+      <details class="help"><summary>명령줄로 같은 과제 만들기 · 점검 상태</summary><div>seed가 도메인·이름·주소·경로를 정합니다(같은 seed = 같은 과제). 명령줄: <code>node tools/blocks.js --service dns --level 중 --seed 7</code> 또는 <code>node tools/random_task.js --block dns --level 중 --seed 7</code> → <code>tasks/1과제/B-DNS-L2-7/</code> (과제지·채점기준표 md, 채점스크립트.txt, 모범답안.md). 자동 점검(tools/blocks_check.js) 통과. 실제 서비스 시험(tools/blocks_test.js)은 Debian 13.2 VM 한 대에서 장비를 루프백 주소로 흉내 내어 돌림 — 병합 뒤 tools/blocks_test.js 57/57(dns 13 · web 15 · pki 15 · compose 14, 팀 보고), 메일 26/26(2026-12-15). 복합 과제는 PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 그 밖의 난이도·seed와 단일 블록은 여러 대 VM 랩에서 풀어 본 기록이 없고, Docker에서도 돌리지 않았습니다.</div></details>
     </div>
     <div class="panel pkg hidden" id="bkPkg">
       <h3><span id="bkTitle">서비스 블록 과제</span> <span class="badge unv" id="bkBadge">단일 장비 시험 통과(Debian 13.2) · VM 랩 실검증 전</span></h3>

@@ -18,6 +18,7 @@
   | compose | 13/14 | 14/14 | 14/14 |
   | 합계 | 56/57 | **57/57** | **57/57** |
 
+- 메일(2026-12-15): 위 표와 따로 PC VMware의 Debian 13.2 VM 한 대에서 seed 3개 → **26/26**(postfix 3.10.5 · dovecot 2.4.1). 학교 서버와 Docker에서는 안 돌렸다.
 - 2026-12-14 학교 서버 실행: 학교 서버(GSM SV) KVM의 Debian 13.2 VM — 공식 클라우드 이미지 20251117-2299에서 **systemd-resolved·libnss-resolve를 지운** 스냅샷(`clean-13.2-noresolved`, netinst 표준 설치처럼 고정 `/etc/resolv.conf`). node 20.19.2, BIND 9.20.30, Apache 2.4.72, OpenSSL 3.5.10. 방법은 아래와 같음(FORCE·TMPDIR·자동 시작 끔).
   - **주의**: systemd-resolved가 켜진 클라우드 이미지 그대로면 compose 11건이 실패한다(정답 9개의 웹 DNS 항목 + 오답 2개). `/etc/nsswitch.conf`가 `resolve`를 dns보다 먼저 봐서, 모범답안대로 CLI `/etc/resolv.conf`를 NS1로 바꿔도 `curl`이 그 서버로 묻지 않음(`dig`는 resolv.conf를 직접 읽어 DNS 항목은 O). Debian 13 netinst 표준 설치에는 systemd-resolved가 기본으로 없어 과제·모범답안 문제는 아님 — 시험 VM을 경기 환경처럼 맞출 것.
 
@@ -80,7 +81,18 @@ node tools/blocks_test.js 2 --service compose'
 
 실행 없이 시험이 쓸 명령만 보려면(어디서나): `node tools/blocks_test.js --dry-compose 1 상`
 
-### 셋 한 번에
+### 메일 (Postfix + Dovecot) — Docker 미실행
+
+`lo`에 10.255.39.25(MAIL)·10.255.39.200(CLI)을 붙이므로 `--cap-add NET_ADMIN`이 필요하다. 127.0.0.x를 쓰면 Postfix `mynetworks`에 들어가 "외부 중계 차단"을 시험할 수 없다.
+`/etc/postfix`·`/etc/dovecot`·`/etc/aliases`·`/etc/ssl/mail`과 과제 사용자를 지우고 다시 만든다(끝나면 설치 직후로 되돌림). 상 1회에 약 40초, seed 3개면 약 15분 걸린다.
+
+```bash
+docker run --rm --cap-add NET_ADMIN -v "$PWD":/wsc -w /wsc debian:13 bash -c '
+apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq nodejs postfix dovecot-imapd curl openssl procps iproute2 >/dev/null &&
+node tools/blocks_test.js 3 --service mail'
+```
+
+### dns·web·pki·복합 한 번에
 
 ```bash
 docker run --rm --cap-add NET_ADMIN -v "$PWD":/wsc -w /wsc debian:13 bash -c '
