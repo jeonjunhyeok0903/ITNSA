@@ -25,6 +25,11 @@ if (-not $Log) { $Log = Join-Path (Split-Path $Plan) 'apply.log' }
 
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c; Add-Content -LiteralPath $Log -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8 }
 function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
+# 재부팅: 게스트가 "다시 시작하는 중"에서 멈추면 vmrun도 끝없이 기다린다(2026-12-23 Win11) → 6분 안에 안 끝나면 강제로
+function ResetVm([string]$v) {
+  $p = Start-Process -FilePath $vmrun -ArgumentList "-T ws reset `"$v`" soft" -PassThru -WindowStyle Hidden
+  if (-not $p.WaitForExit(360000)) { Say '  … 6분째 재부팅이 안 끝나 강제로 다시 켬' 'Yellow'; VR @('reset', $v, 'hard') | Out-Null; if (-not $p.WaitForExit(20000)) { try { $p.Kill() } catch { } } }
+}
 function VmxOf($h) { Join-Path (Join-Path $root $h.name) ("{0}.vmx" -f $h.name) }
 function Acct($h) { $t = $cfg.templates.($h.template); $k = if ($t.account) { $t.account } else { $t.os }; $cfg.accounts.$k }
 function G($h, [string[]]$a) {
@@ -109,9 +114,10 @@ foreach ($s in $all) {
     'ps' {
       $f = Join-Path $tmp "$tag.ps1"
       $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
-      $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
+      $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
       if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
+      # 앞서 멈춘 적용이 게스트에서 계속 돌며 기록 파일을 잡고 있으면 이 단계가 실행되지 않고 옛 기록이 이 단계의 결과로 보인다(2026-12-23) → 위에서 먼저 끝냄
       # vmrun이 순간적으로 실패하면 단계가 실행되지 않은 채 넘어간다 → 표시가 없으면 다시 실행(실행된 것은 되풀이하지 않는다)
       for ($try = 1; $try -le 3; $try++) {
         G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
@@ -142,7 +148,7 @@ foreach ($s in $all) {
         if ((G $g @('fileExistsInGuest', $v, 'C:\Windows\Temp\wsc-reboot.txt')) -match 'exists') { Say ("  ✓ {0}: 다시 올라옴" -f $h.name) 'Green' } else { Say ("  ✗ {0}: 재부팅 후 응답 없음" -f $h.name) 'Red'; $fail++ }
         continue
       }
-      VR @('reset', $v, 'soft') | Out-Null; Start-Sleep 45
+      ResetVm $v; Start-Sleep 45
       $w = WaitGuest $h 1200; ConnectNics $h
       # DC 승격이 가끔 오류 8200으로 되돌려진다(결과 기록은 못 가져옴) → 정말 DC가 됐는지 보고 아니면 두 번까지 다시 승격
       for ($try = 1; $try -le 2 -and $w -ge 0 -and $promo[$h.name]; $try++) {
@@ -155,7 +161,7 @@ foreach ($s in $all) {
         Say ("  … {0}: 승격이 되지 않아 다시 승격 ({1})" -f $h.name, $try) 'Yellow'
         G $h @('copyFileFromHostToGuest', $v, $promo[$h.name], 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
         G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null
-        Start-Sleep 10; VR @('reset', $v, 'soft') | Out-Null; Start-Sleep 45
+        Start-Sleep 10; ResetVm $v; Start-Sleep 45
         $w = WaitGuest $h 1200; ConnectNics $h
       }
       $promo.Remove($h.name)

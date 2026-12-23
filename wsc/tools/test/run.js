@@ -289,6 +289,12 @@ for (const args of [['--json'], ['--selftest']]) {
   ok(K.findHost(h2, 'fw.worldskills.org') === h2[1] && !K.findHost(h2, 'fw') && K.findHost(h2, 'SERVER') === h2[2] && K.findHost(h2, 'SERVER.KVM') === h2[3] && K.parseGrade('# 1번\n# 장비: fw.worldskills.org\nid\n')[0].parts[0].dev === 'fw.worldskills.org', '[kvm.js] 첫 마디가 같은 장비 구분');
   ok(K.total([{ r: 'O' }, { r: 'X' }]) === 'X' && K.total([{ r: 'O' }, { r: '수동' }]) === '수동' && K.total([{ r: 'O' }, { r: '-' }]) === 'O', '[kvm.js] 번호 판정 합치기');
 }
+// 7-1b) 연결표의 & 줄(풀이 랩만 읽는 자동 확인): 채점스크립트에만 "# 자동:"으로 나가고, 사람이 보는 채점기준표에는 안 나온다
+{
+  const SC = require(path.join(ROOT, 'tools/spec-core.js')), ps = SC.parseCheck('@A\n! 로그온\n$~ whoami\n& 로그온 A d\\u1\n& $ whoami\n?m9|& ~ ^없음', () => false), id = x => x;
+  ok(SC.scriptLines(ps[0], 'A', id).filter(l => /^# 자동:/.test(l)).join('|') === '# 자동: 로그온 A d\\u1|# 자동: $ whoami', '[spec-core] & 줄 → "# 자동:"');
+  ok(!/d\\u1/.test(JSON.stringify(SC.gradeBody(ps, id, id))), '[spec-core] & 줄은 채점기준표에 안 나감');
+}
 // 7-2) 풀이 랩: 작업 순서 읽기, 스스로 재시작하거나 암호를 묻는 명령 나누기, 계획의 라우터 게이트웨이·장비별 도메인 (기출 데이터 없이도 돎)
 {
   const A = require(path.join(ROOT, 'tools/vmlab/answer.js')), F = '\x60\x60\x60';
