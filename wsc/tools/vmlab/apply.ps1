@@ -121,7 +121,7 @@ foreach ($s in $all) {
       # 사람의 터미널처럼 같은 절 안에서는 'cd'한 폴더가 다음 블록에도 남음(절이 바뀌면 /root부터)
       $keep = $(if ($moved[$h.name]) { '' } else { "rm -f /root/.wsc-cwd`n" }) + "cd `"`$(cat /root/.wsc-cwd 2>/dev/null)`" 2>/dev/null || cd /root`ntrap 'pwd > /root/.wsc-cwd' EXIT`n"; $moved[$h.name] = 1
       $f = Join-Path $tmp "$tag.sh"
-      [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force`numask 022; cd /root; exec < /dev/null`n[ -x `$SSH_ASKPASS ] || { printf '#!/bin/sh\ncase `"`$1`" in *yes/no*) echo yes;; *) echo `"%s`";; esac\n' '$($cfg.accounts.linux.password)' > `$SSH_ASKPASS; chmod 700 `$SSH_ASKPASS; }`nset -e`n$keep" + ($s.text -replace "`r", '') + "`n", $utf8)
+      [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force`numask 022; cd /root; exec < /dev/null`n[ -x `$SSH_ASKPASS ] || { printf '#!/bin/sh\ncase `"`$1`" in *yes/no*) echo yes;; *) echo `"%s`";; esac\n' '$($cfg.accounts.linux.password)' > `$SSH_ASKPASS; chmod 700 `$SSH_ASKPASS; }`nset -e`ncrontab() { if [ `"`$*`" = -l ]; then command crontab -l || :; else command crontab `"`$@`"; fi; }   # 표가 비어 있을 때의 crontab -l 실패로 단계를 끊지 않는다(사람의 터미널과 같게)`n$keep" + ($s.text -replace "`r", '') + "`n", $utf8)
       G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-step.sh') | Out-Null
       $r = G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-step.sh')
       $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null
@@ -134,15 +134,17 @@ foreach ($s in $all) {
       $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
       $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
-      if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
+      $adds = -not $vmn -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)'; if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
       # 앞서 멈춘 적용이 게스트에서 계속 돌며 기록 파일을 잡고 있으면 이 단계가 실행되지 않고 옛 기록이 이 단계의 결과로 보인다(2026-12-23) → 위에서 먼저 끝냄
       # vmrun이 순간적으로 실패하면 단계가 실행되지 않은 채 넘어간다 → 표시가 없으면 다시 실행(실행된 것은 되풀이하지 않는다)
       for ($try = 1; $try -le 3; $try++) {
         G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
         if ($vmn) { NestedRun $g $v $vmn 'C:\Windows\Temp\wsc-step.ps1' 'C:\Windows\Temp\wsc-step.log' }
         else { G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null }   # -NonInteractive: 입력·확인 창을 기다리며 멈추는 대신 오류로 끝남
-        $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
-        if ($vmn -or $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { break }
+        $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue
+        if ($adds) { break }   # 승격 직후에는 계정이 바뀌는 중이라 로그온마다 90초씩 걸리다 실패한다 → 결과는 재부팅 뒤에 읽는다
+        G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+        if ($vmn) { break }
         $idf = Join-Path $tmp 'step.id'; Remove-Item -LiteralPath $idf -Force -ErrorAction SilentlyContinue
         if (-not (Test-Path $lf)) { Start-Sleep 15; WaitGuest $g 300 | Out-Null }
         G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.id', $idf) | Out-Null
@@ -153,8 +155,8 @@ foreach ($s in $all) {
       }
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
-      if (-not (Test-Path $lf)) { Start-Sleep 10; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null; if (Test-Path $lf) { $txt = Get-Content -Raw -Encoding UTF8 $lf } }
-      if (-not (Test-Path $lf) -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { Say ("  △ {0}: {1} … (승격 직후라 계정이 바뀌어 결과 회수 못 함 — 재부팅 뒤 단계에서 확인)" -f $h.name, $first) 'Yellow' }
+      if (-not $adds -and -not (Test-Path $lf)) { Start-Sleep 10; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null; if (Test-Path $lf) { $txt = Get-Content -Raw -Encoding UTF8 $lf } }
+      if (-not (Test-Path $lf) -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { Say ("  △ {0}: {1} … (승격 — 결과는 재부팅 뒤에 확인)" -f $h.name, $first) 'Yellow' }
       elseif (-not (Test-Path $lf)) { Say ("  ✗ {0}: {1} … (실행 결과 회수 실패)" -f $h.name, $first) 'Red'; $fail++ }
       elseif ($txt -match 'WSC-ERRORS') { Say ("  △ {0}: {1} … (오류 메시지 있음 — {2})" -f $h.name, $first, (Split-Path $lf -Leaf)) 'Yellow'; ($txt -split "`n" | Where-Object { $_ -match '^\s{2}\S' } | Select-Object -First 3) | ForEach-Object { Say "      $_" 'DarkGray' } }
       else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
@@ -181,6 +183,11 @@ foreach ($s in $all) {
         G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null
         Start-Sleep 10; ResetVm $v; Start-Sleep 45
         $w = WaitGuest $h 1200; ConnectNics $h
+      }
+      if ($w -ge 0 -and $promo[$h.name]) {   # 승격 단계가 남긴 기록
+        $lf = Join-Path $tmp "$tag.$($h.name).promo.log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+        $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
+        if ($txt -match 'WSC-ERRORS') { Say ("  △ {0}: 승격 기록에 오류 메시지 있음 — {1}" -f $h.name, (Split-Path $lf -Leaf)) 'Yellow'; ($txt -split "`n" | Where-Object { $_ -match '^\s{2}\S' } | Select-Object -First 3) | ForEach-Object { Say "      $($_.Trim())" 'DarkGray' } }
       }
       $promo.Remove($h.name)
       if ($w -lt 0) { Say ("  ✗ {0}: 재부팅 후 응답 없음" -f $h.name) 'Red'; $fail++ } else { Say ("  ✓ {0}: 다시 올라옴" -f $h.name) 'Green'; GrowCpu $h $v }

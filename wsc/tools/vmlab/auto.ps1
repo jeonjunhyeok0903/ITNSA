@@ -97,7 +97,8 @@ $vals = @(@($wl, 'AutoAdminLogon'), @($wl, 'DefaultUserName'), @($wl, 'DefaultDo
 function AutoLogon($b, $h, $undo) {
   $d, $u = $b.arg -split '\\', 2; if (-not $u) { $u = $d; $d = '.' }
   $v = AutoVmx $h; $pw = $cfg.accounts.windows.password
-  $usr = "Start-Sleep 25`r`n" + (WinScript $b.cmds $b.tmo 'C:\ProgramData\wsc-auto\user.out') + "`r`n'done' | Set-Content C:\ProgramData\wsc-auto\user.done"
+  # Run(시작 프로그램)과 예약 작업 가운데 먼저 뜬 쪽만 실행
+  $usr = "if (Test-Path C:\ProgramData\wsc-auto\user.lock) { exit }; 'x' | Set-Content C:\ProgramData\wsc-auto\user.lock`r`nStart-Sleep 25`r`n" + (WinScript $b.cmds $b.tmo 'C:\ProgramData\wsc-auto\user.out') + "`r`n'done' | Set-Content C:\ProgramData\wsc-auto\user.done"
   $f = Join-Path $Out '_autouser.ps1'; [IO.File]::WriteAllText($f, $usr, (New-Object Text.UTF8Encoding $true))
   $prep = $autoKeep + @"
 
@@ -111,6 +112,9 @@ Set-ItemProperty `$wl AutoAdminLogon '1'; Set-ItemProperty `$wl DefaultUserName 
 Set-ItemProperty `$sy legalnoticecaption ''; Set-ItemProperty `$sy legalnoticetext ''
 Set-ItemProperty `$oo DisablePrivacyExperience 1 -Type DWord
 Set-ItemProperty `$run wsc-auto 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\wsc-auto\user.ps1'
+# Run은 탐색기가 띄우므로 'powershell 실행 안 함' 정책이 있는 사용자는 막힌다 → 로그온 1분 뒤 예약 작업으로도 띄운다
+`$tr = New-ScheduledTaskTrigger -AtLogOn; `$tr.Delay = 'PT60S'
+Register-ScheduledTask wsc-auto -Force -Trigger `$tr -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545') -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) -Action (New-ScheduledTaskAction -Execute powershell.exe -Argument '-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\wsc-auto\user.ps1') | Out-Null
 'PREP=OK'
 "@ + "`r`n" + $autoSvcAsk
   if (-not (AutoWait $h)) { return $null }
@@ -131,6 +135,7 @@ Set-ItemProperty `$run wsc-auto 'powershell.exe -NoProfile -WindowStyle Hidden -
 $autoUnlogon = $autoKeep + @'
 
 if (Test-Path "$dir\keep.xml") { foreach ($x in @(Import-Clixml "$dir\keep.xml")) { if ($x.has) { Set-ItemProperty $x.k $x.n $x.v -Type $x.t } else { Remove-ItemProperty $x.k $x.n -ErrorAction Ignore } } }
+Unregister-ScheduledTask wsc-auto -Confirm:$false -ErrorAction Ignore
 Remove-Item $dir -Recurse -Force -ErrorAction Ignore
 'UNDO=OK'
 '@
@@ -161,9 +166,11 @@ function RunAuto($no, [string[]]$lines) {
     $h = $x.h; $what = "$($b.dev)" + $(if ($b.arg) { " $($b.arg)" })
     if (($x.lin -or $x.cml) -and $b.op -ne 'run') { return (& $fail "$what 은(는) '장비' 줄만 자동으로 함") }
     if ($b.cmds -match 'wsc-ff\.py') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'firefox-open.py'), '/root/wsc-ff.py') | Out-Null }   # Firefox로 열어 인증서 경고를 보는 도구
+    if ($b.cmds -match 'wsc-chat\.py') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'xmpp-chat.py'), '/root/wsc-chat.py') | Out-Null }   # 채팅(XMPP)으로 로그인해 주고받는 도구
     if ($b.cmds -match 'wsc-vpn\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'vpn-eap.ps1'), 'C:\Windows\Temp\wsc-vpn.ps1') | Out-Null }   # VPN에 화면 없이 붙는 도구
     if ($b.cmds -match 'wsc-1x\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'dot1x-login.ps1'), 'C:\Windows\Temp\wsc-1x.ps1') | Out-Null }   # 유선 802.1X 사용자를 바꾸는 도구
     if ($b.cmds -match 'wsc-web\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'web-login.ps1'), 'C:\ProgramData\wsc-web.ps1') | Out-Null }   # 브라우저 대신 접속·로그인하는 도구(일반 사용자도 읽게 ProgramData에)
+    if ($b.cmds -match 'wsc-ui\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'ui-run.ps1'), 'C:\ProgramData\wsc-ui.ps1') | Out-Null }   # 로그온한 화면에서 프로그램이 정책에 막히는지 보는 도구
     if ($b.cmds -match 'wsc-pxe\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'pxe-boot.ps1'), 'C:\ProgramData\wsc-pxe.ps1') | Out-Null }   # 네트워크 부팅으로 설치 화면까지 가는 도구
     switch ($b.op) {
       'off' { AutoSay "$what 끄기"; $undo.off[$b.dev] = $x; if (-not (AutoPower $h $x.vmn $false)) { return (& $fail "$what 끄지 못함") }; return }

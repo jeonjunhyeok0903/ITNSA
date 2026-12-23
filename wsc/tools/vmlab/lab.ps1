@@ -5,6 +5,7 @@
 #   -Level 3 : 2 + <계획 폴더>\apply\<장비>.sh|.ps1 실행 (모범답안 일부 적용)
 #   -NoSnapshot : 스냅샷 생략   -SnapshotOnly : '풀이 시작' 스냅샷만 새로 찍기(있으면 지우고)
 #   -NoMemFile : VM 메모리를 디스크 파일(.vmem)로 만들지 않는다 — PC 메모리가 넉넉하고 디스크가 모자랄 때
+#   -LinuxMB 1024 : 화면 없는 리눅스 VM의 메모리(MB) — PC 메모리가 모자랄 때. 안 쓰면 템플릿 값
 #   -Stop    : 이 과제 VM 모두 끄기      -Destroy : 이 과제 VM 모두 삭제(복제본만, 템플릿은 그대로)
 param(
   [Parameter(Mandatory = $true)][string]$Plan,
@@ -18,6 +19,7 @@ param(
   [switch]$NoSnapshot,
   [switch]$SnapshotOnly,
   [switch]$NoMemFile,
+  [int]$LinuxMB = 0,
   [int]$BootTimeout = 1200
 )
 $ErrorActionPreference = 'Continue'
@@ -222,6 +224,7 @@ foreach ($h in $hosts) {
       $L = @($L | Where-Object { $_ -notmatch '^floppy0\.' -and $_ -notmatch '^vmx\.onpoweron\d+\.' })
       $L += 'floppy0.present = "TRUE"'; $L += 'floppy0.fileType = "file"'; $L += 'floppy0.fileName = "unattend.flp"'; $L += 'floppy0.startConnected = "TRUE"'
     }
+    if ($LinuxMB -and $h.template -eq 'debian-cli') { $L = @($L | Where-Object { $_ -notmatch '^memsize' }); $L += "memsize = `"$LinuxMB`"" }
     if ($NoMemFile) { $L = @($L | Where-Object { $_ -notmatch '^mainMem\.useNamedFile' }); $L += 'mainMem.useNamedFile = "FALSE"' }
     [IO.File]::WriteAllLines($v, $L, $utf8)
     Log ("{0}: cloned from {1} (NIC {2}{3})" -f $h.name, $h.template, $h.nics.Count, $(if ([int]$h.disks) { ", disk +$($h.disks)" } else { '' }))
@@ -345,9 +348,10 @@ foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts |
     if ($Level -ge 3) { $ap = Join-Path $planDir "apply\$($h.name).sh"; if (Test-Path $ap) { GuestOp $h @('copyFileFromHostToGuest', $v, $ap, '/root/wsc-apply.sh') | Out-Null; GuestOp $h @('runScriptInGuest', $v, '/bin/bash', 'bash /root/wsc-apply.sh > /root/wsc-apply.log 2>&1') | Out-Null; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-apply.log', (Join-Path $tmp "$($h.name).apply.log")) | Out-Null; Log ("{0}: apply script done" -f $h.name) } }
   } else {
     $f = Join-Path $tmp "$($h.name).ps1"; [IO.File]::WriteAllText($f, (WinScript $h), (New-Object Text.UTF8Encoding $true))
-    GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-setup.ps1') | Out-Null
     # 첫 로그온 직후엔 PowerShell이 바로 실패하기도 한다 → cmd로 감싸 출력 저장, 완료 파일 볼 때까지 3번
+    #   파일 넣기도 같이 다시 한다 — vmrun이 켜져 있는 VM을 'not powered on'이라며 거절하면 파일이 안 들어간 채 3번 헛돈다(2026-12-23)
     for ($try = 1; $try -le 3; $try++) {
+      GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-setup.ps1') | Out-Null
       GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-setup.ps1 > C:\Windows\Temp\wsc-setup.out 2>&1') | Out-Null
       if ((GuestOp $h @('fileExistsInGuest', $v, 'C:\Windows\Temp\wsc.done')) -match 'exists') { break }
       Start-Sleep 30

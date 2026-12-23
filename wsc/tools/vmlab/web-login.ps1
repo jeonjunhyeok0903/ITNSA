@@ -3,11 +3,12 @@
 #   wsc-web.ps1 <주소> -User 도메인\사용자 -Pw 암호   AD FS 로그인 창이 나오면 그 사용자로 로그인하고 끝까지 따라간다
 #   wsc-web.ps1 <주소> -CertIssuer <정규식>          로그온한 사용자의 개인 인증서(발급자가 맞는 것)로 접속 — 자동 발급을 100초까지 기다린다
 #   wsc-web.ps1 <…/RDWeb> -User … -Pw … [-Rdp <아이콘 이름>]   RD 웹 로그인 창이면 로그인하고 아이콘을 읽는다. -Rdp면 그 아이콘을 원격 데스크톱으로 연다(로그온한 사용자의 화면에서만 됨)
+#   wsc-web.ps1 <…/RDWeb> … -Rdp <아이콘 이름> -Accept    연결할 때 인증서 경고가 떠도 '예'를 누른다(채점 문장이 "연결 창이 뜨면 연결"일 때)
 #   wsc-web.ps1 -Remove                             -Rdp로 연 창과 남긴 설정을 치운다
-#   출력: APP=<아이콘 이름>  RDP=<연결 파일이 가리키는 서버> SIGN=<서명한 인증서를 믿는지> CERT=<그 서버의 인증서를 믿는지>  CONN=<실제로 붙은 컴퓨터 주소>
+#   출력: APP=<아이콘 이름>  RDP=<연결 파일이 가리키는 서버> SIGN=<서명한 인증서를 믿는지> CERT=<그 서버의 인증서를 믿는지>  CONN=<실제로 붙은 컴퓨터 주소>  · RemoteApp이면 CONN=<원격 프로그램 창의 제목>
 #   출력: LOGIN=<로그인 창 주소>  WEB=<상태 코드> <본문 글>  ISSUER=<서버 인증서 발급자>  · 인증서 경고가 날 상황이면 WEB=NO <까닭>
 #   서버 인증서 검사는 끄지 않는다(브라우저의 인증서 경고와 같은 뜻으로 실패해야 하므로)
-param([string]$Url, [string]$User, [string]$Pw, [string]$CertIssuer, [string]$Rdp, [switch]$Remove)
+param([string]$Url, [string]$User, [string]$Pw, [string]$CertIssuer, [string]$Rdp, [switch]$Accept, [switch]$Remove)
 $rdKey = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services'
 if ($Remove) { Get-Process mstsc -ErrorAction Ignore | Stop-Process -Force; Remove-ItemProperty $rdKey TrustedCertThumbprints -ErrorAction Ignore; 'REMOVE=OK'; return }
 $ProgressPreference = 'SilentlyContinue'
@@ -49,6 +50,12 @@ function RdpYes {
   }
   return $false
 }
+# 원격 프로그램(RemoteApp)의 창 제목 — mstsc가 만든 RAIL_WINDOW
+function RailTitle {
+  foreach ($w in [Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [Windows.Automation.Condition]::TrueCondition)) {
+    if ($w.Current.ClassName -like 'RAIL_WINDOW*' -and $w.Current.Name) { return $w.Current.Name }
+  }
+}
 # RD 웹 아이콘 열기: 연결 파일을 받아 로그온 정보를 넣고 mstsc로 연다. 브라우저에서 아이콘을 누르고 "연결"을 누르는 것과 같다
 function Rdp($r, $app) {
   if (-not $app) { "CONN=NO '$Rdp' 아이콘 없음"; return }
@@ -64,9 +71,14 @@ function Rdp($r, $app) {
   Add-Type -Namespace Wsc -Name Win -MemberDefinition '[DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);'
   cmdkey "/generic:TERMSRV/$srv" "/user:$User" "/pass:$Pw" | Out-Null
   $own = @([Net.Dns]::GetHostAddresses($srv) | ForEach-Object { "$_" }); Get-Process mstsc -ErrorAction Ignore | Stop-Process -Force
-  Start-Process mstsc.exe "`"$f`""; $last = ''; $n = 0
+  Start-Process mstsc.exe "`"$f`""; $last = ''; $n = 0; $yes = $Accept -or $cert -eq 'OK'
+  if ($t -match '(?m)^remoteapplicationmode:i:1') {
+    for ($i = 0; $i -lt 60 -and -not ($last = RailTitle); $i++) { Start-Sleep 3; if ($yes) { [void](RdpYes) } }
+    if ($last) { "CONN=$last" } else { "CONN=NO 원격 프로그램 창이 뜨지 않음" + $($w = Get-Process mstsc -ErrorAction Ignore | Select-Object -First 1; if ($w) { " (창: $($w.MainWindowTitle))" } else { ' (원격 데스크톱이 닫힘)' }) }
+    cmdkey "/delete:TERMSRV/$srv" | Out-Null; Remove-Item $f -ErrorAction Ignore; return
+  }
   for ($i = 0; $i -lt 60 -and $n -lt 5; $i++) {   # 연결 브로커가 넘겨준 컴퓨터에 15초 넘게 붙어 있으면 접속된 것
-    Start-Sleep 3; if ($cert -eq 'OK' -and -not $last -and (RdpYes)) { continue }; $ip = "$(Get-NetTCPConnection -State Established -RemotePort 3389 -ErrorAction Ignore | Where-Object { $own -notcontains $_.RemoteAddress } | Select-Object -First 1 -ExpandProperty RemoteAddress)"
+    Start-Sleep 3; if ($yes -and -not $last -and (RdpYes)) { continue }; $ip = "$(Get-NetTCPConnection -State Established -RemotePort 3389 -ErrorAction Ignore | Where-Object { $own -notcontains $_.RemoteAddress } | Select-Object -First 1 -ExpandProperty RemoteAddress)"
     if ($ip -and $ip -eq $last) { $n++ } else { $n = 0 }; $last = $ip
   }
   $(if ($n -ge 5) { "CONN=$last" } else { "CONN=NO 가상 데스크톱에 붙지 못함" + $($w = Get-Process mstsc -ErrorAction Ignore | Select-Object -First 1; if ($w) { " (창: $($w.MainWindowTitle))" } else { ' (원격 데스크톱이 닫힘)' }) }); cmdkey "/delete:TERMSRV/$srv" | Out-Null; Remove-Item $f -ErrorAction Ignore

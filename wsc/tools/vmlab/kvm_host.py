@@ -285,7 +285,9 @@ def cmd_revert():
 # scp·ssh가 사람에게 묻는 것(처음 접속 yes, 암호)에 과제 공통 암호로 답한다 — 모범답안 명령은 그대로
 ASKPASS = '#!/bin/sh\ncase "$1" in *yes/no*) echo yes;; *) echo %s;; esac\n'
 PRE = ('export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin '
-       'SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force\ncd /root\nset -e\n')
+       'SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force\ncd /root\nset -e\n'
+       # 표가 비어 있을 때의 crontab -l 실패로 단계를 끊지 않는다(사람의 터미널과 같게)
+       'crontab() { if [ "$*" = -l ]; then command crontab -l || :; else command crontab "$@"; fi; }\n')
 BOOT = 'cat /proc/sys/kernel/random/boot_id'
 
 
