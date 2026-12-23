@@ -107,39 +107,60 @@
   input:focus-visible { outline:none; }
   .hint { color:var(--muted); font-size:13px; }
   @media (max-width:640px) { main { padding:14px 12px 50px; } header { padding:10px 12px 8px; } .panel { padding:16px 14px; } nav { margin-left:0; width:100%; overflow-x:auto; scrollbar-width:none; } nav button { flex:none; padding:8px 10px; } th:nth-child(3), td:nth-child(3) { display:none; } .actions.stick { padding-bottom:12px; margin-bottom:-16px; border-radius:0 0 16px 16px; } .actions.stick .meta { display:none; } }
+  /* 대회 과제 탭: 한 줄 설명 · 생성 줄 · 접는 설정 */
+  .lead { margin:0 0 14px; color:var(--muted); font-size:14px; line-height:1.6; }
+  .lead b { color:var(--ink); font-weight:600; }
+  .gorow { display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; margin-top:18px; }
+  .btn.big { font-size:15px; padding:12px 26px; }
+  .gorow .seed { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+  .gorow .seed input { width:120px; }
+  details.adv { margin-top:16px; border-top:1px solid var(--line); padding-top:12px; }
+  details.adv > summary { cursor:pointer; font-weight:600; font-size:13px; }
+  details.adv > summary .hint { font-weight:400; margin-left:6px; }
+  details.adv h4 { margin:18px 0 8px; font-size:12px; color:var(--muted); font-weight:600; }
+  details.adv h4 + .hint { margin:-4px 0 8px; }
   .pick { margin-top:12px; padding:10px 14px; border-radius:12px; background:var(--card-2); font-size:13px; }
 </style>
 </head>
 <body>
 <header>
   <div><h1>ITNSA · WSC 랜덤 과제 생성기</h1><div class="sub" id="built"></div></div>
-  <nav><button data-tab="gen" class="on">대회 과제 (기출 섞기)</button><button data-tab="prac">학습용 실습</button><button data-tab="blk">서비스 블록</button><button data-tab="sum">과제별 요약</button></nav>
+  <nav><button data-tab="gen" class="on">대회 과제</button><button data-tab="prac">학습용 실습</button><button data-tab="blk">서비스 블록</button><button data-tab="sum">과제별 요약</button></nav>
 </header>
 <main>
   <section id="tab-gen">
-    <div class="guide"><b>대회 과제(기출 섞기)</b> — 기출(기본 2020~2025, 연도에서 2018·2019도 켤 수 있음)의 요구사항을 섞어 4시간짜리 대회 과제 한 벌(과제지·채점기준표·채점스크립트·모범답안 초안)을 만듭니다.
-      <div class="steps"><span>① 과제(섹션)를 고릅니다</span><span>② <b>랜덤 과제 생성</b>을 누릅니다 — 나머지는 기본값 그대로 두어도 됩니다</span><span>③ 아래 <b>출제 패키지</b>에서 미리보고 내려받습니다</span></div></div>
+    <p class="lead">기출 요구사항을 섞어 <b>과제지 · 채점기준표 · 채점스크립트 · 모범답안</b> 한 벌을 만듭니다. 기본값 그대로 <b>랜덤 과제 생성</b>만 눌러도 됩니다.</p>
     <div class="panel">
       <div class="row">
-        <div class="field"><label>과제(섹션)</label><div class="chips" id="sections"></div></div>
+        <div class="field"><label>과제</label><div class="chips" id="sections"></div></div>
         <div class="field"><label>연도 (여러 개 선택)</label><div class="chips" id="years"></div></div>
-      </div>
-      <div class="row" style="margin-top:14px">
-        <div class="field"><label for="count">모듈 수 (비우면 경기시간에 맞춤)</label><input type="number" id="count" min="3" max="20" placeholder="자동"></div>
-        <div class="field"><label for="maxTasks">섞을 기출 수(최대)</label><input type="number" id="maxTasks" min="1" max="6"></div>
-        <div class="field"><label for="seed">seed (비우면 랜덤)</label><input type="text" id="seed" placeholder="예: 2027"></div>
-        <div class="field"><label>핵심 서비스 포함</label><div class="chips"><button type="button" class="chip on" id="core" aria-pressed="true">매년 나온 핵심 분류 반드시 포함</button></div></div>
-      </div>
-      <div class="row" style="margin-top:14px">
-        <div class="field"><label for="vms">VM(장비) 수 (비우면 기출 최대)</label><input type="number" id="vms" min="1" max="30" placeholder="자동"></div>
-        <div class="field"><label>VM 수 맞춤</label><div class="chips"><button type="button" class="chip on" id="vmFit" aria-pressed="true">켬 (같은 역할끼리만 합침)</button></div></div>
         <div class="field" id="verBox"><label>모범답안 확인</label><div class="chips"><button type="button" class="chip" id="verOnly" aria-pressed="false">모두 (VM에서 안 돌려 본 답안도 포함)</button></div></div>
-        <div class="field"><label>IP 대역</label><div class="chips"><button type="button" class="chip on" id="fixIp" aria-pressed="true">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</button></div></div>
       </div>
-      <details class="help"><summary>VM 수 맞춤·IP 대역이 뭔가요?</summary><div>기본으로 VM 수를 기출 최대 대수(1·2과제 전체 장비, 3과제 서버·PC)에 맞춰, 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 장비는 같은 역할끼리만 합침, 4과제는 맞춤 없음). 칩을 끄면 맞춤 없이 뽑습니다. 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></details>
-      <div class="field" style="margin-top:14px"><label>분류 (누를 때마다 포함 → ★ 집중 = 연습하고 싶은 분류를 먼저 담음 → 회색 취소선 = 제외)</label><div class="chips" id="cats"></div></div>
-      <div class="actions stick"><button class="btn" id="go">랜덤 과제 생성</button><span class="meta" style="margin:0;align-self:center">같은 seed = 같은 과제. seed를 비우면 매번 다른 과제가 나옵니다.</span></div>
+      <div class="gorow">
+        <button class="btn big" id="go">랜덤 과제 생성</button>
+        <label class="seed" for="seed">seed <input type="text" id="seed" placeholder="비우면 랜덤"></label>
+        <span class="hint">같은 seed = 같은 과제</span>
+      </div>
       <div class="alerts" id="genMsg" role="alert"></div>
+      <details class="adv" id="adv">
+        <summary>자세한 설정 <span class="hint">모듈 수 · 분류 · VM 수 · IP 대역</span></summary>
+        <h4>과제 구성</h4>
+        <div class="row">
+          <div class="field"><label for="count">모듈 수 (비우면 경기시간에 맞춤)</label><input type="number" id="count" min="3" max="20" placeholder="자동"></div>
+          <div class="field"><label for="maxTasks">섞을 기출 수(최대)</label><input type="number" id="maxTasks" min="1" max="6"></div>
+          <div class="field"><label>핵심 서비스</label><div class="chips"><button type="button" class="chip on" id="core" aria-pressed="true">매년 나온 핵심 분류 반드시 포함</button></div></div>
+        </div>
+        <h4>분류</h4>
+        <div class="hint">누를 때마다 포함 → ★ 집중(먼저 담음) → 제외(취소선)</div>
+        <div class="chips" id="cats"></div>
+        <h4>장비와 주소</h4>
+        <div class="row">
+          <div class="field"><label for="vms">VM(장비) 수 (비우면 기출 최대)</label><input type="number" id="vms" min="1" max="30" placeholder="자동"></div>
+          <div class="field"><label>VM 수 맞춤</label><div class="chips"><button type="button" class="chip on" id="vmFit" aria-pressed="true">켬 (같은 역할끼리만 합침)</button></div></div>
+          <div class="field"><label>IP 대역</label><div class="chips"><button type="button" class="chip on" id="fixIp" aria-pressed="true">고정 (사설 10.10→10.20…, 공인 211.100→211.110…)</button></div></div>
+        </div>
+        <details class="help"><summary>VM 수 맞춤·IP 대역이 뭔가요?</summary><div>기본으로 VM 수를 기출 최대 대수(1·2과제 전체 장비, 3과제 서버·PC)에 맞춰, 그 대수 안의 장비만 쓰는 기출 요구사항을 골라 뽑습니다(사이트 간 VPN은 라우터 2대 확보, 남는 장비는 같은 역할끼리만 합침, 4과제는 맞춤 없음). 칩을 끄면 맞춤 없이 뽑습니다. 대수가 적으면 담을 수 있는 요구사항도 줄어듭니다. 바꾸면 같은 seed로 다시 뽑습니다.</div></details>
+      </details>
     </div>
     <div class="panel pkg hidden" id="pkg">
       <h3>출제 패키지 — 과제지 · 채점기준표 · 채점스크립트 · 모범답안(초안)</h3>
@@ -148,9 +169,9 @@
       <div class="actions bar">
         <div class="g"><span class="grp">내려받기</span>
           <button class="btn" id="pTask">과제지 PDF</button>
-          <button class="btn" id="pGrade">채점기준표 PDF</button>
-          <button class="btn" id="pScript">채점스크립트 .txt</button>
-          <button class="btn" id="pSol">모범답안(초안) .md</button>
+          <button class="btn ghost" id="pGrade">채점기준표 PDF</button>
+          <button class="btn ghost" id="pScript">채점스크립트 .txt</button>
+          <button class="btn ghost" id="pSol">모범답안(초안) .md</button>
         </div>
         <div class="g"><span class="grp">원본(md)</span>
           <button class="btn ghost small" id="mTask">과제지.md</button>
@@ -175,7 +196,7 @@
       <div class="alerts" id="resAlerts"></div>
       <table><thead><tr><th>#</th><th>분류</th><th>출처</th><th>모듈 (클릭하면 원문)</th><th></th></tr></thead><tbody id="resBody"></tbody></table>
       <div class="actions">
-        <button class="btn" id="copyReq">Claude 요청문 복사</button>
+        <button class="btn ghost" id="copyReq">Claude 요청문 복사</button>
         <button class="btn ghost" id="copyMd">레시피(Markdown) 복사</button>
         <button class="btn ghost" id="dlMd">레시피 .md 저장</button>
       </div>
@@ -390,6 +411,8 @@
   $('vmFit').onclick = () => { st.vmFit = !st.vmFit; $('vmFit').classList.toggle('on', st.vmFit); $('vmFit').textContent = st.vmFit ? '켬 (같은 역할끼리만 합침)' : '끔 (맞춤 없음)'; vmHint(); if (st.res) gen(String(st.res.seed).replace('*', '')); };
   countHint(); $('maxTasks').value = G.DEFAULT_MAX_TASKS[1];
   drawSections(); drawYears(); drawCats(); vmHint();
+  try { $('adv').open = localStorage.getItem('wsc:adv') === '1'; } catch (e) { /* 저장소를 못 쓰면 접힌 채 */ }
+  $('adv').ontoggle = () => { try { localStorage.setItem('wsc:adv', $('adv').open ? '1' : '0'); } catch (e) { /* 무시 */ } };
 
   function render() {
     const r = st.res;
@@ -440,9 +463,7 @@
     const vy = pk.spec ? pk.spec.verify : null, vn = vy ? vy.filter(v => !v.ok) : [];
     if (vy) $('pkgMeta').innerHTML += `<br>모범답안을 실제 VM에서 확인한 요구사항 ${vy.length - vn.length}/${vy.length}개` + (vn.length ? ` <span class="warn">· 아직 VM에서 안 돌려 본 답안: ${vn.map(v => esc(v.task + ' ' + v.title)).join(', ')} — 답안·채점이 틀릴 수 있음</span>` : '');
     if (st.ver && !vy) $('pkgMeta').innerHTML += ' <span class="warn">· "실제 VM에서 확인된 답안만"은 아직 1과제(2020~2025)에만 적용됩니다</span>';
-    const anyWarn = $('pkgMeta').querySelector('.warn');
-    liftWarn($('pkgMeta'), $('pkgAlerts'), [anyWarn ? null : ['ok', '표시할 경고 없음 (채점 항목 연결·장비 합침·예상 시간)'],
-      vy && !vn.length ? ['ok', '모범답안의 요구사항을 모두 실제 VM에서 적용·채점해 봤습니다(주소·조합은 이 과제에 맞게 자동으로 바꾼 것)'] : ['info', '모범답안은 초안입니다 — "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증한 뒤 쓰세요.']].filter(Boolean));
+    liftWarn($('pkgMeta'), $('pkgAlerts'), [vy && !vn.length ? ['ok', '모범답안의 요구사항을 모두 실제 VM에서 적용·채점해 봤습니다(주소·조합은 이 과제에 맞게 자동으로 바꾼 것)'] : ['info', '모범답안은 초안입니다 — "(연결 구간 — 작성 필요)"·⚠ 표시를 손보고 실검증한 뒤 쓰세요.']].filter(Boolean));
     pv.refresh();
   }
   const fname = (n, ext) => `${n}_${st.res.section}과제_${String(st.res.seed).replace('*', 'm')}.${ext}`;
