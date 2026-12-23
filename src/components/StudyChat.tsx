@@ -101,6 +101,16 @@ export default function StudyChat({
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
+  // 뒤로 가기는 예전 화면 데이터를 다시 써서 그 뒤에 나눈 대화가 안 보인다 → 들어올 때 한 번 새로 받는다
+  useEffect(() => {
+    fetch(`/api/sessions/${sessionId}`, { cache: "no-store" })
+      .then((r) => (r.ok ? (r.json() as Promise<{ session: { messages: ChatMessage[] } }>) : null))
+      .then((d) => {
+        // 그사이 여기서 말을 더 했으면(화면이 바뀌었으면) 덮어쓰지 않는다
+        if (d && d.session.messages.length > initialMessages.length) setMessages((cur) => (cur === initialMessages ? d.session.messages : cur));
+      })
+      .catch(() => {});
+  }, [sessionId, initialMessages]);
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<Pending[]>([]);
   const [dragging, setDragging] = useState(false);
