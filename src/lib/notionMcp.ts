@@ -26,7 +26,7 @@ export async function ensureClient(ctx: Ctx, redirectUri: string): Promise<strin
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      client_name: "ITNSA",
+      client_name: "SIT",
       redirect_uris: [redirectUri],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],

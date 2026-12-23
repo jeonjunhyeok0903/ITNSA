@@ -3,7 +3,7 @@
 <img src="src/app/icon.svg" width="64" alt="ITNSA 아이콘">
 
 IT네트워크시스템 기능반의 학습 공간. AI와 함께 공부하고 → 플래시카드로 외우고 → 서술형 퀴즈로 확인하고 → 날짜별로 기록해서 노션에 정리하고, **WSC 과제 생성기**로 기능경기대회 과제를 만들고 풀어 본다.
-(2026-12-14 MySW에서 이름을 바꾸고 2027_WSC 저장소를 `wsc/`에 기록째 합쳤다. 2026-12-15 서비스 이름 SIT → **ITNSA**, 사이트 https://itnsa.vercel.app — GitHub 저장소 이름도 `ITNSA`(예전 `SIT`).)
+(2026-12-14 MySW에서 이름을 바꾸고 2027_WSC 저장소를 `wsc/`에 기록째 합쳤다. 화면에 보이는 이름은 **SIT**, 사이트 주소는 https://itnsa.vercel.app, GitHub 저장소 이름은 `ITNSA`(예전 `SIT`).)
 
 ## 저장소 구성
 
@@ -84,7 +84,7 @@ ANTHROPIC_API_KEY=(발급받은 키)
 
 ### 2. 노션 연동 (선택)
 1. https://www.notion.so/profile/integrations → **새 통합 만들기**(내부) → **내부 통합 시크릿** 복사 → `NOTION_TOKEN`
-2. 노션에 학습 기록을 모아둘 페이지(예: "ITNSA 학습 기록")를 하나 만들기
+2. 노션에 학습 기록을 모아둘 페이지(예: "SIT 학습 기록")를 하나 만들기
 3. 그 페이지 오른쪽 위 `···` → **연결(Connections)** → 방금 만든 통합 추가
 4. 페이지 링크를 복사해서 `NOTION_PARENT_PAGE_ID`에 붙여넣기 (URL 그대로 넣어도 됨)
 
