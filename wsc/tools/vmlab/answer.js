@@ -30,10 +30,10 @@ function parse(md, known, spaced) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     let m;
-    if (!sec && (m = l.match(/^\|\s*\d+\s*\|.*\|\s*(\d{4}-\d(?:-\S+)? §\S+?)(?:\s+"([^"|]+)")?\s*\|\s*$/))) { order.push({ src: m[1], sub: m[2] || null }); continue; }
+    if (!sec && (m = l.match(/^\|\s*\d+\s*\|.*\|\s*(\d{4}-\d(?:-\S+)? §\S+?)(?:\s+"([^"|]+)")?\s*\|\s*$/))) { order.push({ src: m[1], sub: m[2] || null, base: /\|\s*0\. 기본 구성/.test(l) }); continue; }
     if ((m = l.match(/^(#{2,6})\s+(.+?)\s*$/))) {
       const s = m[2].match(/\(출처 (\d{4}-\d\S* §[^\s)]+)\)$/), n = m[1].length;
-      if (s) { src = { at: s[1], n }; heads = []; } else if (src && n <= src.n) { src = null; heads = []; } else { heads = heads.filter(h => h.n < n); heads.push({ n, t: m[2] }); }
+      if (s || /\(기본 구성 뒤\)$/.test(m[2])) { src = { at: s ? s[1] : '@after-base', n }; heads = []; } else if (src && n <= src.n) { src = null; heads = []; } else { heads = heads.filter(h => h.n < n); heads.push({ n, t: m[2] }); }
     }
     if ((m = l.match(/^##\s+(.+?)\s*$/)) && !/^###/.test(l)) {
       const title = m[1].replace(/\s*(\[\d+\]\s*)+$/, '').trim();
@@ -95,6 +95,7 @@ function parse(md, known, spaced) {
 }
 // 작업 순서 표에서 몇 번째인지. 소제목까지 적힌 줄이 먼저, 표에 없는 절은 맨 뒤(기본 구성은 맨 앞)
 function rankOf(order, at, heads, sec) {
+  if (at === '@after-base') return order.filter(o => o.base).length - 0.5; // 기본 구성 절을 모두 한 뒤, 요구사항 앞
   if (!at) return sec.key === '0' ? -1 : sec.steps.length ? sec.steps[sec.steps.length - 1].rank : order.length;
   const k = order.findIndex(o => o.src === at && o.sub && heads.some(h => h.t.startsWith(o.sub)));
   if (k >= 0) return k;

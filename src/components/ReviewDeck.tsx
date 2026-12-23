@@ -1,4 +1,5 @@
 "use client";
+import Inline from "./Inline";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import type { Flashcard } from "@/lib/types";
@@ -69,6 +70,8 @@ export default function ReviewDeck({
   const [stats, setStats] = useState({ know: 0, again: 0 });
   const [busy, setBusy] = useState(false);
   const current = queue[0];
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const pickedRef = useRef<number | null>(null);
   pickedRef.current = picked;
 
@@ -111,10 +114,14 @@ export default function ReviewDeck({
   async function record(result: "know" | "again") {
     if (!current) return;
     setBusy(true);
+    setSaveError(null);
     try {
       const { card } = await api<{ card: Flashcard }>(`/api/flashcards/${current.id}`, { method: "PATCH", body: { result } });
       onUpdated?.(card);
       setStats((s) => ({ ...s, [result]: s[result] + 1 }));
+    } catch (err) {
+      setSaveError(`기록을 저장하지 못했어요: ${err instanceof Error ? err.message : String(err)}`);
+      throw err;
     } finally {
       setBusy(false);
     }
@@ -136,13 +143,19 @@ export default function ReviewDeck({
 
   async function flipAnswer(result: "know" | "again") {
     if (busy) return;
-    await record(result);
+    try {
+      await record(result);
+    } catch {
+      return; // 저장에 실패하면 같은 카드에 남는다
+    }
     next(result);
   }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.closest("input, textarea")) return;
+      // 다른 탭에 가려져 있거나 Ctrl+숫자 같은 브라우저 단축키는 건드리지 않는다
+      if (!rootRef.current?.getClientRects().length || e.ctrlKey || e.metaKey || e.altKey) return;
       if (multiple) {
         const n = Number(e.key);
         if (picked === null && !waiting && n >= 1 && n <= choices.length) choose(n - 1);
@@ -187,7 +200,8 @@ export default function ReviewDeck({
   // ── 보기가 부족할 때(카드 1장뿐 등): 카드 뒤집기 ──
   if (!multiple) {
     return (
-      <div className="flex flex-col gap-3">
+      <div ref={rootRef} className="flex flex-col gap-3">
+        {saveError && <p className="text-sm text-bad">{saveError}</p>}
         {header}
         <button
           type="button"
@@ -199,13 +213,13 @@ export default function ReviewDeck({
             <div className="flip-face card flex flex-col p-5">
               <span className="text-xs font-semibold text-accent">질문</span>
               <div className="flex flex-1 items-center justify-center overflow-y-auto text-center text-lg font-semibold leading-snug">
-                {current.front}
+                <Inline text={current.front} />
               </div>
               <span className="text-center text-xs text-muted">눌러서 답 보기 (Space) · 카드가 더 있으면 객관식으로 나와요</span>
             </div>
             <div className="flip-face flip-back card flex flex-col bg-surface-2 p-5">
               <span className="text-xs font-semibold text-good">답</span>
-              <div className="flex flex-1 items-center overflow-y-auto whitespace-pre-wrap text-[15px] leading-relaxed">{current.back}</div>
+              <div className="flex flex-1 items-center overflow-y-auto whitespace-pre-wrap text-[15px] leading-relaxed"><Inline text={current.back} /></div>
             </div>
           </div>
         </button>
@@ -223,11 +237,12 @@ export default function ReviewDeck({
 
   // ── 객관식 ──
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={rootRef} className="flex flex-col gap-3">
+      {saveError && <p className="text-sm text-bad">{saveError}</p>}
       {header}
       <div className={`card flex flex-col gap-2 p-5 ${compact ? "" : "sm:p-6"}`}>
         <span className="text-xs font-semibold text-accent">질문</span>
-        <p className={`font-semibold leading-snug ${compact ? "text-base" : "text-lg"}`}>{current.front}</p>
+        <p className={`font-semibold leading-snug ${compact ? "text-base" : "text-lg"}`}><Inline text={current.front} /></p>
       </div>
       {waiting ? (
         <div className="card flex items-center justify-center gap-2 p-8 text-sm text-muted">
@@ -260,7 +275,7 @@ export default function ReviewDeck({
                 >
                   {state === "answer" ? "✓" : state === "wrong" ? "✕" : i + 1}
                 </span>
-                <span className="min-w-0 flex-1 whitespace-pre-wrap">{c}</span>
+                <span className="min-w-0 flex-1 whitespace-pre-wrap"><Inline text={c} /></span>
               </button>
             </li>
           );

@@ -1,4 +1,5 @@
 "use client";
+import Inline from "./Inline";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { today } from "@/lib/date";
@@ -68,7 +69,12 @@ export default function FlashcardPanel({
 
   async function remove(id: string) {
     if (!confirm("이 카드를 삭제할까요?")) return;
-    await api(`/api/flashcards/${id}`, { method: "DELETE" });
+    try {
+      await api(`/api/flashcards/${id}`, { method: "DELETE" });
+    } catch (err) {
+      alert(`삭제하지 못했어요: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
     setCards((c) => c.filter((x) => x.id !== id));
   }
 
@@ -134,8 +140,8 @@ export default function FlashcardPanel({
             {preview && (
               <div className="flex flex-col gap-3 rounded-2xl bg-accent-soft p-5">
                 <p className="text-[13px] font-medium text-accent">오늘 복습할 카드 {due.length}장</p>
-                <p className="text-base font-bold leading-snug">{preview.front}</p>
-                {peek && <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink/80">{preview.back}</p>}
+                <p className="text-base font-bold leading-snug"><Inline text={preview.front} /></p>
+                {peek && <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink/80"><Inline text={preview.back} /></p>}
                 <div className="flex gap-2">
                   <button className="btn btn-sm" onClick={() => setPeek((p) => !p)}>
                     {peek ? "답 숨기기" : "답 보기"}
@@ -156,14 +162,14 @@ export default function FlashcardPanel({
                   {cards.map((c) => (
                     <li key={c.id} className="card overflow-hidden rounded-xl">
                       <button className="w-full px-3.5 py-3 text-left" onClick={() => setOpenId(openId === c.id ? null : c.id)}>
-                        <p className="text-[15px] font-medium leading-snug">{c.front}</p>
+                        <p className="text-[15px] font-medium leading-snug"><Inline text={c.front} /></p>
                         <p className="mt-1 text-xs text-muted">
                           {SOURCE[c.source]} · 상자 {c.box}/5 · {c.nextReview <= t ? "오늘 복습" : `${c.nextReview.slice(5).replace("-", "/")} 복습`}
                         </p>
                       </button>
                       {openId === c.id && (
                         <div className="border-t border-line bg-surface-2 px-3.5 py-3 text-sm">
-                          <p className="whitespace-pre-wrap leading-relaxed">{c.back}</p>
+                          <p className="whitespace-pre-wrap leading-relaxed"><Inline text={c.back} /></p>
                           <div className="mt-2 flex justify-end">
                             <button className="inline-flex items-center gap-1 text-xs text-muted hover:text-bad" onClick={() => remove(c.id)}>
                               <Icon name="trash" size={13} /> 삭제

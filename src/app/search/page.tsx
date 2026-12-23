@@ -10,7 +10,11 @@ export const dynamic = "force-dynamic";
 type Hit = { kind: "주제" | "대화" | "카드" | "퀴즈" | "첨부"; text: string };
 
 /** 찾는 말 주변을 잘라 보여 준다 */
-function snippet(text: string, q: string, width = 70) {
+/** 마크다운 기호(코드 울타리·굵게·백틱·제목 #)를 빼고 글만 */
+const plain = (text: string) => text.replace(/^```\w*[ \t]*$/gm, "").replace(/\*\*|`/g, "").replace(/^#{1,6}\s+/gm, "");
+
+function snippet(source: string, q: string, width = 70) {
+  const text = plain(source);
   const flat = text.replace(/\s+/g, " ").trim();
   const i = flat.toLowerCase().indexOf(q.toLowerCase());
   if (i < 0) return flat.slice(0, width * 2);
@@ -29,7 +33,7 @@ function search(db: DB, raw: string) {
     if (has(s.topic) || has(s.category)) hits.push({ kind: "주제", text: s.category ? `${s.topic} · 📁 ${s.category}` : s.topic });
     for (const m of s.messages) if (has(m.content)) hits.push({ kind: "대화", text: `${m.role === "user" ? "나" : "AI"}: ${snippet(m.content, first)}` });
     for (const c of db.flashcards.filter((x) => x.sessionId === s.id))
-      if (has(c.front) || has(c.back)) hits.push({ kind: "카드", text: `${c.front} → ${snippet(c.back, first, 50)}` });
+      if (has(c.front) || has(c.back)) hits.push({ kind: "카드", text: `${plain(c.front)} → ${snippet(c.back, first, 50)}` });
     for (const qz of db.quizzes.filter((x) => x.sessionId === s.id))
       for (const q of qz.questions)
         if (has(q.question) || has(q.modelAnswer) || has(q.userAnswer))
@@ -83,7 +87,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         {results.map((r) => (
           <li key={r.sessionId} className="card overflow-hidden">
             <Link href={`/s/${r.sessionId}`} className="flex items-center gap-2 border-b border-line px-5 py-3 hover:bg-surface-2">
-              <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+              <span className="min-w-0 flex-1 break-words text-[15px] font-semibold">
                 <Mark text={r.topic} q={q} />
               </span>
               {r.category && <span className="shrink-0 rounded-full bg-surface-2 px-2 py-0.5 text-[11px] text-muted">{r.category}</span>}

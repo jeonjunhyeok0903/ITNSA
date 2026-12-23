@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCtx } from "@/lib/context";
-import { addDays, formatKoreanDate, today } from "@/lib/date";
+import { addDays, formatKoreanDate, today, studyDates } from "@/lib/date";
 import { aiStatus, notReadyMessage } from "@/lib/ai";
 import Icon from "@/components/Icon";
 import NewTopicForm from "./NewTopicForm";
@@ -25,11 +25,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ c
     .filter((s) => inCategory(s, cat))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, cat ? 50 : 8);
-  const todayCount = db.sessions.filter((s) => s.date === t).length;
+  const todayCount = db.sessions.filter((s) => studyDates(s).includes(t)).length;
   const weekAgo = addDays(t, -6);
   const weekQuizzes = db.quizzes.filter((q) => q.gradedAt && q.date >= weekAgo);
   const weekAvg = weekQuizzes.length ? Math.round(weekQuizzes.reduce((a, q) => a + (q.score ?? 0), 0) / weekQuizzes.length) : null;
-  const streak = countStreak(new Set([...db.sessions.map((s) => s.date), ...db.quizzes.map((q) => q.date)]), t);
+  const streak = countStreak(new Set([...db.sessions.flatMap(studyDates), ...db.quizzes.map((q) => q.date)]), t);
 
   return (
     <main className="mx-auto flex w-full max-w-[760px] flex-col gap-7 px-4 py-8 sm:px-6 lg:py-12">
