@@ -4,6 +4,7 @@
 #   -Level 2 : 1 + 공통 기본 설정 (시간대, Win IPv6 끄기·ICMP 허용, Linux vimrc 등)
 #   -Level 3 : 2 + <계획 폴더>\apply\<장비>.sh|.ps1 실행 (모범답안 일부 적용)
 #   -NoSnapshot : 스냅샷 생략   -SnapshotOnly : '풀이 시작' 스냅샷만 새로 찍기(있으면 지우고)
+#   -NoMemFile : VM 메모리를 디스크 파일(.vmem)로 만들지 않는다 — PC 메모리가 넉넉하고 디스크가 모자랄 때
 #   -Stop    : 이 과제 VM 모두 끄기      -Destroy : 이 과제 VM 모두 삭제(복제본만, 템플릿은 그대로)
 param(
   [Parameter(Mandatory = $true)][string]$Plan,
@@ -16,6 +17,7 @@ param(
   [switch]$Reconnect,
   [switch]$NoSnapshot,
   [switch]$SnapshotOnly,
+  [switch]$NoMemFile,
   [int]$BootTimeout = 1200
 )
 $ErrorActionPreference = 'Continue'
@@ -31,8 +33,6 @@ $utf8 = New-Object Text.UTF8Encoding $false
 
 function Log($m) { $l = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m; Write-Host $l; Add-Content -LiteralPath $log -Value $l -Encoding UTF8 }
 function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
-function Hash([string]$s) { [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s)) }
-function PvnId([string]$name) { $x = (Hash ("WSC:" + $name)) | ForEach-Object { $_.ToString('x2') }; ($x[0..7] -join ' ') + '-' + ($x[8..15] -join ' ') }
 function MacOf([string]$hostName, [int]$i) { $h = Hash ("$($P.task)|$hostName|$i"); '00:50:56:{0:x2}:{1:x2}:{2:x2}' -f ($h[0] -band 0x3f), $h[1], $h[2] }
 function VmxOf($h) { Join-Path (Join-Path $root $h.name) ("{0}.vmx" -f $h.name) }
 function Acct($h) {
@@ -214,6 +214,7 @@ foreach ($h in $hosts) {
       $L = @($L | Where-Object { $_ -notmatch '^floppy0\.' -and $_ -notmatch '^vmx\.onpoweron\d+\.' })
       $L += 'floppy0.present = "TRUE"'; $L += 'floppy0.fileType = "file"'; $L += 'floppy0.fileName = "unattend.flp"'; $L += 'floppy0.startConnected = "TRUE"'
     }
+    if ($NoMemFile) { $L = @($L | Where-Object { $_ -notmatch '^mainMem\.useNamedFile' }); $L += 'mainMem.useNamedFile = "FALSE"' }
     [IO.File]::WriteAllLines($v, $L, $utf8)
     Log ("{0}: cloned from {1} (NIC {2}{3})" -f $h.name, $h.template, $h.nics.Count, $(if ([int]$h.disks) { ", disk +$($h.disks)" } else { '' }))
   } else { Log ("{0}: already exists" -f $h.name) }
@@ -221,7 +222,16 @@ foreach ($h in $hosts) {
 # ── 2. 부팅 ──
 $running = VR @('list')
 foreach ($h in $hosts) { $v = VmxOf $h; if ((Test-Path -LiteralPath $v) -and $running -notmatch [regex]::Escape($v)) { VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null; Log ("{0}: start" -f $h.name) } }
-Start-Sleep 15; foreach ($h in $hosts) { ConnectNics $h }
+Start-Sleep 15
+# 메모리가 모자라면 vmrun start가 조용히 실패한다 → 켜졌는지 보고 다시 켜고, 그래도 안 되면 20분씩 기다리지 말고 바로 멈춘다
+function OffHosts { $on = VR @('list'); @($hosts | Where-Object { $v = VmxOf $_; (Test-Path -LiteralPath $v) -and $on -notmatch [regex]::Escape($v) }) }
+$off = @(OffHosts)
+for ($t = 0; $off.Count -and $t -lt 3; $t++) {
+  foreach ($h in $off) { $r = VR @('start', (VmxOf $h), $(if ($NoGui) { 'nogui' } else { 'gui' })); Log ("{0}: 꺼져 있어 다시 켬 {1}" -f $h.name, $r) }
+  Start-Sleep 20; $off = @(OffHosts)
+}
+if ($off.Count) { Log ("✗ 켜지지 않은 VM: {0} — 메모리가 모자란지 확인(그 VM 폴더의 vmware.log). 다른 VM을 끄고 같은 명령을 다시 실행하면 이어서 한다" -f (($off | ForEach-Object name) -join ', ')); exit 1 }
+foreach ($h in $hosts) { ConnectNics $h }
 if ($Level -eq 0) { Log 'level 0: cloned and started only'; exit 0 }
 
 # ── 3. 게스트 설정 스크립트 ──
@@ -260,6 +270,8 @@ function WinScript($h) {
   $s = @('$ErrorActionPreference = "Continue"', 'Start-Transcript C:\Windows\Temp\wsc-setup.log -Force | Out-Null')
   # Win11 템플릿은 15분 쉬면 절전(ACPI S1)으로 들어가고 VMware가 그때 VM을 꺼 버린다 → 절전·최대 절전·화면 끄기 해제
   $s += 'powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0; powercfg /change monitor-timeout-ac 0; powercfg /hibernate off'
+  # 켜 두면 유지 관리가 C:를 통째로 조각 모음해 링크드 클론이 대당 1GB → 8GB로 커진다(랩 하나에 60GB 넘게, 2026-12-23) → 끔
+  $s += 'schtasks /Change /TN "\Microsoft\Windows\Defrag\ScheduledDefrag" /Disable | Out-Null'
   $s += 'Get-NetAdapter | ForEach-Object { Rename-NetAdapter -Name $_.Name -NewName ("wsc" + $_.ifIndex) -ErrorAction SilentlyContinue }'   # 새 이름이 다른 랜카드의 처음 이름과 겹치지 않게
   $i = 0; $has6 = $false
   foreach ($n in $h.nics) {
@@ -352,3 +364,4 @@ foreach ($h in $rebootWait) {
 }
 if (-not $NoSnapshot) { Snap }
 Log '=== done ==='
+exit 0

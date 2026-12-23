@@ -1,0 +1,186 @@
+﻿# "# 자동:" 줄 실행기 — grade.ps1이 점으로 불러 쓴다($P·$cfg·$root·$Out·$report·GuestOp·WinRun·WinScript를 같이 씀)
+#   사람이 하던 확인(사용자로 로그온, 서버 끄고 버티는지 보기, 클라이언트를 바깥 망으로 옮기기)을 대신한다. 줄 문법은 grade.ps1 머리글
+#   도구 쪽 문제(로그온이 안 됨, VM이 안 켜짐)는 X가 아니라 '수동'으로 남겨 사람이 보게 한다
+#   바꾼 것(전원·망·자동 로그온 값)은 번호가 끝날 때 도구가 되돌린다
+
+$autoBlockOps = @{ '장비' = 'run'; '로그온' = 'logon'; '사용자' = 'as'; '끄기' = 'off'; '켜기' = 'on'; '망' = 'net' }
+function ParseAuto([string[]]$lines) {
+  $bl = @(); $cur = $null; $post = $false; $left = @(); $bad = @(); $tmo = 60
+  $rnd = @{}   # {난수 001-050} → 그 번호 안에서는 같은 값, 자릿수는 적힌 대로
+  foreach ($l in $lines) {
+    foreach ($m in [regex]::Matches($l, '\{난수 (\d+)-(\d+)\}')) { if (-not $rnd.Contains($m.Value)) { $rnd[$m.Value] = (Get-Random -Minimum ([int]$m.Groups[1].Value) -Maximum ([int]$m.Groups[2].Value + 1)).ToString("D$($m.Groups[1].Value.Length)") }; $l = $l.Replace($m.Value, $rnd[$m.Value]) }
+    if ($l -match '^(장비|로그온|사용자|끄기|켜기|망)\s+(\S+)(?:\s+(\S+))?\s*$') {
+      $op = $autoBlockOps[$Matches[1]]; $dev = $Matches[2]; $arg = $Matches[3]
+      if (($op -in 'logon', 'as', 'net') -and -not $arg) { $bad += $l; continue }
+      $cur = [pscustomobject]@{ op = $op; dev = $dev; arg = $arg; cmds = @(); expect = @(); deny = @(); tmo = $tmo; retry = 0; post = $post }; $bl += $cur; continue
+    }
+    if ($l -match '^뒤\s*$') { $post = $true; $cur = $null; continue }
+    if ($l -match '^남음\s+(.+)$') { $left += $Matches[1]; continue }
+    if (-not $cur) { $bad += $l; continue }
+    if ($l -match '^\$\s+(.+)$') { $cur.cmds += $Matches[1].Replace('{암호}', $cfg.accounts.windows.password) }
+    elseif ($l -match '^!~\s+(.+)$') { $cur.deny += $Matches[1].Trim() }
+    elseif ($l -match '^~\s+(.+)$') { $cur.expect += $Matches[1].Trim() }
+    elseif ($l -match '^시간\s+(\d+)') { $cur.tmo = [int]$Matches[1] }
+    elseif ($l -match '^다시\s+(\d+)') { $cur.retry = [int]$Matches[1] }
+    else { $bad += $l }
+  }
+  return @{ blocks = $bl; left = ($left -join ' / '); bad = $bad }
+}
+# 장비 이름 → @{ h = VMware VM; vmn = 그 안의 Hyper-V VM 이름 또는 '' }, 없으면 $null
+function AutoHost([string]$dev) {
+  $h = $P.hosts | Where-Object { $_.name -eq $dev } | Select-Object -First 1; $vmn = ''
+  if ($h -and $h.template -eq 'hyperv') { $vmn = $h.name; $h = $P.hosts | Where-Object { $_.name -eq $h.parent } | Select-Object -First 1 }
+  if (-not $h -or -not $cfg.templates.($h.template) -or $cfg.templates.($h.template).os -ne 'windows') { return $null }
+  if (-not (Test-Path -LiteralPath (AutoVmx $h))) { return $null }
+  return @{ h = $h; vmn = $vmn }
+}
+function AutoVmx($h) { Join-Path (Join-Path $root $h.name) "$($h.name).vmx" }
+function AutoSay([string]$m) { $report.Add("[자동] $m"); Write-Host "    $m" }
+function AutoRunning($h) { $l = (& $vmrun -T ws list 2>&1 | Out-String); return $l -match [regex]::Escape((AutoVmx $h).Replace('/', '\')) }
+# 게스트가 명령을 받을 때까지 (Server Core에는 explorer.exe가 없으므로 어디에나 있는 cmd.exe로 본다)
+function AutoWait($h, [int]$sec = 600) {
+  $t0 = Get-Date; while (((Get-Date) - $t0).TotalSeconds -lt $sec) { if ((GuestOp $h @('fileExistsInGuest', (AutoVmx $h), 'C:\Windows\System32\cmd.exe')) -match 'file exists') { return $true }; Start-Sleep 5 }
+  return $false
+}
+# 관리자 스크립트 글을 그대로 실행(시간 제한·메아리 없음) → 출력
+function AutoRaw($h, [string]$text) {
+  $v = AutoVmx $h; $f = Join-Path $Out '_auto.ps1'; $o = Join-Path $Out '_auto.out'; Remove-Item $o -ErrorAction Ignore
+  [IO.File]::WriteAllText($f, "& {`r`n$text`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-auto.out", (New-Object Text.UTF8Encoding $true))
+  GuestOp $h @('deleteFileInGuest', $v, 'C:\Windows\Temp\wsc-auto.out') | Out-Null
+  GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-auto.ps1') | Out-Null
+  GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'C:\Windows\Temp\wsc-auto.ps1') | Out-Null
+  GuestOp $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-auto.out', $o) | Out-Null
+  $t = if (Test-Path $o) { Get-Content -Raw -Encoding UTF8 $o } else { '' }; Remove-Item $f, $o -ErrorAction Ignore; return "$t"
+}
+function AutoPower($h, [string]$vmn, [bool]$on) {
+  $v = AutoVmx $h
+  if ($vmn) {
+    $t = if ($on) { "Start-VM '$vmn' -ErrorAction Ignore; for (`$i = 0; `$i -lt 60 -and (Get-VM '$vmn').Heartbeat -notlike 'Ok*'; `$i++) { Start-Sleep 5 }" } else { "Stop-VM '$vmn' -Force -ErrorAction Ignore; for (`$i = 0; `$i -lt 60 -and (Get-VM '$vmn').State -ne 'Off'; `$i++) { Start-Sleep 5 }" }
+    $r = AutoRaw $h ($t + "; 'STATE=' + (Get-VM '$vmn').State"); return $r -match $(if ($on) { 'STATE=Running' } else { 'STATE=Off' })
+  }
+  if ($on) {
+    if (-not (AutoRunning $h)) { & $vmrun -T ws start $v nogui 2>&1 | Out-Null; Start-Sleep 15 }
+    AutoNics $h; return (AutoWait $h)
+  }
+  if (AutoRunning $h) { & $vmrun -T ws stop $v soft 2>&1 | Out-Null; for ($i = 0; $i -lt 60 -and (AutoRunning $h); $i++) { Start-Sleep 5 }; if (AutoRunning $h) { & $vmrun -T ws stop $v hard 2>&1 | Out-Null; Start-Sleep 5 } }
+  return -not (AutoRunning $h)
+}
+# 켤 때 LAN 세그먼트 연결이 빠지는 일이 있다(lab.ps1 ConnectNics와 같은 까닭)
+function AutoNics($h) { for ($i = 0; $i -lt @($h.nics).Count; $i++) { if ($h.nics[$i].segment) { & $vmrun -T ws connectNamedDevice (AutoVmx $h) "ethernet$i" 2>&1 | Out-Null } } }
+# 첫 NIC를 다른 대역의 LAN 세그먼트로 (끄고 → vmx → 켜기). $seg = 세그먼트 이름
+function AutoNet($h, [string]$seg) {
+  if (-not (AutoPower $h '' $false)) { return $false }
+  $v = AutoVmx $h; $L = [IO.File]::ReadAllLines($v, $utf8) | ForEach-Object { if ($_ -match '^ethernet0\.pvnID') { "ethernet0.pvnID = `"$(PvnId $seg)`"" } else { $_ } }
+  [IO.File]::WriteAllLines($v, $L, $utf8)
+  return (AutoPower $h '' $true)
+}
+# 자동 로그온 값을 넣고 다시 켜 그 사용자로 실제 로그온시킨 뒤, 그 사용자의 세션에서 명령을 돌린다. 로그온 배너(legalnotice)는 자동 로그온을 막으므로 잠시 비운다
+$autoKeep = @'
+$dir = 'C:\ProgramData\wsc-auto'; $wl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'; $sy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'; $oo = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE'; $run = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'; $nw = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$vals = @(@($wl, 'AutoAdminLogon'), @($wl, 'DefaultUserName'), @($wl, 'DefaultDomainName'), @($wl, 'DefaultPassword'), @($wl, 'AutoLogonCount'), @($sy, 'legalnoticecaption'), @($sy, 'legalnoticetext'), @($oo, 'DisablePrivacyExperience'), @($run, 'wsc-auto'), @($nw, 'SyncForegroundPolicy'))
+'@
+function AutoLogon($b, $h, $undo) {
+  $d, $u = $b.arg -split '\\', 2; if (-not $u) { $u = $d; $d = '.' }
+  $v = AutoVmx $h; $pw = $cfg.accounts.windows.password
+  $usr = "Start-Sleep 25`r`n" + (WinScript $b.cmds $b.tmo 'C:\ProgramData\wsc-auto\user.out') + "`r`n'done' | Set-Content C:\ProgramData\wsc-auto\user.done"
+  $f = Join-Path $Out '_autouser.ps1'; [IO.File]::WriteAllText($f, $usr, (New-Object Text.UTF8Encoding $true))
+  $prep = $autoKeep + @"
+
+New-Item -ItemType Directory -Force `$dir | Out-Null; icacls `$dir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+Remove-Item "`$dir\user.*" -Force -ErrorAction Ignore
+if (-not (Test-Path "`$dir\keep.xml")) { @(`$vals | ForEach-Object { `$k = `$_[0]; `$n = `$_[1]; `$p = Get-ItemProperty `$k -Name `$n -ErrorAction Ignore; [pscustomobject]@{ k = `$k; n = `$n; has = [bool]`$p; v = `$(if (`$p) { `$p.`$n }); t = `$(if (`$p) { "`$((Get-Item `$k).GetValueKind(`$n))" }) } }) | Export-Clixml "`$dir\keep.xml" }
+if (-not (Test-Path `$oo)) { New-Item `$oo -Force | Out-Null }; if (-not (Test-Path `$nw)) { New-Item `$nw -Force | Out-Null }
+Set-ItemProperty `$nw SyncForegroundPolicy 1 -Type DWord   # 네트워크(DHCP)가 준비된 뒤 로그온 — 처음 로그온하는 도메인 사용자는 DC가 있어야 한다
+Set-ItemProperty `$wl AutoAdminLogon '1'; Set-ItemProperty `$wl DefaultUserName '$u'; Set-ItemProperty `$wl DefaultDomainName '$d'; Set-ItemProperty `$wl DefaultPassword '$pw'; Remove-ItemProperty `$wl AutoLogonCount -ErrorAction Ignore
+Set-ItemProperty `$sy legalnoticecaption ''; Set-ItemProperty `$sy legalnoticetext ''
+Set-ItemProperty `$oo DisablePrivacyExperience 1 -Type DWord
+Set-ItemProperty `$run wsc-auto 'powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File C:\ProgramData\wsc-auto\user.ps1'
+'PREP=OK'
+"@
+  if (-not (AutoWait $h)) { return $null }
+  if (-not $undo.logon.Contains($h.name)) { $undo.logon[$h.name] = $h }
+  if ((AutoRaw $h $prep) -notmatch 'PREP=OK') { return $null }
+  GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\ProgramData\wsc-auto\user.ps1') | Out-Null; Remove-Item $f -ErrorAction Ignore
+  GuestOp $h @('runProgramInGuest', $v, '-noWait', 'C:\Windows\System32\shutdown.exe', '/r', '/f', '/t', '3') | Out-Null
+  Start-Sleep 40; $t0 = Get-Date; $max = 600 + $b.tmo * $b.cmds.Count; $ok = $false; $nic = $false; $again = $false
+  while (((Get-Date) - $t0).TotalSeconds -lt $max) { if ((GuestOp $h @('fileExistsInGuest', $v, 'C:\ProgramData\wsc-auto\user.done')) -match 'file exists') { $ok = $true; break }; if (-not $nic) { AutoNics $h; $nic = $true }
+    # 3분이 지나도 바탕 화면이 없으면 자동 로그온이 실패한 것(잠금 화면에 머묾, 다시 시도하지 않음) → 한 번 더 재부팅
+    if (-not $again -and ((Get-Date) - $t0).TotalSeconds -gt 180) { $again = $true; if ((AutoRaw $h "'EXPLORER=' + @(Get-Process explorer, userinit -ErrorAction Ignore).Count") -match 'EXPLORER=0') { AutoSay "$($h.name) 로그온이 안 돼 다시 재부팅"; GuestOp $h @('runProgramInGuest', $v, '-noWait', 'C:\Windows\System32\shutdown.exe', '/r', '/f', '/t', '3') | Out-Null; Start-Sleep 40; $nic = $false } }
+    Start-Sleep 8 }
+  if (-not $ok) { return $null }
+  $o = Join-Path $Out '_autouser.out'; Remove-Item $o -ErrorAction Ignore; GuestOp $h @('copyFileFromGuestToHost', $v, 'C:\ProgramData\wsc-auto\user.out', $o) | Out-Null
+  $t = if (Test-Path $o) { Get-Content -Raw -Encoding UTF8 $o } else { $null }; Remove-Item $o -ErrorAction Ignore; return $t
+}
+$autoUnlogon = $autoKeep + @'
+
+if (Test-Path "$dir\keep.xml") { foreach ($x in @(Import-Clixml "$dir\keep.xml")) { if ($x.has) { Set-ItemProperty $x.k $x.n $x.v -Type $x.t } else { Remove-ItemProperty $x.k $x.n -ErrorAction Ignore } } }
+Remove-Item $dir -Recurse -Force -ErrorAction Ignore
+'UNDO=OK'
+'@
+# 그 사용자의 자격 증명으로 실행(화면 로그온 없음 — 공유 권한처럼 프로필이 필요 없는 확인)
+function AutoAs($b, $h) {
+  $v = AutoVmx $h; $pw = $cfg.accounts.windows.password; $dir = 'C:\ProgramData\wsc-as'
+  if ((AutoRaw $h "New-Item -ItemType Directory -Force $dir | Out-Null; icacls $dir /grant '*S-1-5-11:(OI)(CI)M' | Out-Null; Remove-Item $dir\* -Force -ErrorAction Ignore; 'PREP=OK'") -notmatch 'PREP=OK') { return $null }
+  $f = Join-Path $Out '_autoas.ps1'; [IO.File]::WriteAllText($f, (WinScript $b.cmds $b.tmo "$dir\as.out"), (New-Object Text.UTF8Encoding $true)); GuestOp $h @('copyFileFromHostToGuest', $v, $f, "$dir\as.ps1") | Out-Null; Remove-Item $f -ErrorAction Ignore
+  $r = & $vmrun -T ws -gu $b.arg -gp $pw runProgramInGuest $v 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe' -NoProfile -ExecutionPolicy Bypass -File "$dir\as.ps1" 2>&1 | Out-String
+  if ($r -match '(?m)^Error: .*(user name|password|authenticat|logon|credential)') { AutoSay "$($b.arg) 로그인 거부: $($r.Trim())"; return $null }
+  $o = Join-Path $Out '_autoas.out'; Remove-Item $o -ErrorAction Ignore; GuestOp $h @('copyFileFromGuestToHost', $v, "$dir\as.out", $o) | Out-Null
+  $t = if (Test-Path $o) { Get-Content -Raw -Encoding UTF8 $o } else { $null }; Remove-Item $o -ErrorAction Ignore
+  AutoRaw $h "Remove-Item $dir -Recurse -Force -ErrorAction Ignore" | Out-Null; return $t
+}
+
+# 한 번호의 자동 줄 → @{ rs = @(@{r;miss}…); left = '사람이 볼 것' }
+function RunAuto($no, [string[]]$lines) {
+  $a = ParseAuto $lines; $rs = @(); $undo = @{ off = [ordered]@{}; net = [ordered]@{}; logon = [ordered]@{} }; $n = 0
+  $report.Add(''); $report.Add("===== $($no)번 · 자동 확인 ====="); Write-Host "$($no)번 자동 확인"
+  if ($a.bad.Count) { AutoSay ("읽을 수 없는 줄: " + ($a.bad -join ' | ')); return @{ rs = @(@{ r = '수동'; miss = @('자동 줄을 읽지 못함') }); left = $a.left } }
+  $fail = {
+    param($why) AutoSay "$why — 직접 확인"; $script:autoStop = $true; return @{ r = '수동'; miss = @($why) }
+  }
+  $script:autoStop = $false
+  $step = {
+    param($b, $judge)
+    $x = AutoHost $b.dev; if (-not $x) { return (& $fail "$($b.dev) VM 없음") }
+    $h = $x.h; $what = "$($b.dev)" + $(if ($b.arg) { " $($b.arg)" })
+    if ($b.cmds -match 'wsc-vpn\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'vpn-eap.ps1'), 'C:\Windows\Temp\wsc-vpn.ps1') | Out-Null }   # VPN에 화면 없이 붙는 도구
+    switch ($b.op) {
+      'off' { AutoSay "$what 끄기"; $undo.off[$b.dev] = $x; if (-not (AutoPower $h $x.vmn $false)) { return (& $fail "$what 끄지 못함") }; return }
+      'on' { AutoSay "$what 켜기"; $undo.off.Remove($b.dev); if (-not (AutoPower $h $x.vmn $true)) { return (& $fail "$what 켜지 못함") }; return }
+      'net' {
+        $s = $P.segments | Where-Object { $_.net -eq $b.arg } | Select-Object -First 1; if (-not $s -or $x.vmn) { return (& $fail "$what 망을 찾지 못함") }
+        AutoSay "$($b.dev)을(를) $($b.arg) 망으로"; $undo.net[$b.dev] = $h; if (-not (AutoNet $h $s.name)) { return (& $fail "$what 옮기지 못함") }; return
+      }
+    }
+    AutoSay ("$what " + @{ run = '명령'; logon = '로그온해서 명령'; as = '사용자로 명령' }[$b.op])
+    if ($x.vmn -and $b.op -ne 'run') { return (& $fail "$what 안쪽 VM에는 로그온하지 못함") }
+    $t0 = Get-Date
+    while ($true) {
+      $txt = switch ($b.op) {
+        'logon' { AutoLogon $b $h $undo }
+        'as' { AutoAs $b $h }
+        default { $f = Join-Path $Out "_gA$no.ps1"; $o = WinRun $h $x.vmn $b.cmds $b.tmo "A$no"; if (Test-Path $o) { Get-Content -Raw -Encoding UTF8 $o } else { $null }; Remove-Item $o, $f -ErrorAction Ignore }
+      }
+      $body = (("$txt" -split "`n") | Where-Object { $_ -notmatch '^\uFEFF?PS> ' }) -join "`n"
+      $miss = @($b.expect | Where-Object { $body -notmatch "(?im)$_" }) + @($b.deny | Where-Object { $body -match "(?im)$_" } | ForEach-Object { "나오면 안 됨: $_" })
+      if (($txt -and -not $miss.Count) -or ((Get-Date) - $t0).TotalSeconds -ge $b.retry) { break }
+      Start-Sleep 15
+    }
+    if (-not $txt) { if ($judge) { return (& $fail "$what 결과를 받지 못함") } else { AutoSay "$what 결과 없음"; return } }
+    ("$txt" -split "`r?`n") | ForEach-Object { $report.Add($_) }
+    if (-not $judge -or -not ($b.expect.Count + $b.deny.Count)) { return }
+    $r = if ($miss.Count) { 'X' } else { 'O' }; $report.Add("[판정] $r" + $(if ($miss.Count) { '  (안 맞음: ' + ($miss -join ' / ') + ')' }))
+    return @{ r = $r; miss = @($miss | ForEach-Object { "$($b.dev): $_" }) }
+  }
+  foreach ($b in @($a.blocks | Where-Object { -not $_.post })) { $q = & $step $b $true; if ($q) { $rs += $q }; if ($script:autoStop) { break } }
+  # ── 되돌리기: 전원 → 자동 로그온 값 → 망(끄고 켜므로 로그오프도 됨) ──
+  foreach ($d in @($undo.off.Keys)) { $x = $undo.off[$d]; AutoSay "$d 다시 켜기"; if (-not (AutoPower $x.h $x.vmn $true)) { AutoSay "$d 이(가) 켜지지 않음 — 직접 켤 것" } }
+  foreach ($d in @($undo.logon.Keys)) {
+    $h = $undo.logon[$d]; AutoWait $h | Out-Null; if ((AutoRaw $h $autoUnlogon) -notmatch 'UNDO=OK') { AutoSay "$d 자동 로그온 값을 되돌리지 못함 — Winlogon의 AutoAdminLogon·DefaultPassword를 직접 지울 것" }
+    if (-not $undo.net.Contains($d)) { GuestOp $h @('runProgramInGuest', (AutoVmx $h), '-noWait', 'C:\Windows\System32\shutdown.exe', '/r', '/f', '/t', '3') | Out-Null; Start-Sleep 40; AutoNics $h; AutoWait $h | Out-Null }
+  }
+  foreach ($d in @($undo.net.Keys)) { $h = $undo.net[$d]; AutoSay "$d 망 되돌리기"; if (-not (AutoNet $h $h.nics[0].segment)) { AutoSay "$d 망을 되돌리지 못함" } }
+  $script:autoStop = $false
+  foreach ($b in @($a.blocks | Where-Object { $_.post })) { & $step $b $false | Out-Null }
+  if (-not $rs.Count) { $rs = @(@{ r = '수동'; miss = @('자동 줄에 판정식이 없음') }) }
+  return @{ rs = $rs; left = $a.left }
+}

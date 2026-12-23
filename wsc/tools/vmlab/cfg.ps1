@@ -20,3 +20,6 @@ function Get-WscConfig([string]$dir) {
   if (Test-Path -LiteralPath $lf) { Merge-WscObject $cfg (Get-Content -Raw -Encoding UTF8 $lf | ConvertFrom-Json) }
   return $cfg
 }
+# LAN 세그먼트 이름 → pvnID (lab.ps1이 만들 때와 grade.ps1이 망을 옮길 때 같은 값)
+function Hash([string]$s) { [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s)) }
+function PvnId([string]$name) { $x = (Hash ("WSC:" + $name)) | ForEach-Object { $_.ToString('x2') }; ($x[0..7] -join ' ') + '-' + ($x[8..15] -join ' ') }
