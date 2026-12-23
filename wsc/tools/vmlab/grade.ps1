@@ -166,6 +166,9 @@ function RunPart($no, $pt, [int]$k) {
       $o = Join-Path $Out "_g$($no)-$k.out"; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-grade.out', $o) | Out-Null
     } else {
       $f = Join-Path $Out "_g$($no)-$k.ps1"; $o = WinRun $h $vmn $pt.cmds $tmo "$($no)-$k"
+      # 시간 초과 때문에 안 맞으면(PC가 바빠 VM이 느릴 때) 넉넉한 시간으로 한 번만 더
+      $t1 = if (Test-Path $o) { (Get-Content -Encoding UTF8 $o | Where-Object { $_ -notmatch '^PS> ' }) -join "`n" } else { '' }
+      if ($t1 -match '(?m)^\(timeout\)' -and @($pt.expect | Where-Object { $t1 -notmatch "(?im)$_" }).Count) { $tmo = [Math]::Max($tmo * 3, 180); $report.Add("(시간 초과 → ${tmo}초로 다시)"); $o = WinRun $h $vmn $pt.cmds $tmo "$($no)-$k" }
     }
     $txt = ''
     if (Test-Path $o) { $txt = Get-Content -Raw -Encoding UTF8 $o; Get-Content -Encoding UTF8 $o | ForEach-Object { $report.Add($_) }; Remove-Item $o, $f -ErrorAction SilentlyContinue }

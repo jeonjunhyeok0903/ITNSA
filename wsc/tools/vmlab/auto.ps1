@@ -142,6 +142,7 @@ function RunAuto($no, [string[]]$lines) {
     param($b, $judge)
     $x = AutoHost $b.dev; if (-not $x) { return (& $fail "$($b.dev) VM 없음") }
     $h = $x.h; $what = "$($b.dev)" + $(if ($b.arg) { " $($b.arg)" })
+    if ($b.cmds -match 'wsc-vpn\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'vpn-eap.ps1'), 'C:\Windows\Temp\wsc-vpn.ps1') | Out-Null }   # VPN에 화면 없이 붙는 도구
     switch ($b.op) {
       'off' { AutoSay "$what 끄기"; $undo.off[$b.dev] = $x; if (-not (AutoPower $h $x.vmn $false)) { return (& $fail "$what 끄지 못함") }; return }
       'on' { AutoSay "$what 켜기"; $undo.off.Remove($b.dev); if (-not (AutoPower $h $x.vmn $true)) { return (& $fail "$what 켜지 못함") }; return }
