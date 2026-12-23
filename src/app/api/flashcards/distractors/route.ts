@@ -23,7 +23,14 @@ export async function POST(req: Request) {
     const made: Record<string, string[]> = {};
     for (const [sessionId, cards] of bySession) {
       const topic = db.sessions.find((s) => s.id === sessionId)?.topic ?? "";
-      const lists = await makeDistractors(ctx.ai, topic, cards.map((c) => ({ front: c.front, back: c.back })));
+      let lists: string[][];
+      try {
+        lists = await makeDistractors(ctx.ai, topic, cards.map((c) => ({ front: c.front, back: c.back })));
+      } catch (err) {
+        // AI를 못 쓰면(키 없음·PC AI 꺼짐) 다른 카드의 답으로 보기를 만든다 — 복습을 열 때마다 500을 내지 않는다
+        console.warn("오답 보기 생성 건너뜀:", err instanceof Error ? err.message : err);
+        break;
+      }
       cards.forEach((c, i) => {
         if (lists[i]?.length >= 2) made[c.id] = lists[i];
       });

@@ -1,3 +1,4 @@
+import { toDateKey } from "./date";
 import "server-only";
 import { organizeForNotion, type NotionStyle } from "./ai";
 import type { Ctx } from "./context";
@@ -21,7 +22,7 @@ const VERDICT = { correct: "정답", partial: "부분 정답", incorrect: "오�
 function sessionMaterial(db: DB, s: StudySession, date: string) {
   const out: string[] = [`## 주제: ${s.topic}${s.category ? ` (카테고리: ${s.category})` : ""}`];
   const talk = s.messages
-    .filter((m) => m.createdAt.slice(0, 10) === date || s.date === date)
+    .filter((m) => toDateKey(new Date(m.createdAt)) === date || s.date === date)
     .map((m) => `${m.role === "user" ? "나" : "AI"}: ${m.content}`)
     .join("\n\n");
   out.push(`### 학습 대화\n${talk.length > 24_000 ? `${talk.slice(0, 24_000)}\n…(이후 생략)` : talk || "(대화 없음)"}`);
@@ -47,7 +48,7 @@ function sessionMaterial(db: DB, s: StudySession, date: string) {
 
 function daySessions(db: DB, date: string) {
   const ids = new Set([
-    ...db.sessions.filter((s) => s.date === date || s.updatedAt.slice(0, 10) === date).map((s) => s.id),
+    ...db.sessions.filter((s) => s.date === date || toDateKey(new Date(s.updatedAt)) === date).map((s) => s.id),
     ...db.flashcards.filter((c) => c.date === date).map((c) => c.sessionId),
     ...db.quizzes.filter((q) => q.date === date && q.gradedAt).map((q) => q.sessionId),
   ]);

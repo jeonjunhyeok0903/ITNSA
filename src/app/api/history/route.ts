@@ -1,3 +1,4 @@
+import { studyDates } from "@/lib/date";
 import { requireCtx } from "@/lib/context";
 import { fail, json } from "@/lib/http";
 
@@ -11,7 +12,7 @@ export async function GET() {
   }
   const db = await ctx.db.read();
   const dates = new Set<string>([
-    ...db.sessions.map((s) => s.date),
+    ...db.sessions.flatMap(studyDates),
     ...db.flashcards.map((c) => c.date),
     ...db.quizzes.map((q) => q.date),
   ]);
@@ -24,7 +25,7 @@ export async function GET() {
       return {
         date,
         sessions: db.sessions
-          .filter((s) => s.date === date)
+          .filter((s) => studyDates(s).includes(date))
           .map((s) => ({ id: s.id, topic: s.topic, messageCount: s.messages.length })),
         cardCount: db.flashcards.filter((c) => c.date === date).length,
         quizCount: quizzes.length,

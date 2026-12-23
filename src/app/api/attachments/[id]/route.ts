@@ -18,10 +18,14 @@ export async function GET(req: Request, { params }: Params) {
     // 클라우드: 서버를 거치지 않고 저장소에서 바로 받게 한다 (큰 PDF도 열리도록)
     if (ctx.files.signedUrl) return Response.redirect(await ctx.files.signedUrl(a.storedAs), 302);
     const data = await readOriginal(ctx, a);
+    // 올린 쪽이 정한 형식을 그대로 내보내지 않는다: HTML·SVG가 앱 주소에서 실행되면 모든 API를 쓸 수 있다
+    const viewable = ["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"].includes(a.mime);
+    const docx = a.kind === "docx";
     return new Response(new Uint8Array(data), {
       headers: {
-        "Content-Type": a.mime,
-        "Content-Disposition": `inline; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+        "Content-Type": viewable || docx ? a.mime : "text/plain; charset=utf-8",
+        "Content-Disposition": `${docx ? "attachment" : "inline"}; filename*=UTF-8''${encodeURIComponent(a.name)}`,
+        "X-Content-Type-Options": "nosniff",
       },
     });
   } catch (err) {

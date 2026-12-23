@@ -119,10 +119,24 @@
   details.adv > summary .hint { font-weight:400; margin-left:6px; }
   details.adv h4 { margin:18px 0 8px; font-size:12px; color:var(--muted); font-weight:600; }
   details.adv h4 + .hint { margin:-4px 0 8px; }
+  /* 사이트 WSC 메뉴(틀) 안에서는 바깥에 제목이 있으므로 자체 제목을 숨긴다 */
+  html.embedded header > div:first-child { display:none; }
+  html.embedded nav { margin-left:0; }
   .pick { margin-top:12px; padding:10px 14px; border-radius:12px; background:var(--card-2); font-size:13px; }
+  /* 움직임(사이트 globals.css와 같은 규칙): 누르면 살짝 눌리고, 새로 보이는 것은 아래에서 떠오른다. "동작 줄이기"면 끔 */
+  button, a, summary, input, .chip, .opt { transition-property:color, background-color, border-color, box-shadow, opacity, scale, translate; transition-duration:.16s; transition-timing-function:cubic-bezier(.2,.7,.3,1); }
+  button:not(:disabled):active, summary:active { scale:.96; }
+  .opt:active, a:active { scale:.98; }
+  @media (hover: hover) { .btn:not(.ghost):not(:disabled):hover, .opt:hover { translate:0 -1px; box-shadow:0 4px 14px rgb(0 0 0 / .14); } .chip:hover { translate:0 -1px; } }
+  @keyframes rise { from { opacity:0; translate:0 8px; } }
+  main > section:not(.hidden), .panel.pkg:not(.hidden), #result:not(.hidden), .alert, details[open] > :not(summary), .pkg iframe:not(.hidden) { animation:rise .28s ease backwards; }
+  .toast { translate:0 8px; transition:opacity .2s, translate .2s; }
+  .toast.show { translate:0 0; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; } }
 </style>
 </head>
 <body>
+<script>if (window.self !== window.top) document.documentElement.classList.add('embedded');</script>
 <header>
   <div><h1>ITNSA · WSC 랜덤 과제 생성기</h1><div class="sub" id="built"></div></div>
   <nav><button data-tab="gen" class="on">대회 과제</button><button data-tab="prac">학습용 실습</button><button data-tab="blk">서비스 블록</button><button data-tab="sum">과제별 요약</button></nav>

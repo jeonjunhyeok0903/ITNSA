@@ -2,6 +2,8 @@
 //   node tools/vmlab/kvm.js status                    서버 여유·랩 VM 보기
 //   node tools/vmlab/kvm.js base [--force]            랩 이미지 만들기(처음 한 번 — 클라우드 이미지를 netinst에 가깝게 + 로컬 패키지 저장소)
 //   node tools/vmlab/kvm.js up <과제 폴더> [--mem MB] [--only A,B]     VM 만들기 → '풀이 시작' 스냅샷 (vmlab/계획.json이 없으면 plan.js로 만듦)
+//   node tools/vmlab/kvm.js practice <과제 폴더> [--mem MB]     직접 풀기: up 뒤에 이름·주소를 지워 설치 직후 상태로
+//   node tools/vmlab/kvm.js console <과제 폴더> <장비>          장비의 콘솔에 접속(root / 과제 암호, 나가기 Ctrl+])
 //   node tools/vmlab/kvm.js apply <과제 폴더> [--sec 가,나] [--answer 풀이.md]   모범답안(또는 같은 형식의 내 풀이) 적용
 //   node tools/vmlab/kvm.js exec <과제 폴더> <장비> <스크립트.sh> [--time 초]   장비 하나에서 스크립트 실행 → 출력
 //   node tools/vmlab/kvm.js grade <과제 폴더> [--items 1,3] [--attempt | --out 폴더]   채점 → 채점출력.txt·채점요약.txt
@@ -100,13 +102,14 @@ async function main() {
   const args = process.argv.slice(2), cmd = args[0], VAL = ['--mem', '--only', '--sec', '--items', '--out', '--answer', '--time'];
   const opt = k => { const i = args.indexOf('--' + k); return i >= 0 ? args[i + 1] : null; };
   const list = k => { const v = opt(k); return v ? v.split(',').map(s => s.trim()).filter(Boolean) : null; };
-  if (!['status', 'base', 'up', 'apply', 'grade', 'exec', 'revert', 'snapshot', 'down'].includes(cmd)) die('사용법: node tools/vmlab/kvm.js status | base | up|apply|grade|exec|revert|snapshot|down <과제 폴더>  (파일 머리말 참고)');
+  if (!['status', 'base', 'up', 'practice', 'console', 'apply', 'grade', 'exec', 'revert', 'snapshot', 'down'].includes(cmd)) die('사용법: node tools/vmlab/kvm.js status | base | up|practice|console|apply|grade|exec|revert|snapshot|down <과제 폴더>  (파일 머리말 참고)');
   if (!K.host) die('학교 서버 접속 정보가 없음 — tools/vmlab/config.local.json에 "kvm": { host, port, user, key } (config.local.example.json 참고)');
 
+  const sshArgs = () => ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(K.key ? ['-i', K.key] : []), ...(K.port ? ['-p', String(K.port)] : []), `${K.user || 'ubuntu'}@${K.host}`];
   const remote = async job => {
     const payload = JSON.stringify({ code: fs.readFileSync(path.join(__dirname, 'kvm_host.py'), 'utf8').replace(/\r/g, ''), job: { dir: K.dir, baseName: K.baseName, password: cfg.accounts.linux.password, ...job } });
     const py = "import sys,json; j=json.load(sys.stdin); exec(compile(j['code'],'kvm_host.py','exec'),{'JOB':j['job'],'__name__':'__main__'})";
-    const ssh = ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3', ...(K.key ? ['-i', K.key] : []), ...(K.port ? ['-p', String(K.port)] : []), `${K.user || 'ubuntu'}@${K.host}`];
+    const ssh = sshArgs();
     const run = (script, input, onData, err) => new Promise((ok, no) => {
       const p = spawn('ssh', [...ssh, `sudo -n bash -c ${q(script)}`], { stdio: ['pipe', 'pipe', err || 'inherit'] });
       p.stdout.on('data', onData || (() => {})); p.stdin.on('error', () => {}); p.on('error', no); p.on('close', ok);
@@ -144,6 +147,12 @@ async function main() {
 
   const pos = args.filter((a, i) => i > 0 && !a.startsWith('--') && !VAL.includes(args[i - 1])), dirArg = pos[0] || die('과제 폴더를 적으세요');
   const dir = path.resolve(dirArg), planF = path.join(dir, 'vmlab', '계획.json');
+  // 과제를 같은 폴더에 다시 만들면 옛 계획(장비·인터페이스)이 남는다 → 과제지가 더 새 것이면 계획을 다시 만든다(옛 것은 계획.이전.json)
+  const taskF = path.join(dir, '과제지.md');
+  if (fs.existsSync(planF) && fs.existsSync(taskF) && fs.statSync(taskF).mtimeMs > fs.statSync(planF).mtimeMs) {
+    fs.renameSync(planF, path.join(dir, 'vmlab', '계획.이전.json'));
+    console.log('⚠ 과제지가 랩 계획보다 새 것이라 계획을 다시 만듭니다(옛 것: vmlab/계획.이전.json). 이미 만든 VM의 구성이 다르면 down 뒤 다시 올리세요');
+  }
   if (!fs.existsSync(planF)) process.stdout.write(execFileSync(process.execPath, [path.join(__dirname, 'plan.js'), dir], { encoding: 'utf8' }));
   const P = JSON.parse(fs.readFileSync(planF, 'utf8'));
   if (P.section !== 1) die(`제${P.section}과제 — 학교 서버 랩은 1과제(리눅스)만. PC 랩(run.ps1)을 쓰세요`);
@@ -160,6 +169,17 @@ async function main() {
     const r = await remote({ ...job, host: h.name, text: fs.readFileSync(pos[2] || die('스크립트 파일을 적으세요'), 'utf8').replace(/\r/g, ''), tmo: +(opt('time') || 300) });
     process.exitCode = r.code; return;
   }
+  if (cmd === 'console') {
+    const h = findHost(P.hosts, pos[1] || '') || die('장비를 적으세요: ' + P.hosts.map(h => h.name).join(', '));
+    // 직렬 콘솔은 80×24로 잡혀 vim 화면이 깨진다 → 지금 터미널 크기를 알려 둔다.
+    // 로그인하면 크기가 초기화되므로 로그인 때 읽는 파일(profile.d)에도 적는다(이미 로그인돼 있으면 stty가 바로 적용).
+    const size = `cols ${process.stdout.columns || 120} rows ${process.stdout.rows || 30}`;
+    await remote({ ...job, cmd: 'exec', host: h.name, tmo: 20, text: `echo 'if [ "$(tty)" = /dev/ttyS0 ]; then stty ${size}; export TERM=xterm-256color; fi' > /etc/profile.d/wsc-console.sh; stty -F /dev/ttyS0 ${size} 2>/dev/null || true` });
+    console.log(`${h.name} 콘솔 — 로그인 root / ${cfg.accounts.linux.password} · 화면이 비어 있으면 Enter · 나가기 Ctrl+]`);
+    const dom = `wsc-lab-${P.task}-${h.name}`.replace(/'/g, '');
+    process.exitCode = await new Promise((ok, no) => spawn('ssh', ['-t', ...sshArgs(), `sudo -n virsh -c qemu:///system console --force '${dom}'`], { stdio: 'inherit' }).on('error', no).on('close', ok));
+    return;
+  }
   if (cmd === 'apply') {
     const S = steps(opt('answer') ? fs.readFileSync(opt('answer'), 'utf8') : read(/^모범답안.*\.md$/, '모범답안.md'), P.hosts.map(h => h.name), list('sec'));
     if (!S.length) die('적용할 단계가 없음');
@@ -167,6 +187,16 @@ async function main() {
     console.log(`적용 끝: 단계 ${r.steps}개, 실패 ${r.fail.length}개${man ? `, 수동 ${man}개` : ''}`);
     fs.writeFileSync(path.join(dir, 'vmlab', '적용결과.json'), JSON.stringify(r, null, 1));
     if (r.fail.length) process.exitCode = 1;
+    return;
+  }
+  if (cmd === 'practice') {
+    await remote({ ...job, cmd: 'up', blank: true });
+    const at = `node tools/vmlab/kvm.js`, d = `"${dirArg}"`, gui = hosts.filter(h => h.template === 'debian-gui').map(h => h.name);
+    console.log([`\n✓ 풀이 준비 끝 — 과제지: ${path.join(dirArg, '과제지.md')}`,
+      `  접속    ${at} console ${d} <장비>      장비: ${hosts.map(h => h.name).join(', ')}`,
+      `  채점    ${at} grade ${d} --attempt`,
+      `  처음부터 ${at} revert ${d}      끝나면  ${at} down ${d}`,
+      ...(gui.length ? [`  GUI 장비(${gui.join(', ')})는 화면 없이 콘솔만 됩니다 — 브라우저·메일 앱 항목은 채점에서 직접 확인으로 남습니다.`] : [])].join('\n'));
     return;
   }
   if (cmd !== 'grade') return remote(job);
