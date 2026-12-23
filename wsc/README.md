@@ -30,14 +30,14 @@ npm run build      # 랜덤과제생성기.html 다시 만들기
 |---|---|
 | 대회 과제 | 기출을 섞은 4시간 과제 한 벌 |
 | 학습용 실습 | 주제별 짧은 연습 |
-| 서비스 블록 | dns·web·pki를 하·중·상으로, 또는 셋을 묶은 복합 과제 |
+| 서비스 블록 | dns·web·pki·mail을 하·중·상으로, 또는 dns·pki·web을 묶은 복합 과제 |
 | 과제별 요약 | 기출 과제 요약 |
 
 생성기는 `tools/`의 원본을 고친 뒤 `npm run build`로 다시 만듭니다. HTML을 직접 고치지 않습니다(CONTRIBUTING.md 4절).
 
 ## 서비스 × 난이도 블록 · 복합 과제
 ```
-node tools/random_task.js --block dns|web|pki --level 하|중|상 --seed 7
+node tools/random_task.js --block dns|web|pki|mail --level 하|중|상 --seed 7
 node tools/random_task.js --compose --level 하|중|상 --seed 7
 ```
 - 1과제(리눅스)는 학교 서버 KVM에서도 풀 수 있습니다: `node tools/vmlab/kvm.js up <과제 폴더>` (인수인계.md 카드 7).

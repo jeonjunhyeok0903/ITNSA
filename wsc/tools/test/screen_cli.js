@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 생성기 화면(랜덤과제생성기.html에 인라인된 스크립트)과 CLI가 같은 seed에서 같은 파일을 내는지 비교한다.
 //   node tools/test/screen_cli.js
-//   서비스 블록: dns·web·pki × seed 1·7·42·123·9999 × 하·중·상 (화면 BC.render ↔ random_task.js --block)
+//   서비스 블록: dns·web·pki·mail × seed 1·7·42·123·9999 × 하·중·상 (화면 BC.render ↔ random_task.js --block)
 //   복합 과제:   seed 1·7·42·123·9999 × 하·중·상 (화면 WSCCompose.render ↔ random_task.js --compose)
 //   랜덤 과제:   1과제 seed 1·7·12·42·901, 2·3과제 seed 7 (화면 gen()과 같은 순서 generateBalanced → generateSafe ↔ random_task.js --package)
 //   다르면 종료 코드 1. 화면 소스(tools/generator/·blocks·compose)를 고친 뒤 --build를 잊으면 여기서 걸린다
