@@ -22,7 +22,7 @@ const known = hi >= 0 ? args[hi + 1].split(',').map(s => s.trim()).filter(Boolea
 // spaced = 빈칸이 든 장비 이름(Packet Tracer "Wireless Router" 등) — 제목에서 통째로 먼저 찾는다
 function parse(md, known, spaced) {
   const lines = md.replace(/\r/g, '').split('\n');
-  const sections = []; let sec = null, hosts = [], pendingPath = null;
+  const sections = []; let sec = null, hosts = [], pendingPath = null, append = false;
   const order = []; let src = null, heads = []; // 작업 순서 표의 줄, 지금 절의 출처와 그 아래 제목들
   const WIN = '*windows'; let at = '', near = null, only = false;
   const isHost = t => !known || known.some(k => k.toLowerCase() === t.toLowerCase());
@@ -50,6 +50,11 @@ function parse(md, known, spaced) {
       const sp = [...(spaced || [])].sort((x, y) => y.length - x.length), keep = [];
       const h2 = sp.reduce((s, n) => s.replace(new RegExp(`(^|[,·/]\\s*)${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s*([,·/]|$))`, 'gi'), (x, p) => `${p}\u0001${keep.push(n) - 1}`), head);
       const toks = h2.split(/[,·/]|\s+/).map(s => s.trim()).filter(Boolean);
+      // "공통 기본 설정 — 모든 Linux 호스트"처럼 장비 이름 대신 전체를 가리키는 제목("SERVER를 뺀 모든 장비"의 SERVER는 뺌)
+      if (known && /모든\s*(Linux\s*|리눅스\s*)?(호스트|장비)/i.test(m[1]) && !toks.some(t => t[0] === '\u0001' || isHost(t))) {
+        const ex = ((/^(.+?)\s*(?:을|를)\s*(?:뺀|제외한)\s*모든/.exec(m[1]) || [])[1] || '').split(/[,·\/\s]+/).map(x => x.toLowerCase());
+        toks.splice(0, toks.length, ...known.filter(k => !ex.includes(k.toLowerCase())));
+      }
       const hs = []; for (const t of toks) { if (t[0] === '\u0001') hs.push(keep[+t.slice(1)]); else if (isHost(t)) hs.push(canon(t)); else if (hs.length) break; }
       if (hs.length) hosts = hs; else if (/모든 Windows (호스트|장비)/.test(m[1])) hosts = [WIN]; else if (/^####/.test(l)) hosts = []; // 장비 아닌 #### 제목이면 장비 지정 해제
       at = m[1]; near = null; pendingPath = null; continue;
@@ -61,7 +66,9 @@ function parse(md, known, spaced) {
     if ((m = l.match(/^`CLI`\s*[—–-]\s*([\w.-]+)/))) { near = known && isHost(m[1]) ? canon(m[1]) : null; only = false; continue; }
     if (/^@reboot\b/.test(l.trim())) { for (const h of hosts) push({ host: h, type: 'reboot' }); continue; }
     if ((m = l.match(/^>\s*수동\s*:\s*(.+)$/))) { push({ host: hosts.join(',') || null, type: 'manual', text: m[1].trim() }); continue; }
-    if ((m = l.match(/^`([^`\s]+)`\s*$/)) && /[\/\\]/.test(m[1])) { pendingPath = m[1]; continue; }
+    if ((m = l.match(/^`([^`\s]+)`\s*$/)) && /[\/\\]/.test(m[1])) { pendingPath = m[1]; append = false; continue; }
+    // 설명 문장 속 경로: "… `/etc/wireguard/wg0.conf`를 열어 아래처럼 쓴다" · "`/etc/postfix/master.cf` 맨 아래에 추가한다"
+    if ((m = l.match(/`(\/[^`\s]+)`.*?(아래처럼 쓴다|맨 아래에 추가)/))) { pendingPath = m[1]; append = /추가/.test(m[2]); continue; }
     if ((m = l.match(/^```\s*([\w-]*)\s*$/))) {
       const lang = m[1].toLowerCase(); const body = [];
       for (i++; i < lines.length && !/^```\s*$/.test(lines[i]); i++) body.push(lines[i]);
@@ -75,7 +82,7 @@ function parse(md, known, spaced) {
       if (type) {
         const to = only && near ? [near] : hosts.length ? hosts : near ? [near] : []; near = null; only = false;
         if (!to.length) push({ host: null, type: 'manual', text: `장비가 지정되지 않은 ${type} 블록 — 제목에 장비 이름을 넣으세요("${at}" 아래 첫 줄: ${(body.find(x => x.trim() && !/^\s*#/.test(x)) || '').trim().slice(0, 60)})` });
-        for (const h of to) push(type === 'file' ? { host: h, type, path: pendingPath, text: text + '\n' } : { host: h, type, text });
+        for (const h of to) push(type !== 'file' ? { host: h, type, text } : append ? { host: h, type: 'sh', text: `cat >> ${pendingPath} <<'WSCEOF'\n${text}\nWSCEOF` } : { host: h, type, path: pendingPath, text: text + '\n' });
       }
       pendingPath = null; continue;
     }

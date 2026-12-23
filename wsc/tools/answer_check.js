@@ -122,6 +122,17 @@ function psErrors(list) {
   return out && out.length === list.length ? out.map(x => x === '-' ? '' : x) : list.map(() => '');
 }
 
+// 연결표의 같은 키를 두 번 적으면 JS가 앞의 것을 조용히 버려 답안 고침이 사라진다(2021-1 sol '3'에서 실제로 남)
+function dupKeys(text) {
+  const t = String(text).replace(/\r/g, ''), out = [];
+  for (const name of ['sol', 'mods', 'items']) {
+    const i = t.indexOf(`\n  ${name}: {`); if (i < 0) continue;
+    const j = t.indexOf('\n  },', i), seen = new Set();
+    for (const m of t.slice(i, j < 0 ? undefined : j).matchAll(/^    ['"]?([\w.-]+)['"]?\s*:/gm)) { if (seen.has(m[1])) out.push(`${name}.${m[1]}`); seen.add(m[1]); }
+  }
+  return out;
+}
+
 function run({ seeds = 30, task } = {}) {
   const { mods, data } = load(), byId = SP.byIdOf(mods, data), all = [], cases = [];
   for (const t of Object.keys(data.spec)) { if (task && t !== task) continue; const ex = SP.exam(data, t, byId); for (const id of Object.keys(ex.spec.mods)) cases.push({ name: `${t} ${id.split('-').pop()}`, ex, set: new Set(SP.closure(ex, id)) }); cases.push({ name: `${t} 전부`, ex, set: new Set(Object.keys(ex.spec.mods)) }); }
@@ -131,6 +142,11 @@ function run({ seeds = 30, task } = {}) {
   for (const sec of [1, 2, 3]) if (!task && SP.usable(mods, { section: sec, years: YEARS }, data)) for (let s = 1; s <= seeds; s++) all.push([`${sec}과제 seed ${s}`, () => build(P.pick(mods, { section: sec, years: YEARS, seed: s, vmCount: P.defaultVmTarget(data.hosts, sec) }, data))]);
   const found = new Map(), sh = new Map(); let n = 0;
   for (const [t, s] of Object.entries(data.spec)) if (s.net && (!task || t === task)) for (const v of NET.check(s.net, (s.hosts || data.hosts[t]).map(h => h.name))) found.set('net ' + t + v, { k: '배선표', v, where: [t] });
+  for (const t of Object.keys(data.spec)) {
+    const f = path.join(ROOT, 'data', 'spec', t + '.js');
+    if ((task && t !== task) || !fs.existsSync(f)) continue;
+    for (const k of dupKeys(fs.readFileSync(f, 'utf8'))) found.set(`중복 ${t} ${k}`, { k: '연결표', v: `${t}에 같은 키 ${k}가 두 번 — 앞의 것이 버려짐`, where: [t] });
+  }
   for (const [name, f] of all) {
     let r; try { r = check(f(), hosts, data.identity.passwords); } catch (e) { found.set('예외 ' + e.message, { k: '예외', v: e.message, where: [name] }); continue; }
     n++;
@@ -158,7 +174,7 @@ function selftest() {
   if (check(pk, hosts).iss.length) miss.push('멀쩡한 답안을 틀렸다고 함');
   return miss;
 }
-module.exports = { blocks, check, run, selftest, psErrors };
+module.exports = { blocks, check, run, selftest, psErrors, dupKeys };
 
 if (require.main === module) {
   if (process.argv.includes('--selftest')) { const m = selftest(); console.log(m.length ? '✗ 못 잡음: ' + m.join(', ') : '망친 답안·채점 8종 모두 잡음'); process.exit(m.length ? 1 : 0); }
