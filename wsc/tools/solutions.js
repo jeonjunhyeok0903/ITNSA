@@ -69,7 +69,8 @@ function parseRegion(md, region, sections) {
 // 패키지에서는 번호가 달라지므로 [n]은 지우고, 절 번호는 절 이름으로 바꾼다(연결표 과제는 package-core가 새 번호로 바꾸니 그대로)
 function bodyRefs(id, secs, md) {
   if (!/^\*\*확인\*\*/m.test(md)) return secs;
-  const spec = fs.existsSync(path.join(ROOT, 'data/spec', `${id}.js`));
+  // 2018-1·2019-1 연결표는 절 이름으로 바뀐 글을 보고 적었다(sol의 찾는 글) — 이 둘은 연결표가 있어도 절 이름으로 바꾼다
+  const spec = !['2018-1', '2019-1'].includes(id) && fs.existsSync(path.join(ROOT, 'data/spec', `${id}.js`));
   const name = {}; for (const m of md.matchAll(/^## (\d+)\. (.*)$/gm)) name[m[1]] = stripTags(m[2]).split(/ [—(]/)[0].trim();
   for (const s of secs) {
     let f = false;

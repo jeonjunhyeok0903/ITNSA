@@ -1121,6 +1121,12 @@
     // 그 요구사항이 안 뽑히면 답안에서 통째로 빠진다(답안대로 해도 scp 등이 안 됨) → 기본 구성에 늘 넣는다
     const fwd = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && /^(router|firewall|isp)$/.test(h.role) && new Set(h.ifs.map(f => f.net).filter(Boolean)).size > 1).map(h => h.name) : [];
     if (fwd.length) L.push(`### 0-${++bn}. 패킷 전달(라우터·방화벽)`, '', `#### ${fwd.join(', ')}`, '', '**IP forwarding 켜기** — 대역 사이를 잇는 장비는 이 설정이 없으면 다른 대역으로 아무것도 넘어가지 않습니다', '```bash', 'echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/90-forward.conf', 'echo "net.ipv6.conf.all.forwarding=1" >> /etc/sysctl.d/90-forward.conf', 'sysctl --system', '```', '');
+    // DHCP 요구사항이 안 뽑힌 조합의 클라이언트는 고정 주소가 된다 — 답안에 주소·DNS를 넣는 단계(연결표 dhcp의 static)
+    const fixed = sec === 1 && c.spec ? Object.entries(c.spec.S).flatMap(([t, ex]) => Object.entries(ex.spec.dhcp || {}).filter(([h, d]) => d.static && !ex.has(d.by) && ex.keep.includes(h)).map(([h, d]) => [t, h, d, ex])) : [];
+    if (fixed.length) L.push(`### 0-${++bn}. 고정 주소 클라이언트`, '', '이 과제에는 이 장비에 주소를 줄 DHCP 서버가 없어 주소와 DNS 서버를 직접 넣습니다(NetworkManager).', '', ...fixed.flatMap(([t, h, d, ex]) => {
+      const dns = d.static.dns && SPEC.cond(d.static.dns[0], ex.has) ? ` ipv4.dns ${d.static.dns[1]}` : '';
+      return [`#### ${rm(t, h)}`, '', '```bash', "C=$(nmcli -g NAME,TYPE con show --active | awk -F: '/ethernet/{print $1; exit}')", rm(t, `nmcli con mod "$C" ipv4.method manual ipv4.addresses ${d.ip} ipv4.gateway ${d.static.gw}${dns}`), 'nmcli con up "$C"', 'sleep 3', 'sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 $(hostname)/" /etc/hosts   # 바꾼 장비 이름이 바로 풀리게(sssd 시작이 늦어지지 않게)', '```', ''];
+    }));
     basics.forEach(([t, list]) => list.forEach(([s]) => {
       const txt = prune(t, chap(t, rm(t, s.body))).text;
       placed[`${t}|${s.no}`] = '0. 기본 구성'; shown[`${t}|${s.no}`] = txt;
@@ -1455,7 +1461,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     // 요구사항 제목 → 짧은 서비스 이름("DNS 서비스" → "DNS")
     const svcName = t => String(t || '').replace(/\s*(서비스|구성|설정|구축)\s*$/g, '').replace(/\s*(서비스|구성)\s*$/g, '').trim();
     if (sec !== 4 || !topoImg) {
-      const topoOf = () => buildTopology(picks, mapped, sec === 4 ? data.hosts : hostsTx, (t, x) => sec === 4 ? x : rm(t, x), r, res.only, fixedIp && sec !== 4, SP && NETS.length ? 'net' : !!SP, t => SP && SP.S[t] ? SP.S[t].spec.hosts : (data.hosts || {})[t]);
+      const topoOf = () => buildTopology(picks, mapped, sec === 4 ? data.hosts : hostsTx, (t, x) => sec === 4 ? x : rm(t, x), r, res.only, fixedIp && sec !== 4, SP && NETS.length ? 'net' : !!SP, t => [...((SP && SP.S[t] && SP.S[t].spec.hosts) || []), ...((data.hosts || {})[t] || [])]);
       topo = topoOf();
       // VM(장비) 수 지정: 라우터·방화벽·ISP·스위치는 그대로, 덜 쓰인 서버·클라이언트를 같은 종류의 다른 장비로 합친다
       //   (이름은 RENAME, 주소는 R.exact 로 바꿔 과제지·채점지·스크립트·모범답안 전체에 같이 반영)
