@@ -18,7 +18,7 @@ export type McpDb = { read(): Promise<DB>; write<T>(fn: (db: DB) => T | Promise<
 
 export class ConnectorError extends Error {}
 
-const BAD = "커넥터 주소가 맞지 않아요. ITNSA 설정 → Claude 커넥터에서 주소를 다시 복사해 claude.ai에 넣어 주세요.";
+const BAD = "커넥터 주소가 맞지 않아요. SIT 설정 → Claude 커넥터에서 주소를 다시 복사해 claude.ai에 넣어 주세요.";
 
 export function connectorDb(token: string): McpDb {
   if (!/^[\w-]{20,100}$/.test(token)) throw new ConnectorError(BAD);
@@ -35,7 +35,7 @@ export function connectorDb(token: string): McpDb {
     const { data, error } = await sb.rpc("mysw_mcp_read", { p_hash: hash });
     if (error) {
       if (/function .* does not exist|Could not find the function/i.test(error.message))
-        throw new ConnectorError("ITNSA 서버 준비가 덜 됐어요 (커넥터용 DB 함수가 없음). 관리자에게 supabase/mcp-connector.sql 실행을 부탁하세요.");
+        throw new ConnectorError("SIT 서버 준비가 덜 됐어요 (커넥터용 DB 함수가 없음). 관리자에게 supabase/mcp-connector.sql 실행을 부탁하세요.");
       throw new Error(`데이터를 불러오지 못했어요: ${error.message}`);
     }
     const row = (data as { data: Partial<DB>; version: number }[] | null)?.[0];

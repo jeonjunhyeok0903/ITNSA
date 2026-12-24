@@ -56,7 +56,7 @@ function fromLocal() {
 
 const placeholder = () => ({
   html: Buffer.from(
-    `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>ITNSA — WSC 과제 생성기 없음</title></head>` +
+    `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>SIT — WSC 과제 생성기 없음</title></head>` +
       `<body style="font-family:sans-serif;padding:2rem;line-height:1.6"><h1>생성기 파일이 없어요</h1>` +
       `<p>WSC 과제 생성기는 비공개 저장소(ITNSA-private)에 있어요. 협업자는 <code>npm run private -- setup</code>으로 받은 뒤 다시 빌드하세요.</p>` +
       `<!-- WSC_DATA 없음: 안내 페이지 --></body></html>`,

@@ -40,7 +40,7 @@ export default function WscMembers() {
     const who = name.trim();
     const ok = await run(
       () => api(URL, { method: "POST", body: { code, name } }),
-      `${who} 님을 추가했어요. 친구가 ITNSA를 새로고침하면 WSC 메뉴가 보여요.`,
+      `${who} 님을 추가했어요. 친구가 SIT을 새로고침하면 WSC 메뉴가 보여요.`,
     );
     if (ok) {
       setCode("");

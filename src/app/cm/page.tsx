@@ -5,7 +5,7 @@ import { getCtx } from "@/lib/context";
 import { canUseWsc } from "@/lib/wsc";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "명령어 훈련 — ITNSA" };
+export const metadata: Metadata = { title: "명령어 훈련 — SIT" };
 
 /** 기능경기대회 명령어 암기 훈련 (WSC 메뉴와 같은 사람만). 코드는 cm/src(예전 CM 저장소)에서 복사한 src/cm */
 export default async function CmPage() {
