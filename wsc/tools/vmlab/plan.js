@@ -218,12 +218,13 @@ for (const h of hosts) {
   if (up.length === 1) up[0].n.gw4 = up[0].ip.split('/')[0];
   else if (up.length) warnings.push(`${h.name}: 기본 게이트웨이 후보가 ${up.length}개(${up.map(x => x.ip.split('/')[0]).join(', ')}) → 계획.json 의 그 NIC에 gw4 를 직접 적으세요`);
 }
-// 모범답안의 주소 표(2과제) → 랜카드 이름(Ethernet0…)·기본 게이트웨이를 답안과 똑같이. 표에 없는 NIC은 남은 번호를 차례로
+// 모범답안의 주소 표(2과제) → 랜카드 이름(Ethernet0…)·기본 게이트웨이를 답안과 똑같이. 표에 없는 NIC은 남은 번호를 차례로(3과제는 표가 없어 번호만)
 {
-  const f = (section || 1) === 2 && find(/^모범답안.*\.md$/), md = f ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
+  const f = [2, 3].includes(section || 1) && find(/^모범답안.*\.md$/), md = f ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
   if (/\bEthernet\d\b/.test(md)) {
-    const T = require('./answer.js').nicTable(md);
+    const T = section === 2 ? require('./answer.js').nicTable(md) : {};
     for (const h of hosts) {
+      if (h.template === 'cml') continue;
       for (const n of h.nics) {
         const t = T[(n.ip4 && n.ip4[0] || '').split('/')[0]]; if (!t) continue;
         n.name = t.name;

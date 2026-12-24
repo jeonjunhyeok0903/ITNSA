@@ -292,6 +292,12 @@ function apply() {
   const fixSvi = () => { for (const d of sviDev) { wait(d); let v = ''; for (const l of tel(mg[d], ['show interfaces | include ^Vlan|bia']).split(/\r?\n/)) { let m;
       if ((m = /^(\S+) is /.exec(l))) v = m[1]; else if (/^Vlan/.test(v) && (m = /address is (\S+) \(bia/.exec(l))) { const k = v + '|' + m[1], o = sviMac[k]; if (!o || o === d) { sviMac[k] = d; continue; }
         const nm = '0200.' + (+v.slice(4)).toString(16).padStart(4, '0') + '.' + (+mg[d].split('.').pop()).toString(16).padStart(4, '0'); tel(mg[d], ['conf t', 'interface ' + v, 'mac-address ' + nm, 'end']); console.log('      ' + d + ' ' + v + ': MAC이 ' + o + '와 같아 ' + nm + '로 바꿈'); } } } sviDev.clear(); };
+  // ASA 이중화가 설정을 맞추는 중에는 명령마다 "계속할까?"를 물어 붙여 넣은 줄이 무시된다(2026-12-24 CML 실측, 2022-3의 PUBLIC-FW) → 다 맞춰질 때까지 기다린다
+  const SYNC = /Configuration syncing is in progress/, asaSync = dev => { const t0 = Date.now(); let st = ''; const busy = () => { st = (/Other host: .*? - (.+)/.exec(tel(mg[dev], ['show failover | include host:']).replace(/\r/g, '')) || [])[1] || ''; return /sync|cold|bulk|negotiation|config/i.test(st); };
+    while (busy() && Date.now() - t0 < 5 * 60000) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},10000)']); if (Date.now() - t0 > 15000) console.log('      ' + dev + ': 이중화가 맞춰지기를 기다림 ' + Math.round((Date.now() - t0) / 1000) + '초 (' + st.trim() + ')'); };
+  // 답안의 보기 MAC(arp inside 192.168.0.1 000c.29aa.bbcc)은 사람이 그 서버의 것으로 바꿔 넣는 줄 → 그 IP를 가진 VM의 실제 MAC(lab.ps1의 MacOf와 같은 계산)
+  const planO = planF ? JSON.parse(fs.readFileSync(planF, 'utf8').replace(/^\uFEFF/, '')) : { hosts: [] };
+  const macOf = ip => { for (const h of planO.hosts) { if (/cml/.test(h.template)) continue; const k = (h.nics || []).findIndex(n => (n.ip4 || []).some(a => a.split('/')[0] === ip)); if (k < 0) continue; const x = require('crypto').createHash('md5').update(planO.task + '|' + h.name + '|' + k, 'utf8').digest(); return '0050.56' + [x[0] & 0x3f, x[1], x[2]].map(b => b.toString(16).padStart(2, '0')).join('').replace(/^(..)/, '$1.'); } };
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i]; if (!pick(s, i)) continue; const tag = String(i + 1).padStart(3, '0');
     if (s.type !== 'ios') {
@@ -313,6 +319,7 @@ function apply() {
         if (sn && devOf({ host: sn[2] })) return sn[1] + dev + sn[3];                                       // "라우터 이름만 바꿔 넣는다"
         if (/^aaa new-model/.test(l) && !asa) return [l, 'aaa authentication login MGMT none', 'aaa authorization exec MGMT none', 'line vty 5 15', ' login authentication MGMT', ' authorization exec MGMT', ' exit']; // 관리 접속은 AAA에서 뺀다
         if (/^firewall transparent/.test(l) && asa && /Transparent/i.test(tel(mg[dev], ['show firewall']))) return [];  // 이미 투명 모드(다시 넣으면 설정이 지워질 수 있다)
+        const am = asa && /^arp (\S+) ([\d.]+) [0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}(.*)$/i.exec(l), mac = am && macOf(am[2]); if (mac) return 'arp ' + am[1] + ' ' + am[2] + ' ' + mac + am[3];
         return EXEC.test(l) && !asa ? 'do ' + l : l;
       }), at = L.findIndex(l => /^\s*(do )?reload$/.test(l)), go = at >= 0 ? L.slice(0, at) : L;
     if (go.some(l => /^no ip routing$/.test(l.trim())) && !asa) flatMgmt(mg[dev]);
@@ -321,7 +328,9 @@ function apply() {
       const t0 = Date.now(); let ok = false; while (!ok && Date.now() - t0 < 6 * 60000) { ok = /^\s*\*~(?!127\.)/m.test(tel(mg[dev], ['show ntp associations'])); if (!ok) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); }
       console.log('      ' + dev + ': 시간 서버에 ' + (ok ? '맞춰짐' : '6분이 지나도 안 맞음') + ' (' + Math.round((Date.now() - t0) / 1000) + '초)');
     }
+    if (asa) asaSync(dev);
     let out = go.length ? tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']) : '';
+    if (asa && SYNC.test(out) && !go.some(l => /^failover$/.test(l.trim()))) { spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); asaSync(dev); out = tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']); }
     const en = go.map(l => /^crypto (?:pki|ca) enroll\s+(\S+)/i.exec(l)).filter(Boolean).pop();
     if (en && keep.manual[dev + '|' + en[1]]) {
       const c = REQ.exec(out), b = !c && /(?:^|\n)((?:[A-Za-z0-9+/=]{40,}\s*\n)+[A-Za-z0-9+/=]*)/.exec(out.slice(Math.max(0, out.search(/Certificate Request (?:follows|to terminal)/i))));
