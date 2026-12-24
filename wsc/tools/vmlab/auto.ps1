@@ -165,13 +165,15 @@ function RunAuto($no, [string[]]$lines) {
     $x = AutoHost $b.dev; if (-not $x) { return (& $fail "$($b.dev) VM 없음") }
     $h = $x.h; $what = "$($b.dev)" + $(if ($b.arg) { " $($b.arg)" })
     if (($x.lin -or $x.cml) -and $b.op -ne 'run') { return (& $fail "$what 은(는) '장비' 줄만 자동으로 함") }
-    if ($b.cmds -match 'wsc-ff\.py') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'firefox-open.py'), '/root/wsc-ff.py') | Out-Null }   # Firefox로 열어 인증서 경고를 보는 도구
-    if ($b.cmds -match 'wsc-chat\.py') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'xmpp-chat.py'), '/root/wsc-chat.py') | Out-Null }   # 채팅(XMPP)으로 로그인해 주고받는 도구
-    if ($b.cmds -match 'wsc-vpn\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'vpn-eap.ps1'), 'C:\Windows\Temp\wsc-vpn.ps1') | Out-Null }   # VPN에 화면 없이 붙는 도구
-    if ($b.cmds -match 'wsc-1x\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'dot1x-login.ps1'), 'C:\Windows\Temp\wsc-1x.ps1') | Out-Null }   # 유선 802.1X 사용자를 바꾸는 도구
-    if ($b.cmds -match 'wsc-web\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'web-login.ps1'), 'C:\ProgramData\wsc-web.ps1') | Out-Null }   # 브라우저 대신 접속·로그인하는 도구(일반 사용자도 읽게 ProgramData에)
-    if ($b.cmds -match 'wsc-ui\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'ui-run.ps1'), 'C:\ProgramData\wsc-ui.ps1') | Out-Null }   # 로그온한 화면에서 프로그램이 정책에 막히는지 보는 도구
-    if ($b.cmds -match 'wsc-pxe\.ps1') { GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here 'pxe-boot.ps1'), 'C:\ProgramData\wsc-pxe.ps1') | Out-Null }   # 네트워크 부팅으로 설치 화면까지 가는 도구
+    # 도우미 복사 — VM이 바쁘면 실패하므로(2026-12-24: 복사가 안 된 채 채점해 X) 오류가 없어질 때까지 다시 한다
+    $put = { param($h, $src, $dst) for ($k = 0; $k -lt 6; $k++) { $r = GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here $src), $dst); if ($r -notmatch '(?m)^Error: ') { return }; Start-Sleep 10 }; AutoSay "도우미 $src 복사 실패: $((($r -split '\n')[0]).Trim())" }
+    if ($b.cmds -match 'wsc-ff\.py') { & $put $h 'firefox-open.py' '/root/wsc-ff.py' }   # Firefox로 열어 인증서 경고를 보는 도구
+    if ($b.cmds -match 'wsc-chat\.py') { & $put $h 'xmpp-chat.py' '/root/wsc-chat.py' }   # 채팅(XMPP)으로 로그인해 주고받는 도구
+    if ($b.cmds -match 'wsc-vpn\.ps1') { & $put $h 'vpn-eap.ps1' 'C:\Windows\Temp\wsc-vpn.ps1' }   # VPN에 화면 없이 붙는 도구
+    if ($b.cmds -match 'wsc-1x\.ps1') { & $put $h 'dot1x-login.ps1' 'C:\Windows\Temp\wsc-1x.ps1' }   # 유선 802.1X 사용자를 바꾸는 도구
+    if ($b.cmds -match 'wsc-web\.ps1') { & $put $h 'web-login.ps1' 'C:\ProgramData\wsc-web.ps1' }   # 브라우저 대신 접속·로그인하는 도구(일반 사용자도 읽게 ProgramData에)
+    if ($b.cmds -match 'wsc-ui\.ps1') { & $put $h 'ui-run.ps1' 'C:\ProgramData\wsc-ui.ps1' }   # 로그온한 화면에서 프로그램이 정책에 막히는지 보는 도구
+    if ($b.cmds -match 'wsc-pxe\.ps1') { & $put $h 'pxe-boot.ps1' 'C:\ProgramData\wsc-pxe.ps1' }   # 네트워크 부팅으로 설치 화면까지 가는 도구
     switch ($b.op) {
       'off' { AutoSay "$what 끄기"; $undo.off[$b.dev] = $x; if (-not (AutoPower $h $x.vmn $false)) { return (& $fail "$what 끄지 못함") }; return }
       'on' { AutoSay "$what 켜기"; $undo.off.Remove($b.dev); if (-not (AutoPower $h $x.vmn $true)) { return (& $fail "$what 켜지 못함") }; return }

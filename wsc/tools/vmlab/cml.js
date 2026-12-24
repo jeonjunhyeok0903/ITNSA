@@ -231,6 +231,14 @@ function push() {
   }
 }
 
+// L2 스위치에 `no ip routing`을 넣으면 관리용 VRF(MGMT)가 멈춰 telnet이 끊긴다(2026-12-24 CML 실측, 2025-3의 AS1~4)
+// → 먼저 관리 포트 G3/3을 VRF에서 뺀다. 도중에 연결이 끊기므로 한 번에 붙여 넣고, 다시 접속될 때까지 기다린다
+function flatMgmt(ip) {
+  const code = `const net=require('net'),ip='${ip}',P=['conf t','interface GigabitEthernet3/3','no vrf forwarding','ip address '+ip+' 255.255.255.0','no shutdown','exit','no ip routing','end',''].join('\\r');
+const s=net.connect(3001,ip);s.on('error',()=>{});setTimeout(()=>s.write(P),1500);setTimeout(()=>{s.destroy();let k=0;const t=()=>{const q=net.connect(3001,ip);q.setTimeout(3000,()=>{q.destroy();++k<15?setTimeout(t,3000):process.exit(1)});q.on('error',()=>{++k<15?setTimeout(t,3000):process.exit(1)});q.on('connect',()=>{q.destroy();process.exit(0)})};t()},5000);`;
+  try { execFileSync(process.execPath, ['-e', code], { timeout: 120000 }); } catch { console.log('      ⚠ ' + ip + ': 관리 통로를 옮긴 뒤 다시 접속되지 않음'); }
+}
+
 // 켜진 장비에 답안 단계를 작업 순서대로 넣는다. 설정 모드에서 시작하고, 실행 모드 명령(show·write·clear·copy·crypto pki 확인 등)은 do를 붙인다
 function apply() {
   const { spawnSync } = require('child_process'), cfg = require('./config.js')();
@@ -271,10 +279,23 @@ function apply() {
     while (!ok && Date.now() - t0 < 20 * 60000) { ok = /#/.test(tel(mg[dev], ['show clock'], { MAX: '20000', IDLE: '4000' }).replace(/% telnet 실패[\s\S]*/, '')); if (!ok) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); }
     console.log('      ' + dev + ': ' + (ok ? '다시 켜짐' : '20분이 지나도 응답 없음')); if (!ok) bad++; delete down[dev]; };
   const pick = (s, i) => i + 1 >= from && (!only || only.includes(String(s.host).toLowerCase())), devOf = s => Object.keys(mg).find(k => k.toLowerCase() === String(s.host).toLowerCase());
+  // iosvl2는 이미 올라온 포트에 `switchport mode trunk`를 넣으면 설정만 trunk이고 실제로는 access로 남을 때가 있다(2026-12-24 CML 실측, 2025-3의 DS1~4)
+  // → PC 단계 앞과 맨 끝에서 그런 포트를 찾아 껐다 켠다(사람은 shutdown → no shutdown)
+  const trunkDev = new Set();
+  const fixTrunk = () => { for (const d of trunkDev) { wait(d); let n = '', a = ''; const badP = [];
+    for (const l of tel(mg[d], ['show interfaces switchport | include ^Name|^Administrative Mode|^Operational Mode']).split(/\r?\n/)) { let m;
+      if ((m = /^Name: (\S+)/.exec(l))) n = m[1]; else if ((m = /^Administrative Mode: (.+)/.exec(l))) a = m[1].trim(); else if ((m = /^Operational Mode: (.+)/.exec(l)) && a === 'trunk' && /^static access/.test(m[1])) badP.push(n); }
+    if (!badP.length) continue; const set = c => tel(mg[d], ['conf t', ...badP.flatMap(p => ['interface ' + p, c]), 'end']);
+    set('shutdown'); set('no shutdown'); console.log('      ' + d + ': trunk로 안 바뀐 포트를 껐다 켬 (' + badP.join(', ') + ')'); } trunkDev.clear(); };
+  // iosvl2의 VLAN 인터페이스 MAC은 장비 MAC 한 바이트로만 정해져 두 스위치가 우연히 같을 수 있다(그 VLAN만 서로 안 보임, HSRP Standby unknown) → 뒤 장비 것을 바꾼다
+  const sviDev = new Set(), sviMac = {};
+  const fixSvi = () => { for (const d of sviDev) { wait(d); let v = ''; for (const l of tel(mg[d], ['show interfaces | include ^Vlan|bia']).split(/\r?\n/)) { let m;
+      if ((m = /^(\S+) is /.exec(l))) v = m[1]; else if (/^Vlan/.test(v) && (m = /address is (\S+) \(bia/.exec(l))) { const k = v + '|' + m[1], o = sviMac[k]; if (!o || o === d) { sviMac[k] = d; continue; }
+        const nm = '0200.' + (+v.slice(4)).toString(16).padStart(4, '0') + '.' + (+mg[d].split('.').pop()).toString(16).padStart(4, '0'); tel(mg[d], ['conf t', 'interface ' + v, 'mac-address ' + nm, 'end']); console.log('      ' + d + ' ' + v + ': MAC이 ' + o + '와 같아 ' + nm + '로 바꿈'); } } } sviDev.clear(); };
   for (let i = 0; i < steps.length; i++) {
     const s = steps[i]; if (!pick(s, i)) continue; const tag = String(i + 1).padStart(3, '0');
     if (s.type !== 'ios') {
-      const batch = [s]; while (i + 1 < steps.length && steps[i + 1].type !== 'ios' && pick(steps[i + 1], i + 1)) batch.push(steps[++i]);
+      fixTrunk(); fixSvi(); const batch = [s]; while (i + 1 < steps.length && steps[i + 1].type !== 'ios' && pick(steps[i + 1], i + 1)) batch.push(steps[++i]);
       const f = path.join(log, tag + '._서버.json'), lf = path.join(log, tag + '._서버.log'), g = path.join(path.dirname(planF), 'guest'); fs.writeFileSync(f, JSON.stringify(batch.map(forVm), null, 1)); fs.rmSync(lf, { force: true });
       batch.forEach((b, k) => fs.rmSync(path.join(g, String(k + 1).padStart(3, '0') + '.' + b.host + '.log'), { force: true }));
       const r = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'apply.ps1'), '-Plan', planF, '-Steps', f, '-Log', lf, '-NoGui'], { stdio: 'ignore', windowsHide: true });
@@ -283,7 +304,7 @@ function apply() {
       batch.forEach((b, k) => { const x = path.join(g, String(k + 1).padStart(3, '0') + '.' + b.host + '.log'); if (!fs.existsSync(x)) return; for (const p of fs.readFileSync(x, 'utf8').split('##FILE ').slice(1)) { const c = PEM.exec(p.replace(/\r/g, '')); if (c) keep.pem[p.split(/\r?\n/)[0].trim()] = c[0]; } }); saveKeep(); continue;
     }
     const dev = devOf(s); if (!dev) { console.log(tag + ' ' + s.host + ': 관리 주소 없음 — 건너뜀'); continue; }
-    wait(dev); const asa = /asav/.test(mg['@' + dev] || '');
+    wait(dev); const asa = /asav/.test(mg['@' + dev] || ''); if (/switchport mode trunk/.test(s.text)) trunkDev.add(dev); if (/^\s*interface vlan/im.test(s.text)) sviDev.add(dev);
     for (const m of s.text.matchAll(/^\s*crypto (?:pki|ca) trustpoint (\S+)((?:\r?\n[ \t]+.*)*)/gm)) if (/enrollment terminal/.test(m[2])) keep.manual[dev + '|' + m[1]] = 1;
     const L = s.text.replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim() && !/^\s*!/.test(l) && !/^(en|enable|conf t|configure terminal|end)$/i.test(l.trim()))
       .flatMap(l => {
@@ -294,6 +315,12 @@ function apply() {
         if (/^firewall transparent/.test(l) && asa && /Transparent/i.test(tel(mg[dev], ['show firewall']))) return [];  // 이미 투명 모드(다시 넣으면 설정이 지워질 수 있다)
         return EXEC.test(l) && !asa ? 'do ' + l : l;
       }), at = L.findIndex(l => /^\s*(do )?reload$/.test(l)), go = at >= 0 ? L.slice(0, at) : L;
+    if (go.some(l => /^no ip routing$/.test(l.trim())) && !asa) flatMgmt(mg[dev]);
+    // 서버를 이미 적은 장비에 `ntp master`만 넣는 단계: 서버에 맞춰진 뒤에 넣는다(먼저 넣으면 127.127.1.1끼리 순환으로 보여 서버를 끝까지 거부한다 — 2026-12-24 CML 실측, 2024-3의 SITE1-R)
+    if (!asa && go.some(l => /^ntp master/.test(l)) && !go.some(l => /^ntp server/.test(l)) && /^ntp server /m.test(tel(mg[dev], ['show run | include ^ntp server']).replace(/.*#.*/g, ''))) {
+      const t0 = Date.now(); let ok = false; while (!ok && Date.now() - t0 < 6 * 60000) { ok = /^\s*\*~(?!127\.)/m.test(tel(mg[dev], ['show ntp associations'])); if (!ok) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); }
+      console.log('      ' + dev + ': 시간 서버에 ' + (ok ? '맞춰짐' : '6분이 지나도 안 맞음') + ' (' + Math.round((Date.now() - t0) / 1000) + '초)');
+    }
     let out = go.length ? tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']) : '';
     const en = go.map(l => /^crypto (?:pki|ca) enroll\s+(\S+)/i.exec(l)).filter(Boolean).pop();
     if (en && keep.manual[dev + '|' + en[1]]) {
@@ -307,6 +334,7 @@ function apply() {
     console.log(tag + ' ' + (errs.length ? '✗' : '✓') + ' ' + dev + ': ' + (go.find(l => !/^hostname/.test(l)) || L[0]) + ' … ' + L.length + '줄' + (at >= 0 ? ' + reload' : '') + (errs.length ? '\n      ' + [...new Set(errs.map(x => x.trim()))].slice(0, 5).join('\n      ') : ''));
   }
   for (const d of Object.keys(down)) wait(d);
+  fixTrunk(); fixSvi();
   console.log('적용 끝: 단계 ' + steps.length + '개, 오류 보인 단계 ' + bad + '개 (기록 ' + log + ')');
 }
 

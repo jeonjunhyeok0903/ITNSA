@@ -208,6 +208,11 @@ foreach ($h in $hosts) {
       $L = @($L | Where-Object { $_ -notmatch '^sata0(\.present|:1\.)' })
       $L += 'sata0.present = "TRUE"'; $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"'
     }
+    # Hyper-V만 설치하는 장비(vhv — 2020-2 클러스터 노드): VT-x와 메모리. CPU는 위와 같은 까닭으로 1개로 시작한다
+    if ($h.vhv -and -not $h.hv) {
+      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket)' })
+      $L += 'vhv.enable = "TRUE"'; $L += 'numvcpus = "1"'; $L += 'cpuid.coresPerSocket = "1"'; $L += "memsize = `"$([int]$h.vhv.memGB * 1024)`""
+    }
     # 리눅스: 데비안 설치 디스크 전부를 CD로 — 1번 디스크에 없는 패키지(krb5-kdc-ldap 등)도 받게. 게스트에서는 LinuxScript가 file: 저장소로 잡는다(2026-12-23)
     $deb = @($cfg.iso.debian | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
     if ($t.os -eq 'linux' -and $deb.Count) {
@@ -271,6 +276,8 @@ function LinuxScript($h) {
   $s += 'if [ "$NM" != active ]; then systemctl restart networking || { ifdown -a --exclude=lo; ifup -a; }; fi'
   # 설치 디스크를 붙여 둔 채 file: 저장소로 — cdrom: 저장소는 apt update가 늘 실패하고, 디스크가 여러 장이면 바꿔 끼우라고 물어 자동 적용이 멈춘다
   $s += 'n=0; for c in /dev/sr*; do [ -b "$c" ] || continue; d=/media/wsc-$(basename $c); mkdir -p $d; mount -o ro $c $d 2>/dev/null; [ -d $d/dists/trixie ] || { umount $d 2>/dev/null; rmdir $d; continue; }; grep -q " $d " /etc/fstab || echo "$c $d udf,iso9660 ro,nofail 0 0" >> /etc/fstab; [ $n = 0 ] && : > /etc/apt/sources.list; n=1; echo "deb [trusted=yes] file:$d trixie $(cd $d/dists/trixie; ls -d main contrib non-free-firmware 2>/dev/null | tr "\n" " ")" >> /etc/apt/sources.list; done; [ $n = 0 ] || apt-get update'
+  # 지급된 데비안 ISO 자리(/var/lib/libvirt/images/debian.iso): 1번 설치 디스크를 파일처럼 보이게 한다(48GB라 복사하지 않는다). 장치를 바로 이으면 xorriso는 "busy", QEMU는 "regular file 아님"으로 실패한다
+  if ($h.vhv -and $h.vhv.iso) { $s += 'I=/var/lib/libvirt/images/debian.iso; mkdir -p ${I%/*}; DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-utils >/dev/null; for c in /dev/sr*; do [ -d /media/wsc-$(basename $c)/install.amd ] && { printf "%s\n" "[Unit]" "Before=libvirtd.service" "[Service]" "ExecStartPre=/bin/sh -c \"rm -f $I; touch $I\"" "ExecStart=/usr/bin/qemu-storage-daemon --blockdev driver=host_device,node-name=d,filename=$c,read-only=on --export type=fuse,id=e,node-name=d,mountpoint=$I,allow-other=on" "[Install]" "WantedBy=multi-user.target" > /etc/systemd/system/wsc-iso.service; systemctl daemon-reload; systemctl enable --now wsc-iso; break; }; done' }
   if ($Level -ge 2) {
     $s += 'timedatectl set-timezone Asia/Seoul'
     $s += 'grep -q "set si ic nu" /etc/vim/vimrc.local 2>/dev/null || echo "set si ic nu" >> /etc/vim/vimrc.local'

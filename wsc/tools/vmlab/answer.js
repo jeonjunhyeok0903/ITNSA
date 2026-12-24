@@ -67,8 +67,8 @@ function parse(md, known, spaced) {
     if (/^@reboot\b/.test(l.trim())) { for (const h of hosts) push({ host: h, type: 'reboot' }); continue; }
     if ((m = l.match(/^>\s*수동\s*:\s*(.+)$/))) { push({ host: hosts.join(',') || null, type: 'manual', text: m[1].trim() }); continue; }
     if ((m = l.match(/^`([^`\s]+)`\s*$/)) && /[\/\\]/.test(m[1])) { pendingPath = m[1]; append = false; continue; }
-    // 설명 문장 속 경로: "… `/etc/wireguard/wg0.conf`를 열어 아래처럼 쓴다" · "`/etc/postfix/master.cf` 맨 아래에 추가한다"
-    if ((m = l.match(/`(\/[^`\s]+)`.*?(아래처럼 쓴다|맨 아래에 추가)/))) { pendingPath = m[1]; append = /추가/.test(m[2]); continue; }
+    // 설명 문장 속 경로: "… `/etc/wireguard/wg0.conf`를 열어 아래처럼 쓴다" · "`/etc/postfix/master.cf` 맨 아래에 추가한다(붙인다)" · "`/etc/…/default` (파일 전체)"
+    if ((m = l.match(/`(\/[^`\s]+|[A-Z]:\\[^`\s]+)`.*?(아래처럼 쓴다|파일 전체|메모장으로 만들|맨 (?:아래|끝)에 (?:추가|붙))/))) { pendingPath = m[1]; append = /^맨/.test(m[2]); continue; }
     if ((m = l.match(/^```\s*([\w-]*)\s*$/))) {
       const lang = m[1].toLowerCase(); const body = [];
       for (i++; i < lines.length && !/^```\s*$/.test(lines[i]); i++) body.push(lines[i]);
@@ -121,6 +121,9 @@ function forLab(steps, pw) {
       let t = L[i]; while (/`\s*$/.test(t.split('\n').pop()) && i + 1 < L.length) t += '\n' + L[++i]; // 줄 끝 ` = 한 명령
       if (/@['"]\s*$/.test(t)) here = true;
       if (pw) t = t.replace(/\(?Get-Credential\s+['"]?([\w.-]+\\[\w.-]+)['"]?\)?/g, (x, u) => cred(u)).replace(/(-Credential\s+)['"]?([\w.-]+\\[\w.-]+)['"]?(?=\s|$)/g, (x, a, u) => a + cred(u));
+      // 전화 접속 창(rasphone -d 이름   # 도메인\사용자 / 암호 …)도 누를 사람이 없다 → 같은 자격 증명을 저장하는 도우미를 그 자리에서 실행
+      const dial = /^\s*rasphone\s+-d\s+['"]?([\w.-]+)['"]?\s*#\s*([\w.-]+\\[\w.-]+)\s*\/\s*(\S+)/.exec(t);
+      if (dial) t = '& {\n' + fs.readFileSync(require('path').join(__dirname, 'vpn-save.ps1'), 'utf8').replace(/^\uFEFF/, '').replace(/\r/g, '') + `\n} '${dial[1]}' '${dial[2]}' '${dial[3]}'`;
       const away = /-ComputerName\b|-VMName\b|\bInvoke-Command\b/.test(t); // 다른 장비를 다시 시작하는 것은 그대로
       let again = false;
       if (!away && /^\s*Restart-Computer\b/.test(t)) { if (depth) late = true; else { flush(); reboot(s); } continue; }

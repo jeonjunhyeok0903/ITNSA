@@ -28,11 +28,12 @@ $p = Join-Path $env:TEMP "$nic.xml"; $has = (Test-Path $p) -and ((Get-Content -R
 if (-not $has) { 'SET=NO-PROFILE'; exit 1 }
 @"
 <?xml version="1.0"?>
-<EapHostUserCredentials xmlns="http://www.microsoft.com/provisioning/EapHostUserCredentials" xmlns:eapCommon="http://www.microsoft.com/provisioning/EapCommon" xmlns:baseEap="http://www.microsoft.com/provisioning/BaseEapMethodUserCredentials">
-<EapMethod><eapCommon:Type>25</eapCommon:Type><eapCommon:AuthorId>0</eapCommon:AuthorId></EapMethod>
-<Credentials xmlns:eapUser="http://www.microsoft.com/provisioning/EapUserPropertiesV1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:baseEap="http://www.microsoft.com/provisioning/BaseEapUserPropertiesV1" xmlns:MsPeap="http://www.microsoft.com/provisioning/MsPeapUserPropertiesV1" xmlns:MsChapV2="http://www.microsoft.com/provisioning/MsChapV2UserPropertiesV1">
-<baseEap:Eap><baseEap:Type>25</baseEap:Type><MsPeap:EapType><MsPeap:RoutingIdentity>$(& $x $User)</MsPeap:RoutingIdentity><baseEap:Eap><baseEap:Type>26</baseEap:Type><MsChapV2:EapType><MsChapV2:Username>$(& $x $User)</MsChapV2:Username><MsChapV2:Password>$(& $x $Password)</MsChapV2:Password><MsChapV2:LogonDomain>$(& $x $Domain)</MsChapV2:LogonDomain></MsChapV2:EapType></baseEap:Eap></MsPeap:EapType></baseEap:Eap>
-</Credentials></EapHostUserCredentials>
+<EapHostUserCredentials xmlns="http://www.microsoft.com/provisioning/EapHostUserCredentials" xmlns:c="http://www.microsoft.com/provisioning/EapCommon">
+<EapMethod><c:Type>25</c:Type><c:AuthorId>0</c:AuthorId></EapMethod>
+<Credentials xmlns:b="http://www.microsoft.com/provisioning/BaseEapUserPropertiesV1" xmlns:p="http://www.microsoft.com/provisioning/MsPeapUserPropertiesV1" xmlns:m="http://www.microsoft.com/provisioning/MsChapV2UserPropertiesV1">
+<b:Eap><b:Type>25</b:Type><p:EapType><p:RoutingIdentity>$(& $x $User)</p:RoutingIdentity>
+<b:Eap><b:Type>26</b:Type><m:EapType><m:Username>$(& $x $User)</m:Username><m:Password>$(& $x $Password)</m:Password><m:LogonDomain>$(& $x $Domain)</m:LogonDomain></m:EapType></b:Eap>
+</p:EapType></b:Eap></Credentials></EapHostUserCredentials>
 "@ | Set-Content $tmp -Encoding UTF8
 netsh lan set eapuserdata filename="$tmp" allusers=yes interface="$nic"; $rc = $LASTEXITCODE; Remove-Item $tmp -ErrorAction Ignore
 if ($rc) { 'SET=USER-FAIL'; exit 1 }

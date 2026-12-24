@@ -32,7 +32,7 @@ function next() {
 const idle = () => AUTO && /^\s*(do\s+)?(crypto|no shut|write|copy|wr\b|redundancy|license|failover)/i.test(last) ? Math.max(IDLE, 90000) : IDLE;
 function arm() { clearTimeout(timer); timer = setTimeout(next, idle()); }
 const done = (code, tail) => { process.stdout.write((out + buf).replace(/\r/g, '') + (tail || '')); process.exit(code); };
-let started = false, asa = false;
+let started = false, asa = false; const names = ['wsc', 'admin', 'user'];
 const onData = d => {
   const b = Buffer.from(d); const reply = [];
   for (let i = 0; i < b.length; i++) if (b[i] === 255 && i + 2 < b.length) { const c = b[i + 1], o = b[i + 2]; if (c === 253) reply.push(255, 252, o); else if (c === 251) reply.push(255, 253, o); }
@@ -40,7 +40,7 @@ const onData = d => {
   buf += strip(d.toString('latin1'));
   if (Date.now() < waitUntil) return; // @wait 중에는 장비 로그가 와도 타이머를 건드리지 않음
   // ASAv는 telnet·enable 암호를 묻는다 → 랩 공통 암호로 들어가 enable까지(IOS 장비는 로그인이 없어 여기 안 옴)
-  if (!started && /sername:\s*$/.test(buf)) { asa = true; buf = ''; sock.write('wsc\r'); return; }
+  if (!started && /sername:\s*$/.test(buf)) { asa = true; buf = ''; sock.write((names.length > 1 ? names.shift() : names[0]) + '\r'); return; } // 관리 계정이 안 되면 답안의 admin(enable을 RADIUS로 묻게 바꾼 ASA)
   if (!started && /assword:\s*$/.test(buf)) { asa = true; buf = ''; sock.write(require('./config.js')().accounts.linux.password + '\r'); return; }
   if (!started && asa && />\s*$/.test(buf)) { buf = ''; sock.write('enable\r'); return; }
   if (!started && asa && /#\s*$/.test(buf)) { started = true; buf = ''; sock.write('terminal pager 0\r'); clearTimeout(timer); timer = setTimeout(next, 600); return; }

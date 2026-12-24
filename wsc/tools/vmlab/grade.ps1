@@ -105,6 +105,7 @@ $cmlMgmt = if (Test-Path $cmlF) { Get-Content -Raw -Encoding UTF8 $cmlF | Conver
 # CML 장비에 telnet으로 명령 → 출력 줄들(ASA는 관리 포트가 23번뿐)
 function CmlRun([string]$dev, [string]$ip, [string[]]$cmds) {
   $old = $env:PORT; if ($cmlMgmt."@$dev") { $env:PORT = '23' }
+  $cmds = @($cmds | ForEach-Object { $_ -replace '(\\*)"', '$1$1\"' })   # PowerShell 5.1은 외부 프로그램에 줄 때 큰따옴표를 지운다 (show … | i "ospf 100")
   try { return @(& node (Join-Path $here 'tel.js') $ip @cmds 2>&1 | ForEach-Object { "$_" }) } finally { $env:PORT = $old }
 }
 function CmlIp([string]$dev) { if (-not $cmlMgmt -or -not $dev) { return $null }; $q = $cmlMgmt.PSObject.Properties | Where-Object { $_.Name -ieq $dev } | Select-Object -First 1; if ($q) { return $q.Value }; return $null }
@@ -122,38 +123,58 @@ function WinScript([string[]]$cmds, [int]$tmo, [string]$outF) {
   return ($ps -join "`r`n")
 }
 # 관리자로 실행 → 결과 파일 경로. $vmn = Hyper-V 안의 VM 이름(없으면 '')
+# 게스트 안의 파일 이름을 번호마다 다르게 둔다 — 같은 이름을 쓰면 VM이 바쁠 때 앞 번호의 늦은 결과가 다음 번호 칸에 들어간다(2026-12-24 2020-2 랩에서 확인)
+#   .run = 시작한 표시. 결과가 없을 때 시작도 안 했으면 한 번 더 돌리고, 시작했으면 늦게 끝나는 것을 기다린다
+$script:runSeq = 0
+function Fetch($h, [string]$v, [string]$src, [string]$o, [string]$mark, [int]$max, [scriptblock]$start) {
+  for ($n = 0; $n -lt 2; $n++) {
+    $r = "$(& $start)"; $t0 = Get-Date; $lost = $r -match '(?m)^Error: ' -and $r -notmatch 'non-zero exit code'   # 연결이 끊겨 끝을 못 본 경우만 기다린다
+    while ($true) {
+      GuestOp $h @('copyFileFromGuestToHost', $v, $src, $o) | Out-Null; if (Test-Path -LiteralPath $o) { return }; if (-not $lost -and ((Get-Date) - $t0).TotalSeconds -gt 8) { return }
+      $on = (GuestOp $h @('fileExistsInGuest', $v, $mark)) -match 'file exists'
+      if (((Get-Date) - $t0).TotalSeconds -gt $(if ($on) { $max } else { 20 })) { break }; Start-Sleep 5
+    }
+    if ($on) { return }
+  }
+}
 function WinRun($h, [string]$vmn, [string[]]$cmds, [int]$tmo, [string]$tag) {
-  $v = Join-Path (Join-Path $root $h.name) "$($h.name).vmx"
-  $f = Join-Path $Out "_g$tag.ps1"; [IO.File]::WriteAllText($f, (WinScript $cmds $tmo 'C:\Windows\Temp\wsc-grade.out'), (New-Object Text.UTF8Encoding $true))
-  GuestOp $h @('deleteFileInGuest', $v, 'C:\Windows\Temp\wsc-grade.out') | Out-Null   # 실행이 안 됐을 때 앞 번호의 결과를 읽지 않게
-  GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-grade.ps1') | Out-Null
-  $file = 'wsc-grade.ps1'
+  $v = Join-Path (Join-Path $root $h.name) "$($h.name).vmx"; $id = "$tag-$PID-$((++$script:runSeq))"; $g = "C:\Windows\Temp\wsc-g$id"
+  $f = Join-Path $Out "_g$tag.ps1"; [IO.File]::WriteAllText($f, ("'x' | Set-Content $g.run" + [char]13 + [char]10 + (WinScript $cmds $tmo "$g.tmp") + [char]13 + [char]10 + "Move-Item -Force $g.tmp $g.out"), (New-Object Text.UTF8Encoding $true))
+  $o = Join-Path $Out "_g$tag.out"; Remove-Item -LiteralPath $o -ErrorAction Ignore; $file = "$g.ps1"; $nf = ''
   if ($vmn) {
     $us = @(); $ad = Get-WscAdAdmin $P ($P.hosts | Where-Object { $_.name -eq $vmn } | Select-Object -First 1); if ($ad) { $us += $ad }; $us += 'Administrator'
-    $nf = Join-Path $Out "_n$tag.ps1"; [IO.File]::WriteAllText($nf, (NestedWrap $vmn 'C:\Windows\Temp\wsc-grade.ps1' 'C:\Windows\Temp\wsc-grade.out' $us $cfg.accounts.windows.password), (New-Object Text.UTF8Encoding $true))
-    GuestOp $h @('copyFileFromHostToGuest', $v, $nf, 'C:\Windows\Temp\wsc-nested.ps1') | Out-Null; Remove-Item $nf; $file = 'wsc-nested.ps1'
+    $nf = Join-Path $Out "_n$tag.ps1"; [IO.File]::WriteAllText($nf, ("'x' | Set-Content $g.run" + [char]13 + [char]10 + (NestedWrap $vmn "$g.ps1" "$g.out" $us $cfg.accounts.windows.password)), (New-Object Text.UTF8Encoding $true))
+    $file = "$g-n.ps1"
   }
-  GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', "/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\$file") | Out-Null
-  $o = Join-Path $Out "_g$tag.out"; GuestOp $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-grade.out', $o) | Out-Null
+  Fetch $h $v "$g.out" $o "$g.run" ([Math]::Min(300, 30 + $tmo * $cmds.Count)) {
+    GuestOp $h @('copyFileFromHostToGuest', $v, $f, "$g.ps1") | Out-Null
+    if ($nf) { GuestOp $h @('copyFileFromHostToGuest', $v, $nf, $file) | Out-Null }
+    GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', "/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file")
+  }
+  if ($nf) { Remove-Item $nf -ErrorAction Ignore }
   return $o
 }
 
 # 장비 하나에서 명령 실행 → @{ r = 'O'|'X'|'-'|'수동'; miss = @() }
 # 리눅스 VM에서 명령들을 돌리고 출력 파일 경로를 돌려준다(명령마다 시간 제한)
 function LinRun($h, [string[]]$cmds, [int]$tmo, [string]$tag) {
-  $v = Join-Path (Join-Path $root $h.name) "$($h.name).vmx"
-  $sh = @('#!/bin/bash', 'exec > /root/wsc-grade.out 2>&1', 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
+  $v = Join-Path (Join-Path $root $h.name) "$($h.name).vmx"; $g = "/root/wsc-g$tag-$PID-$((++$script:runSeq))"
+  # 다 끝난 뒤에 .out으로 이름을 바꾼다 — 도는 중에 반만 읽지 않게
+  $sh = @('#!/bin/bash', "touch $g.run", "exec > $g.tmp 2>&1", 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
   foreach ($c in $cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $tmo bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }
+  $sh += "mv $g.tmp $g.out"
   $f = Join-Path $Out "_g$tag.sh"; [IO.File]::WriteAllText($f, ($sh -join "`n") + "`n", $utf8)
-  GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-grade.sh') | Out-Null
-  GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-grade.sh') | Out-Null
-  $o = Join-Path $Out "_g$tag.out"; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-grade.out', $o) | Out-Null
+  $o = Join-Path $Out "_g$tag.out"; Remove-Item -LiteralPath $o -ErrorAction Ignore
+  Fetch $h $v "$g.out" $o "$g.run" ([Math]::Min(300, 30 + $tmo * $cmds.Count)) {
+    GuestOp $h @('copyFileFromHostToGuest', $v, $f, "$g.sh") | Out-Null
+    GuestOp $h @('runProgramInGuest', $v, '/bin/bash', "$g.sh")
+  }
   return $o
 }
 function RunPart($no, $pt, [int]$k) {
   $dev = $pt.dev
   $report.Add(''); $report.Add("===== $($no)번 · 장비: $(if ($dev) { $dev } else { '?' }) =====")
-  if (-not $pt.cmds.Count) { $report.Add('(명령 없음 — 화면 확인)'); return @{ r = '화면'; miss = @() } }
+  if (-not $pt.cmds.Count -and ($pt.type -eq $null -or $NoAuto)) { $report.Add('(명령 없음 — 화면 확인)'); return @{ r = '화면'; miss = @() } }
   $h = $P.hosts | Where-Object { $_.name -eq $dev } | Select-Object -First 1
   # 첫 마디만 적힌 장비(fw)는 계획의 FQDN(fw.skill39.net)에서도 찾되, 같은 첫 마디가 두 대면 어느 것인지 모르므로 수동 확인으로 둔다
   if (-not $h -and $dev) { $near = @($P.hosts | Where-Object { ($_.name -split '\.')[0] -eq $dev }); if ($near.Count -eq 1) { $h = $near[0] } }

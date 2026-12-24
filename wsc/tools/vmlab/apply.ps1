@@ -59,12 +59,13 @@ function NestedRun($g, $v, [string]$vmn, [string]$scr, [string]$outF) {
 }
 # Hyper-V 설치가 끝난 장비(hv): CPU를 1개 → hv.cpu개 (설치 전에 늘리면 부팅 때 멈춘다 — lab.ps1 주석)
 function GrowCpu($h, $v) {
-  if (-not $h.hv -or [IO.File]::ReadAllText($v) -notmatch '(?m)^numvcpus = "1"') { return }
+  $q = if ($h.hv) { $h.hv } else { $h.vhv }
+  if (-not $q -or [IO.File]::ReadAllText($v) -notmatch '(?m)^numvcpus = "1"') { return }
   if ((G $h @('fileExistsInGuest', $v, 'C:\Windows\System32\vmms.exe')) -notmatch 'exists') { return }
   VR @('stop', $v, 'soft') | Out-Null; Start-Sleep 5
-  $t = [IO.File]::ReadAllText($v, $utf8) -replace '(?m)^(numvcpus|cpuid\.coresPerSocket) = "\d+"', ('$1 = "' + [int]$h.hv.cpu + '"'); [IO.File]::WriteAllText($v, $t, $utf8)
+  $t = [IO.File]::ReadAllText($v, $utf8) -replace '(?m)^(numvcpus|cpuid\.coresPerSocket) = "\d+"', ('$1 = "' + [int]$q.cpu + '"'); [IO.File]::WriteAllText($v, $t, $utf8)
   VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null; Start-Sleep 30; WaitGuest $h 900 | Out-Null; ConnectNics $h
-  Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $h.hv.cpu)
+  Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $q.cpu)
 }
 
 $manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''; $moved = @{}
@@ -86,7 +87,8 @@ foreach ($s in $all) {
     if ($w -lt 0) { Say ("  ✗ {0}: 켜졌지만 응답 없음" -f $h.name) 'Red'; $fail++; continue }
   }
   # 이 단계가 C:\<지급 재료 이름>을 쓰면 먼저 넣는다(한 VM에 한 번)
-  if ($os -eq 'windows' -and $s.type -eq 'ps') { foreach ($gf in $gives) { $k = "$($g.name)|$($gf.Name)"; if (-not $given[$k] -and $s.text -match ('(?i)(C:\\(?:[^\s"''<>|*?\\]+\\)*)' + [regex]::Escape($gf.Name))) { $gd = $Matches[1].TrimEnd('\'); if ($gd -ne 'C:') { G $g @('createDirectoryInGuest', $v, $gd) | Out-Null }; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, ($gd + '\' + $gf.Name)); if ($r -match '(?m)^Error') { Say ("  ✗ {0}: 지급 재료 {1} 넣기 실패 — {2}" -f $g.name, $gf.Name, $r) 'Red' } else { $given[$k] = 1; Say ("  ⇢ {0}: 지급 재료 {1}\{2}" -f $g.name, $gd, $gf.Name) } } } }
+  if ($os -eq 'windows' -and $s.type -eq 'ps') { foreach ($gf in $gives) { $k = "$($g.name)|$($gf.Name)"; if (-not $given[$k] -and $s.text -match ('(?i)(C:\\(?:[^\s"''<>|*?\\]+\\)*)' + [regex]::Escape($gf.Name))) { $gd = $Matches[1].TrimEnd('\'); if ($gd -ne 'C:') { G $g @('createDirectoryInGuest', $v, $gd) | Out-Null }; $gp = $gd + '\' + $gf.Name; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, $gp); for ($t = 0; $t -lt 3 -and $r -match '(?m)^Error'; $t++) { WaitGuest $g 300 | Out-Null; G $g @('deleteFileInGuest', $v, $gp) | Out-Null; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, $gp) }   # 반쯤 들어간 파일이 남으면 설치가 조용히 빠진다(2025-2 rewrite 모듈)
+    if ($r -match '(?m)^Error') { Say ("  ✗ {0}: 지급 재료 {1} 넣기 실패 — {2}" -f $g.name, $gf.Name, $r) 'Red' } else { $given[$k] = 1; Say ("  ⇢ {0}: 지급 재료 {1}\{2}" -f $g.name, $gd, $gf.Name) } } } }
   $tag = "{0:D3}" -f $n
   # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로 (kvm_host.py와 같은 규칙)
   if ($os -eq 'linux' -and $s.text -match '(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0[1-9]') {
@@ -195,6 +197,7 @@ foreach ($s in $all) {
   }
 }
 Say ""
-Say ("적용 끝: 단계 {0}개, 실패 {1}개" -f $all.Count, $fail) $(if ($fail) { 'Yellow' } else { 'Green' })
+$warn = @(Select-String -LiteralPath $Log -Pattern '^\S+\s+△' -Encoding UTF8 | Where-Object { $_.Line -notmatch '승격' }).Count
+Say ("적용 끝: 단계 {0}개, 실패 {1}개, 오류 메시지가 있던 단계(△) {2}개 — 채점에서 틀리면 △부터 본다" -f $all.Count, $fail, $warn) $(if ($fail) { 'Yellow' } else { 'Green' })
 if ($manual.Count) { Say "직접 해야 할 것:" 'Yellow'; $manual | ForEach-Object { Say "  - $_" 'Yellow' } }
 exit $fail

@@ -32,7 +32,8 @@ class X:
         s.send("<starttls xmlns='urn:ietf:params:xml:ns:xmpp-tls'/>")
         if not s.until(r'<proceed'):return False
         raw=s.s;ok='OK'
-        try:s.s=ssl.create_default_context().wrap_socket(raw,server_hostname=dom)
+        c=ssl.create_default_context();c.verify_flags&=~getattr(ssl,'VERIFY_X509_STRICT',0)     # Python 3.13부터 keyUsage 없는 CA를 거절한다 — Gajim·Pidgin은 받아들이므로 그 검사만 뺀다
+        try:s.s=c.wrap_socket(raw,server_hostname=dom)
         except ssl.SSLError as e:print('TLS=NO',getattr(e,'verify_message','') or e.reason);return False
         print('TLS=OK');s.b='';s.open();return True
 def message(x,sec):

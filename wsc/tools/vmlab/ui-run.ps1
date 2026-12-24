@@ -64,7 +64,7 @@ if ($WorkFolders) {
   }
   function WfNext([int]$sec) {   # '다음'을 누르고 화면이 바뀔 때까지 → 바뀐 화면 제목, 오류 창이면 'NO 글'
     $was = (WfId 'PageHeaderTitle').Current.Name; for ($i = 0; $i -lt 10 -and -not (WfId 'PageFooterOkay').Current.IsEnabled; $i++) { Start-Sleep 1 }; WfClick (WfId 'PageFooterOkay')
-    for ($i = 0; $i -lt $sec; $i++) { Start-Sleep 1; $m = WfId 'MainInstruction'; if ($m) { return "NO $($m.Current.Name)" }; $h = WfId 'PageHeaderTitle'; if ($h -and $h.Current.Name -ne $was) { return $h.Current.Name } }
+    for ($i = 0; $i -lt $sec; $i++) { Start-Sleep 1; $m = WfId 'MainInstruction'; if ($m -and $m.Current.Name -match '중$|중\.*$') { continue }; if ($m) { return "NO $($m.Current.Name)" }; $h = WfId 'PageHeaderTitle'; if ($h -and $h.Current.Name -ne $was) { return $h.Current.Name } }
     "NO '$was' 화면에서 넘어가지 않음 (떠 있는 창: $(@(Wins | ForEach-Object n | Where-Object { $_ }) -join ' / '))"
   }
   function WfEnd { $c = WfId 'CommandButton_8'; if ($c) { WfClick $c; Start-Sleep 1 }; $w = WfWin; if ($w) { [void][Wsc.Ui]::PostMessage([IntPtr]$w.Current.NativeWindowHandle, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) } }
