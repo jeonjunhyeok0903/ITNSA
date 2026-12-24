@@ -35,6 +35,23 @@ function AutoHost([string]$dev) {
   if (-not (Test-Path -LiteralPath (AutoVmx $h))) { return $null }
   return @{ h = $h; vmn = $vmn; lin = ($cfg.templates.($h.template).os -eq 'linux') }
 }
+# CML 장비의 로그인 방법: {콘솔 로그인} = line con 0의 login authentication·authorization exec, {원래 로그인} = 바꾸기 전 vty 0 4의 것, {AAA 서버} = ASA의 첫 aaa-server 이름. 이름은 푸는 사람마다 달라 장비에서 읽는다
+$aaaKeep = @{}
+function AutoAaa([string]$dev, [string]$ip, [string]$c) {
+  if ($c -notmatch '\{(콘솔 로그인|원래 로그인|AAA 서버)\}') { return $c }
+  if (-not $aaaKeep.ContainsKey($dev)) {
+    if ($cmlMgmt."@$dev") { $t = (CmlRun $dev $ip @('show running-config aaa-server')) -join "`n"; $aaaKeep[$dev] = @{ srv = $(if ($t -match '(?m)^aaa-server (\S+) \(') { $Matches[1] } else { 'NPS' }) } }
+    else {
+      $t = (CmlRun $dev $ip @('show running-config | section ^line (con 0|vty 0 4)')) -join "`n"; $k = @{}
+      foreach ($p in @(@('con', '(?ms)^line con 0\s*$(.*?)(?=^line |^\S+[#>]|\z)'), @('vty', '(?ms)^line vty 0 4\s*$(.*?)(?=^line |^\S+[#>]|\z)'))) {
+        $s = if ($t -match $p[1]) { $Matches[1] } else { '' }
+        $k[$p[0]] = $(if ($s -match '(?m)^\s+(login authentication \S+)') { $Matches[1] } else { 'no login authentication' }) + ' ; ' + $(if ($s -match '(?m)^\s+(authorization exec \S+)') { $Matches[1] } else { 'no authorization exec' })
+      }
+      $aaaKeep[$dev] = $k
+    }
+  }
+  $k = $aaaKeep[$dev]; return $c.Replace('{콘솔 로그인}', "$($k.con)").Replace('{원래 로그인}', "$($k.vty)").Replace('{AAA 서버}', "$($k.srv)")
+}
 function AutoVmx($h) { Join-Path (Join-Path $root $h.name) "$($h.name).vmx" }
 function AutoSay([string]$m) { $report.Add("[자동] $m"); Write-Host "    $m" }
 function AutoRunning($h) { $l = (& $vmrun -T ws list 2>&1 | Out-String); return $l -match [regex]::Escape((AutoVmx $h).Replace('/', '\')) }
@@ -85,7 +102,7 @@ function AutoNics($h) { for ($i = 0; $i -lt @($h.nics).Count; $i++) { if ($h.nic
 # 첫 NIC를 다른 대역의 LAN 세그먼트로 (끄고 → vmx → 켜기). $seg = 세그먼트 이름
 function AutoNet($h, [string]$seg) {
   if (-not (AutoPower $h '' $false)) { return $false }
-  $v = AutoVmx $h; $L = [IO.File]::ReadAllLines($v, $utf8) | ForEach-Object { if ($_ -match '^ethernet0\.pvnID') { "ethernet0.pvnID = `"$(PvnId $seg)`"" } else { $_ } }
+  $v = AutoVmx $h; $L = [IO.File]::ReadAllLines($v, $utf8) | ForEach-Object { if ($seg -match '^VMnet\d+$') { if ($_ -match '^ethernet0\.vnet\s*=') { "ethernet0.vnet = `"$seg`"" } else { $_ } } elseif ($_ -match '^ethernet0\.pvnID') { "ethernet0.pvnID = `"$(PvnId $seg)`"" } else { $_ } }
   [IO.File]::WriteAllLines($v, $L, $utf8)
   return (AutoPower $h '' $true)
 }
@@ -178,7 +195,8 @@ function RunAuto($no, [string[]]$lines) {
       'off' { AutoSay "$what 끄기"; $undo.off[$b.dev] = $x; if (-not (AutoPower $h $x.vmn $false)) { return (& $fail "$what 끄지 못함") }; return }
       'on' { AutoSay "$what 켜기"; $undo.off.Remove($b.dev); if (-not (AutoPower $h $x.vmn $true)) { return (& $fail "$what 켜지 못함") }; return }
       'net' {
-        $s = $P.segments | Where-Object { $_.net -eq $b.arg } | Select-Object -First 1; if (-not $s -or $x.vmn) { return (& $fail "$what 망을 찾지 못함") }
+        $s = $P.segments | Where-Object { $_.net -eq $b.arg } | Select-Object -First 1; $nb = $P.hosts | Where-Object { $_.name -eq $b.arg } | Select-Object -First 1   # 대역 대신 장비 이름이면 그 장비와 같은 망(3과제는 VMnet)
+        if ($nb -and $nb.nics[0].vnet) { $s = [pscustomobject]@{ name = $nb.nics[0].vnet } }; if (-not $s -or $x.vmn) { return (& $fail "$what 망을 찾지 못함") }
         AutoSay "$($b.dev)을(를) $($b.arg) 망으로"; $undo.net[$b.dev] = $h; if (-not (AutoNet $h $s.name)) { return (& $fail "$what 옮기지 못함") }; return
       }
     }
@@ -189,7 +207,7 @@ function RunAuto($no, [string[]]$lines) {
       $txt = switch ($b.op) {
         'logon' { AutoLogon $b $h $undo }
         'as' { AutoAs $b $h }
-        default { if ($x.cml) { (CmlRun $b.dev $x.cml @($b.cmds | ForEach-Object { $_ -split '\s+;\s+' })) -join "`n"; break }; $f = Join-Path $Out $(if ($x.lin) { "_gA$no.sh" } else { "_gA$no.ps1" }); $o = if ($x.lin) { LinRun $h $b.cmds $b.tmo "A$no" } else { WinRun $h $x.vmn $b.cmds $b.tmo "A$no" }; if (Test-Path $o) { Get-Content -Raw -Encoding UTF8 $o } else { $null }; Remove-Item $o, $f -ErrorAction Ignore }
+        default { if ($x.cml) { (CmlRun $b.dev $x.cml @($b.cmds | ForEach-Object { (AutoAaa $b.dev $x.cml $_) -split '\s+;\s+' })) -join "`n"; break }; $f = Join-Path $Out $(if ($x.lin) { "_gA$no.sh" } else { "_gA$no.ps1" }); $o = if ($x.lin) { LinRun $h $b.cmds $b.tmo "A$no" } else { WinRun $h $x.vmn $b.cmds $b.tmo "A$no" }; if (Test-Path $o) { Get-Content -Raw -Encoding UTF8 $o } else { $null }; Remove-Item $o, $f -ErrorAction Ignore }
       }
       $body = (("$txt" -split "`n") | Where-Object { $_ -notmatch '^\uFEFF?(PS> |\$ )' -and -not ($x.cml -and $_ -match '^\S+[#>]') }) -join "`n"
       $miss = @($b.expect | Where-Object { $body -notmatch "(?im)$_" }) + @($b.deny | Where-Object { $body -match "(?im)$_" } | ForEach-Object { "나오면 안 됨: $_" })
@@ -209,7 +227,7 @@ function RunAuto($no, [string[]]$lines) {
     $h = $undo.logon[$d]; AutoWait $h | Out-Null; if ((AutoRaw $h $autoUnlogon) -notmatch 'UNDO=OK') { AutoSay "$d 자동 로그온 값을 되돌리지 못함 — Winlogon의 AutoAdminLogon·DefaultPassword를 직접 지울 것" }
     if (-not $undo.net.Contains($d)) { GuestOp $h @('runProgramInGuest', (AutoVmx $h), '-noWait', 'C:\Windows\System32\shutdown.exe', '/r', '/f', '/t', '3') | Out-Null; Start-Sleep 40; AutoNics $h; AutoWait $h | Out-Null; AutoSvcWait $h }
   }
-  foreach ($d in @($undo.net.Keys)) { $h = $undo.net[$d]; AutoSay "$d 망 되돌리기"; if (-not (AutoNet $h $h.nics[0].segment)) { AutoSay "$d 망을 되돌리지 못함" } }
+  foreach ($d in @($undo.net.Keys)) { $h = $undo.net[$d]; AutoSay "$d 망 되돌리기"; if (-not (AutoNet $h $(if ($h.nics[0].vnet) { $h.nics[0].vnet } else { $h.nics[0].segment }))) { AutoSay "$d 망을 되돌리지 못함" } }
   $script:autoStop = $false
   foreach ($b in @($a.blocks | Where-Object { $_.post })) { & $step $b $false | Out-Null }
   if (-not $rs.Count) { $rs = @(@{ r = '수동'; miss = @('자동 줄에 판정식이 없음') }) }

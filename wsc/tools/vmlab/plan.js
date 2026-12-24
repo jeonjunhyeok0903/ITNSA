@@ -157,7 +157,10 @@ if (section === 3 && find(/\.ya?ml$/i) && cfg.cml && cfg.cml.vnets) {
   const st = ansF ? require('./answer.js').parse(fs.readFileSync(path.join(dir, ansF), 'utf8'), hosts.map(h => h.name)).flatMap(x => x.steps) : [];
   pcnet = C.pcNets(T, st, C.pcMax(cfg.cml.vnets)).net;
   // 구성표만으로는 네트워크 장비인지 서버인지 모르는 이름(HQ1-SVR, S1SERVER) → 답안이 그 장비에서 쓰는 명령으로
-  for (const h of hosts) if (pcnet[h.name] && h.template === 'cml') { const mine = st.filter(s => s.host === h.name); h.template = mine.some(s => s.type === 'ps') ? 'winsrv-gui' : mine.some(s => /\bnmcli\b/.test(s.text || '')) ? 'debian-gui' : 'debian-cli'; }
+  //   이름만 보면 서버·네트워크 장비로 보이는 Windows PC(2020-3 remote), Windows로 보이는 Debian PC(2020-3 PLUS-PC — nmcli를 쓴다)도 여기서 바로잡는다
+  for (const h of hosts) { if (!pcnet[h.name]) continue; const mine = st.filter(s => s.host === h.name), ps = mine.some(s => s.type === 'ps'), sh = mine.some(s => s.type === 'sh');
+    const lin = mine.some(s => /\bnmcli\b/.test(s.text || '')) ? 'debian-gui' : 'debian-cli';
+    if (h.template === 'cml') h.template = ps ? (!h.ip4.length && !mine.some(s => /Install-WindowsFeature/.test(s.text || '')) ? 'win-client' : 'winsrv-gui') : lin; else if (/^win/.test(h.template) && sh && !ps) h.template = lin; }
 }
 
 // ── 4. 구간·게이트웨이 ──

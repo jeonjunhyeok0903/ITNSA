@@ -267,7 +267,7 @@ function apply() {
   const ownName = s => ({ ...s, text: s.text && s.text.replace(/^(\s*(?:Rename-Computer(?:\s+-NewName)?|hostnamectl\s+set-hostname)\s+["']?)([\w-]+)/gm, (m, a, n) => n !== s.host && hostsP.includes(n) ? a + s.host : m) });
   const forVm = s0 => {
     const s = ownName(s0);
-    if (s.type === 'sh') return { ...s, text: s.text.split('\n').map(l => { let m; if ((m = /^\s*(?:nano|vim?)\s+(\S+\.(?:csr|req))\s*$/.exec(l)) && csrOf(m[1])) return "cat > " + m[1] + " <<'WSCEOF'\n" + csrOf(m[1]) + '\nWSCEOF'; if ((m = /^\s*cat\s+(\S+\.(?:crt|cer|pem))\s*(?:#.*)?$/.exec(l))) return "echo '##FILE " + m[1] + "'; cat " + m[1]; return l; }).join('\n') };
+    if (s.type === 'sh') return { ...s, text: s.text.split('\n').map(l => { let m; if ((m = /^\s*(?:nano|vim?)\s+(\S+\.(?:csr|req))\s*$/.exec(l)) && csrOf(m[1])) return "cat > " + m[1] + " <<'WSCEOF'\n" + csrOf(m[1]) + '\nWSCEOF'; if ((m = /^\s*cat\s+(\S+\.(?:crt|cer|pem))\s*(?:#.*)?$/.exec(l))) return "echo '##FILE " + m[1] + "'; cat " + m[1]; if ((m = /^\s*(?:fold|cat)\b.*?(\S+\.pub)\s*(?:#.*)?$/.exec(l))) return "echo '##FILE " + m[1] + "'; " + l; return l; }).join('\n') };
     if (s.type === 'ps') return { ...s, text: s.text.split('\n').map(l => { let m; if ((m = /^\s*notepad\s+(\S+\.(?:crt|cer|pem|txt))\s*$/i.exec(l))) return "'##FILE " + m[1] + "'; Get-Content " + m[1];
       if ((m = /^\s*certreq\s+-submit\b.*\s(\S+\.(?:req|csr|txt))\s+(\S+\.(?:cer|crt))\s*$/i.exec(l)) && csrOf(m[1])) return "@'\n" + csrOf(m[1]) + "\n'@ | Set-Content -Encoding ascii " + m[1] + '\n' + l + "\n'##FILE " + m[2] + "'; Get-Content " + m[2]; return l; }).join('\n') };
     return s;
@@ -307,7 +307,7 @@ function apply() {
       const r = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'apply.ps1'), '-Plan', planF, '-Steps', f, '-Log', lf, '-NoGui'], { stdio: 'ignore', windowsHide: true });
       if (fs.existsSync(lf)) console.log(fs.readFileSync(lf, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => /[✓✗△↻…]/.test(l)).map(l => tag + l.replace(/^\[[\d:]+\]\s*/, ' ')).join('\n'));
       if (r.status) bad += r.status > 0 ? r.status : 1;
-      batch.forEach((b, k) => { const x = path.join(g, String(k + 1).padStart(3, '0') + '.' + b.host + '.log'); if (!fs.existsSync(x)) return; for (const p of fs.readFileSync(x, 'utf8').split('##FILE ').slice(1)) { const c = PEM.exec(p.replace(/\r/g, '')); if (c) keep.pem[p.split(/\r?\n/)[0].trim()] = c[0]; } }); saveKeep(); continue;
+      batch.forEach((b, k) => { const x = path.join(g, String(k + 1).padStart(3, '0') + '.' + b.host + '.log'); if (!fs.existsSync(x)) return; for (const p of fs.readFileSync(x, 'utf8').split('##FILE ').slice(1)) { const c = PEM.exec(p.replace(/\r/g, '')); if (c) keep.pem[p.split(/\r?\n/)[0].trim()] = c[0]; const k = /^\S+\.pub\n([\s\S]*)/.exec(p.replace(/\r/g, '')), b = k && /ssh-rsa ([A-Za-z0-9+/]+=*)/.exec(k[1].replace(/\n/g, '')); if (b) keep.pub = b[1]; } }); saveKeep(); continue;
     }
     const dev = devOf(s); if (!dev) { console.log(tag + ' ' + s.host + ': 관리 주소 없음 — 건너뜀'); continue; }
     wait(dev); const asa = /asav/.test(mg['@' + dev] || ''); if (/switchport mode trunk/.test(s.text)) trunkDev.add(dev); if (/^\s*interface vlan/im.test(s.text)) sviDev.add(dev);
@@ -322,6 +322,8 @@ function apply() {
         const am = asa && /^arp (\S+) ([\d.]+) [0-9a-f]{4}\.[0-9a-f]{4}\.[0-9a-f]{4}(.*)$/i.exec(l), mac = am && macOf(am[2]); if (mac) return 'arp ' + am[1] + ' ' + am[2] + ' ' + mac + am[3];
         return EXEC.test(l) && !asa ? 'do ' + l : l;
       }), at = L.findIndex(l => /^\s*(do )?reload$/.test(l)), go = at >= 0 ? L.slice(0, at) : L;
+    // SSH 공개키 붙여넣기(key-string 아래 보기 글) → 앞 단계의 서버가 화면에 띄운 .pub의 본문으로
+    { const k = go.findIndex(l => /^\s*key-string$/.test(l)), e = k < 0 ? -1 : go.findIndex((l, n) => n > k && /^\s*exit$/.test(l)); if (e > k + 1 && go.slice(k + 1, e).some(l => /\.\.\./.test(l))) { if (keep.pub) go.splice(k + 1, e - k - 1, ...keep.pub.match(/.{1,72}/g)); else { console.log('      ⚠ ' + dev + ': 붙여 넣을 SSH 공개키를 못 찾음'); bad++; } } }
     if (go.some(l => /^no ip routing$/.test(l.trim())) && !asa) flatMgmt(mg[dev]);
     // 서버를 이미 적은 장비에 `ntp master`만 넣는 단계: 서버에 맞춰진 뒤에 넣는다(먼저 넣으면 127.127.1.1끼리 순환으로 보여 서버를 끝까지 거부한다 — 2026-12-24 CML 실측, 2024-3의 SITE1-R)
     if (!asa && go.some(l => /^ntp master/.test(l)) && !go.some(l => /^ntp server/.test(l)) && /^ntp server /m.test(tel(mg[dev], ['show run | include ^ntp server']).replace(/.*#.*/g, ''))) {
