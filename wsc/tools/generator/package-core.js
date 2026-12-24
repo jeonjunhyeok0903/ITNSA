@@ -1011,7 +1011,19 @@
     const head = task => s => {
       let tags = []; const t = s.replace(/\\~/g, '~').replace(TAIL_TAGS, m => { tags = solTags(m); return ''; }).trim();
       const nn = [...new Set(tags.flatMap(n => newNo[`${task}|${n}`] || []))].sort((a, b) => a - b);
-      return rm(task, t) + (nn.length ? '  [' + nn.join('] [') + ']' : '');
+      return zoneHosts(task, rm(task, t)) + (nn.length ? '  [' + nn.join('] [') + ']' : '');
+    };
+    // 섞은 1과제의 "(SERVER를 뺀) 모든 장비" 제목은 그 기출 구역의 장비만 — 과제지 주의 사항과 같다. 그대로 두면 다른 구역 장비까지
+    // 명령이 돌고(방화벽에 막혀 실패) 풀이 랩도 모든 장비에 적용한다
+    const zones = sec === 1 && c.spec && topo && new Set(topo.hosts.flatMap(h => h.src || [])).size > 1;
+    const zoneHosts = (task, title) => {
+      const m = zones && /(?:(\S+(?:\s*[,·]\s*\S+)*?)\s*(?:을|를)\s*(?:뺀|제외한)\s*)?모든\s*(?:Linux\s*|리눅스\s*)?(?:호스트|장비)/i.exec(title);
+      if (!m) return title;
+      const out = new Set(String(m[1] || '').split(/[,·\/\s]+/).map(x => x.toLowerCase()));
+      const hs = topo.hosts.filter(h => !h.l2 && (h.src || []).includes(task) && !out.has(h.name.toLowerCase())).map(h => h.name).join(' · ') || '해당 장비 없음';
+      // 풀이 랩은 제목에서 "—" 앞의 장비 이름만 읽으므로 목록을 맨 앞에 둔다
+      const rest = (title.slice(0, m.index) + title.slice(m.index + m[0].length)).replace(/[—–]\s*(?=\(|$)/, '').replace(/^[\s—–:·]+|[\s—–:·]+$/g, '').replace(/\s{2,}/g, ' ');
+      return rest ? `${hs} — ${rest}` : hs;
     };
     // 1) 요구사항(모듈)마다 솔루션 절 고르기: 원본 채점 번호가 겹치는 절 → 없으면 분류·제목 단어로 추정
     const plan = picks.map((p, i) => {
@@ -1116,7 +1128,9 @@
     let bn = topo ? 1 : 0;
     // 장비 이름: 기출 답지는 표·설명으로만 적은 곳이 많아 장비마다 칠 명령을 먼저 둔다(뒤 절이 다른 이름을 정하면 그 값이 덮어씀)
     const named = sec === 1 && topo ? topo.hosts.filter(h => !h.l2).map(h => h.name) : [];
-    if (named.length) L.push(`### 0-${++bn}. 장비 이름`, '', ...named.flatMap(n => [`#### ${n}`, '', '```bash', `hostnamectl set-hostname ${n}`, '```', '']));
+    // 클라이언트는 /etc/hosts의 설치 때 이름도 바꾼다 — 안 그러면 자기 이름 조회가 10초씩 걸려 sudo·sssd가 늦어진다(랩 2026-12-24). 서버는 DC에 영향이 있어 그대로
+    const clients = new Set(named.length ? topo.hosts.filter(h => h.role === 'client').map(h => h.name) : []);
+    if (named.length) L.push(`### 0-${++bn}. 장비 이름`, '', ...named.flatMap(n => [`#### ${n}`, '', '```bash', `hostnamectl set-hostname ${n}`, ...(clients.has(n) ? [`sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 ${n}/" /etc/hosts`] : []), '```', '']));
     // 리눅스 과제의 라우터·방화벽은 패킷 전달을 켜야 다른 대역에 닿는다. 기출 답지는 이 줄을 라우팅·방화벽 절에 두는 일이 많아
     // 그 요구사항이 안 뽑히면 답안에서 통째로 빠진다(답안대로 해도 scp 등이 안 됨) → 기본 구성에 늘 넣는다
     const fwd = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && /^(router|firewall|isp)$/.test(h.role) && new Set(h.ifs.map(f => f.net).filter(Boolean)).size > 1).map(h => h.name) : [];
@@ -1125,7 +1139,7 @@
     const fixed = sec === 1 && c.spec ? Object.entries(c.spec.S).flatMap(([t, ex]) => Object.entries(ex.spec.dhcp || {}).filter(([h, d]) => d.static && !ex.has(d.by) && ex.keep.includes(h)).map(([h, d]) => [t, h, d, ex])) : [];
     if (fixed.length) L.push(`### 0-${++bn}. 고정 주소 클라이언트`, '', '이 과제에는 이 장비에 주소를 줄 DHCP 서버가 없어 주소와 DNS 서버를 직접 넣습니다(NetworkManager).', '', ...fixed.flatMap(([t, h, d, ex]) => {
       const dns = d.static.dns && SPEC.cond(d.static.dns[0], ex.has) ? ` ipv4.dns ${d.static.dns[1]}` : '';
-      return [`#### ${rm(t, h)}`, '', '```bash', "C=$(nmcli -g NAME,TYPE con show --active | awk -F: '/ethernet/{print $1; exit}')", rm(t, `nmcli con mod "$C" ipv4.method manual ipv4.addresses ${d.ip} ipv4.gateway ${d.static.gw}${dns}`), 'nmcli con up "$C"', 'sleep 3', 'sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 $(hostname)/" /etc/hosts   # 바꾼 장비 이름이 바로 풀리게(sssd 시작이 늦어지지 않게)', '```', ''];
+      return [`#### ${rm(t, h)}`, '', '```bash', "C=$(nmcli -g NAME,TYPE con show --active | awk -F: '/ethernet/{print $1; exit}')", rm(t, `nmcli con mod "$C" ipv4.method manual ipv4.addresses ${d.ip} ipv4.gateway ${d.static.gw}${dns}`), 'nmcli con up "$C"', 'sleep 3', '```', ''];
     }));
     basics.forEach(([t, list]) => list.forEach(([s]) => {
       const txt = prune(t, chap(t, rm(t, s.body))).text;
@@ -1193,7 +1207,14 @@
       for (const t of tasks) for (const h of hostsTx[t] || []) if (!devNames.has(h.name.toLowerCase())) for (const x of h.ip4 || []) { const ip = rm(t, String(x).split('/')[0]); if (!own.has(ip)) gone.add(ip); }
     }
     const skipGone = md => md.replace(/^([ \t]*)(scp\b[^\n]*@(\d+\.\d+\.\d+\.\d+):[^\r\n]*)/gm, (m, sp, cmd, ip) => gone.has(ip) ? `${sp}# 이 과제에 없는 장비라 건너뜀: ${cmd}` : m);
-    return { md: skipGone(L.join('\n')).replace(/\u0001(\d{4}-\d)\|(\d+)\u0001/g, (_, t, n) => placed[`${t}|${n}`] || `기출솔루션 ${t} ${n}장`), todo, linked: plan.filter(p => p.hits.length).length };
+    // 구역에 대상 장비가 없는 블록("SERVER를 뺀 모든 장비"인데 SERVER뿐)은 다음 제목 전까지 뺀다
+    const dropEmpty = text => { let fence = false, skip = 0; return text.split('\n').filter(l => {
+      const h = !fence && /^(#{1,6}) /.exec(l);
+      if (h) { if (skip && h[1].length <= skip) skip = 0; if (!skip && l.includes('해당 장비 없음')) skip = h[1].length; }
+      if (/^\s*```/.test(l)) fence = !fence;
+      return !skip;
+    }).join('\n'); };
+    return { md: dropEmpty(skipGone(L.join('\n'))).replace(/\u0001(\d{4}-\d)\|(\d+)\u0001/g, (_, t, n) => placed[`${t}|${n}`] || `기출솔루션 ${t} ${n}장`), todo, linked: plan.filter(p => p.hits.length).length };
   }
 
   // ───────────── 연결표 과제: 장비 이름·도메인 겹침 ─────────────
