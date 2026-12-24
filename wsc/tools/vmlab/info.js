@@ -2,7 +2,7 @@
 //   node tools/vmlab/info.js <폴더> [--hosts A,B] [--plan <계획.json>]
 //   → { dir, files{paper,answer,script,yaml,pkt}, section, reqs[], items[{n,key,title,grades[],steps[]}], base{steps[]}, extra[], answerSections, missing }
 //   extra = 과제지 요구사항과 짝이 안 맞아 적용되지 않는 모범답안 절, missing = extra 수(0이 아니면 run.ps1이 "적용됨" 대신 빠진 절 수를 보여 줌)
-//   2과제는 모범답안의 "### 작업 순서" 표를 읽어 단계마다 ord(실제로 할 순서)를 준다 → run.ps1이 그 순서로 적용. 다른 과제는 문서 순서 그대로(그 순서로 랩에서 확인한 답안)
+//   2과제는 모범답안의 "### 작업 순서" 표를 읽어 단계마다 ord(실제로 할 순서)를 준다 → run.ps1이 그 순서로 적용. 1·3과제도 순서 표가 있으면 그 순서(kvm.js와 같음), 4과제는 문서 순서 그대로
 //   짝짓기: 모범답안 "## 나. …" ↔ 과제지 "나." / "## 3. …" ↔ 과제지 3번째 요구사항 / "## 0. …"(기본 구성) = base(항상 적용)
 'use strict';
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
@@ -47,6 +47,7 @@ for (const s of S) {
   if (/^[가-힣]$/.test(s.key)) it = items.find(x => x.key === s.key);
   else if (/^\d+$/.test(s.key)) it = items[+s.key - 1];
   if (!it && !R.length) { it = items.find(x => x.key === s.key); if (!it) { it = { n: items.length + 1, key: s.key, title: s.title, grades: [], steps: [] }; items.push(it); } } // 과제지 요구사항을 못 읽으면(번호 없는 과제지, 2021-4) 모범답안 절마다 하나씩
+  if (!it && section === 1 && /^마무리/.test(s.title)) it = items[items.length - 1]; // 1과제 끝의 '마무리 — DHCP 클라이언트 주소 다시 받기'
   if (!it) { extra.push({ key: s.key, title: s.title, steps: s.steps.length }); continue; }
   it.steps.push(...forLab(s.steps, pw).map(x => ({ ...x, sec: it.key, title: it.title })));
   for (const g of s.grades) if (!it.grades.includes(g)) it.grades.push(g);
@@ -116,5 +117,15 @@ if (section === 2) {
     if (/\bInstall-WindowsFeature\b/.test(s.text)) wait.add(s.host);
   }
 }
+// 1과제: 학교 서버 랩(kvm.js)과 같은 규칙 — 대화 창·장치가 없는 명령을 같은 결과가 나게 고치고, 끝의 reboot는 재부팅 단계로 나누고, 답안의 작업 순서대로
+if (section === 1) {
+  const { labSh, splitReboot } = require('./kvm.js');
+  const fix = l => l.flatMap(s => s.type !== 'sh' ? [s] : splitReboot(s).map(x => x.type === 'sh' ? { ...x, text: labSh(x.text) } : { ...s, type: 'reboot', text: undefined }));
+  base.steps = fix(base.steps); for (const x of items) x.steps = fix(x.steps);
+  const all = [...base.steps, ...items.flatMap(x => x.steps)];
+  if (all.some(s => s.rank > 0)) all.map((s, k) => [s, k]).sort((a, b) => (a[0].rank || 0) - (b[0].rank || 0) || a[1] - b[1]).forEach(([s], k) => { s.ord = k; });
+}
+// 3과제: 네트워크 장비와 서버·PC 단계를 답안의 작업 순서대로 섞는다(인증 기관 서버를 먼저 만들고 라우터가 인증서를 받는 식) — cml.js apply --plan
+if (section === 3 && flat.some(s => s.rank > 0)) flat.map((s, k) => [s, k]).sort((a, b) => (a[0].rank || 0) - (b[0].rank || 0) || a[1] - b[1]).forEach(([s], k) => { s.ord = k; });
 for (const l of [base.steps, ...items.map(x => x.steps)]) for (const s of l) { delete s.rank; delete s.note; }
 process.stdout.write(JSON.stringify({ dir, files, section, reqs: R, items, base, extra, answerSections: S.length, missing: extra.length }, null, 1));

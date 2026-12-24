@@ -67,8 +67,8 @@ function parse(md, known, spaced) {
     if (/^@reboot\b/.test(l.trim())) { for (const h of hosts) push({ host: h, type: 'reboot' }); continue; }
     if ((m = l.match(/^>\s*수동\s*:\s*(.+)$/))) { push({ host: hosts.join(',') || null, type: 'manual', text: m[1].trim() }); continue; }
     if ((m = l.match(/^`([^`\s]+)`\s*$/)) && /[\/\\]/.test(m[1])) { pendingPath = m[1]; append = false; continue; }
-    // 설명 문장 속 경로: "… `/etc/wireguard/wg0.conf`를 열어 아래처럼 쓴다" · "`/etc/postfix/master.cf` 맨 아래에 추가한다"
-    if ((m = l.match(/`(\/[^`\s]+)`.*?(아래처럼 쓴다|맨 아래에 추가)/))) { pendingPath = m[1]; append = /추가/.test(m[2]); continue; }
+    // 설명 문장 속 경로: "… `/etc/wireguard/wg0.conf`를 열어 아래처럼 쓴다" · "`/etc/postfix/master.cf` 맨 아래에 추가한다(붙인다)" · "`/etc/…/default` (파일 전체)"
+    if ((m = l.match(/`(\/[^`\s]+|[A-Z]:\\[^`\s]+)`.*?(아래처럼 쓴다|파일 전체|메모장으로 만들|맨 (?:아래|끝)에 (?:추가|붙))/))) { pendingPath = m[1]; append = /^맨/.test(m[2]); continue; }
     if ((m = l.match(/^```\s*([\w-]*)\s*$/))) {
       const lang = m[1].toLowerCase(); const body = [];
       for (i++; i < lines.length && !/^```\s*$/.test(lines[i]); i++) body.push(lines[i]);
@@ -121,6 +121,9 @@ function forLab(steps, pw) {
       let t = L[i]; while (/`\s*$/.test(t.split('\n').pop()) && i + 1 < L.length) t += '\n' + L[++i]; // 줄 끝 ` = 한 명령
       if (/@['"]\s*$/.test(t)) here = true;
       if (pw) t = t.replace(/\(?Get-Credential\s+['"]?([\w.-]+\\[\w.-]+)['"]?\)?/g, (x, u) => cred(u)).replace(/(-Credential\s+)['"]?([\w.-]+\\[\w.-]+)['"]?(?=\s|$)/g, (x, a, u) => a + cred(u));
+      // 전화 접속 창(rasphone -d 이름   # 도메인\사용자 / 암호 …)도 누를 사람이 없다 → 같은 자격 증명을 저장하는 도우미를 그 자리에서 실행
+      const dial = /^\s*rasphone\s+-d\s+['"]?([\w.-]+)['"]?\s*#\s*([\w.-]+\\[\w.-]+)\s*\/\s*(\S+)/.exec(t);
+      if (dial) t = '& {\n' + fs.readFileSync(require('path').join(__dirname, 'vpn-save.ps1'), 'utf8').replace(/^\uFEFF/, '').replace(/\r/g, '') + `\n} '${dial[1]}' '${dial[2]}' '${dial[3]}'`;
       const away = /-ComputerName\b|-VMName\b|\bInvoke-Command\b/.test(t); // 다른 장비를 다시 시작하는 것은 그대로
       let again = false;
       if (!away && /^\s*Restart-Computer\b/.test(t)) { if (depth) late = true; else { flush(); reboot(s); } continue; }
@@ -164,8 +167,10 @@ function reqs(text) {
     if (/^\s*#*\s*3\.\s*(부록|과제\s*부록)/.test(l)) break;
     // 장비별로 묶인 과제지(### A. fw.worldskills.org / #### 가. …) → 제목 뒤에 장비 이름(같은 "가. DNS 서비스"가 여러 번 나와도 구분)
     const g = l.match(/^\s*(?:#{2,4}\s*)?[A-Z]\.\s+(\S+)/); if (g) { grp = g[1].split('.')[0]; continue; }
-    const m = l.match(/^\s*(?:#{2,4}\s*)?([가-힣])\.\s*(.+?)\s*$/);
-    if (m && m[2].length < 60 && !/[다요]\.$/.test(m[2])) out.push({ key: m[1], title: `${m[1]}. ${m[2].replace(/\s*\(\s*\d+\s*점\s*\)\s*$/, '')}${grp ? ` (${grp})` : ''}` });
+    // 제목(###) 끝의 장비 목록은 길이에서 뺀다 — "라. Spanning Tree Protocol (DS1, … AS4)"를 놓치면 그 뒤 답안 절이 모두 한 칸씩 밀린다. '하.' 다음은 15.부터 숫자로 이어진다(3과제)
+    const num = out.length >= 14 && l.match(/^\s*#{3,4}\s+(\d{2})\.\s*(.+?)\s*$/);
+    const m = l.match(/^\s*(?:#{2,4}\s*)?([가-힣])\.\s*(.+?)\s*$/) || (num && +num[1] === out.length + 1 ? num : null);
+    if (m && (/^\s*#/.test(l) ? m[2].replace(/\s*\([^()]*\)$/, '') : m[2]).length < 60 && !/[다요]\.$/.test(m[2])) out.push({ key: m[1], title: `${m[1]}. ${m[2].replace(/\s*\(\s*\d+\s*점\s*\)\s*$/, '')}${grp ? ` (${grp})` : ''}` });
   }
   return out;
 }
