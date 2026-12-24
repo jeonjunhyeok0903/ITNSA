@@ -181,7 +181,7 @@ IFN = ['ens33'] + ['ens%d' % n for n in range(37, 47)]  # VMware 데비안과 �
 
 def setup_sh(h):
     n = h['name']
-    s = ['set -e', 'hostnamectl set-hostname ' + q(n), "sed -i '/^127\\.0\\.1\\.1/d' /etc/hosts", 'echo %s >> /etc/hosts' % q('127.0.1.1 ' + n),
+    s = ['set -e', 'hostnamectl set-hostname ' + q(n), "sed -i '/^127\\.0\\.1\\.1/d' /etc/hosts", 'echo %s >> /etc/hosts' % q('127.0.1.1 ' + n + (' ' + n.split('.')[0] if h.get('gui') and '.' in n else '')),
          'ssh-keygen -A >/dev/null', 'systemctl reset-failed ssh; systemctl restart ssh',  # 키 없이 부팅하며 연달아 실패 → 재시작 한도에 걸려 있음
          ': > /etc/network/interfaces.d/wsc', ': > /etc/resolv.conf']
     gui = h.get('gui')  # GUI 데비안(클라이언트)은 NetworkManager가 'Wired connection 1'로 NIC를 잡는다(채점이 nmcli를 씀) — lab.ps1과 같게

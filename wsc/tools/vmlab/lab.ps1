@@ -253,7 +253,7 @@ if ($Level -eq 0) { Log 'level 0: cloned and started only'; exit 0 }
 # ── 3. 게스트 설정 스크립트 ──
 function LinuxScript($h) {
   $s = @('#!/bin/bash', 'exec > /root/wsc-setup.log 2>&1', 'dev() { ip -o link | grep -i "link/ether $1" | awk -F'': '' ''{print $2}'' | cut -d@ -f1; }',
-    "hostnamectl set-hostname '$($h.name)'", "sed -i '/^127\.0\.1\.1/d' /etc/hosts", "echo '127.0.1.1 $($h.name)' >> /etc/hosts",
+    "hostnamectl set-hostname '$($h.name)'", "sed -i '/^127\.0\.1\.1/d' /etc/hosts", "echo '127.0.1.1 $($h.name)$(if ($h.role -eq 'client' -and $h.name.Contains('.')) { ' ' + $h.name.Split('.')[0] })' >> /etc/hosts",
     'F=/etc/network/interfaces.d/wsc; : > $F',
     # GUI 템플릿은 NetworkManager가 'Wired connection 1'(DHCP)로 NIC를 다시 가져간다 → NM이 켜져 있으면 nmcli로 고정 주소
     'NM=$(systemctl is-active NetworkManager 2>/dev/null)',
