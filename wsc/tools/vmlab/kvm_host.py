@@ -313,10 +313,12 @@ def cmd_apply():
         if h not in ready:
             put(d, '/root/.wsc-askpass', ASKPASS % q(JOB['password'])); sh(d, 'chmod 700 /root/.wsc-askpass'); ready.add(h)
             sh(d, 'for i in /sys/class/net/ens*; do ip link set ${i##*/} up; done')  # 랩이 이름을 바꾼 NIC가 내려간 채면 GUI의 NetworkManager가 장치를 못 씀
-        # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로. 답안이 .link로 이름을 붙이면 랩의 10-ensXX.link(사전순으로 앞섬)를 먼저 지움
+        # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로. 답안이 .link로 이름을 붙이면 그 NIC의 랩 규칙 10-ensXX.link(사전순으로 앞섬)를 먼저 지움
         if s.get('text'):
             s['text'] = re.sub(r'(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0([1-9])', lambda m: mac(h, int(m.group(1)) - 1), s['text'])
-            if 'MACAddress=' in s['text']: sh(d, 'rm -f /etc/systemd/network/10-ens*.link')
+            # 답안이 이름을 바꾸는 NIC의 규칙만 지운다 — 전부 지우면 안 바꾸는 NIC(구역 연결용 4번째 등)까지 ens 이름을 잃음
+            for mm in re.findall(r'(?i)MACAddress=([0-9a-f:]{17})', s['text']):
+                sh(d, 'for f in /etc/systemd/network/10-ens*.link; do grep -qi %s "$f" && rm -f "$f"; done; true' % mm)
         if t == 'file':  # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
             s['text'] = re.sub(r'<([\w.-]+\.(?:key|pub)) 내용>', lambda m: sh(d, 'cat "$(find /etc /root -name %s | head -1)"' % q(m.group(1)))[1].strip(), s['text'])
         if t == 'file':

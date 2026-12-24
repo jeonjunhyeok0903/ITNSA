@@ -12,6 +12,7 @@
 'use strict';
 const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
 const P = require('./package-core'), SP = require('./spec-core'), C = require('./conflict-core'), NET = require('./net-core');
+const { steps } = require('./vmlab/kvm.js'); // 랩 도구가 답안을 읽는 방식 그대로
 const ROOT = path.resolve(__dirname, '..'), YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
 
 // 과제 주소가 아닌 것: 루프백·전체·마스크·멀티캐스트, libvirt·docker 기본 망, 공인 DNS·루트 서버
@@ -64,6 +65,13 @@ function check(pk, hostDB, pwds) {
   }
   // 채점 번호마다 답안의 어느 절이 푸는지 적혀 있어야 한다([n])
   for (const x of pk.flat) if (!x.src.placeholder && !new RegExp(`\\[${x.no}\\]`).test(pk.solutionMd)) iss.push({ k: '번호', v: `원본 ${x.src.no}번 ${x.src.title}`, head: x.task, line: 0 });
+  // 코드 블록 짝: 치환 규칙이 여는 줄이나 닫는 줄만 남기면 그 뒤 명령이 글로 읽혀 실행되지 않는다
+  let open = 0;
+  pk.solutionMd.split(/\r?\n/).some((l, i) => { if (!l.startsWith('```')) return false; if (open && /^```\w/.test(l)) { iss.push({ k: '블록', v: `닫히지 않은 코드 블록(${open}행)`, line: open, head: '' }); open = 0; return true; } open = open ? 0 : i + 1; return false; });
+  if (open) iss.push({ k: '블록', v: `닫히지 않은 코드 블록(${open}행)`, line: open, head: '' });
+  // 1과제: 장비 제목이 없는 명령 블록은 풀이 랩이 어디서 칠지 몰라 건너뛴다
+  if (pk.flat.length && pk.flat.every(x => String(x.task).endsWith('-1')))
+    for (const x of steps(pk.solutionMd, pk.topo.hosts.map(h => h.name))) if (x.type === 'manual' && /장비가 지정되지 않은/.test(x.text)) iss.push({ k: '장비없음', v: x.text.split('첫 줄: ')[1] || x.text, line: 0, head: x.title });
   // 안 풀어도 O가 되는 채점: ls 오류 메시지(경로가 들어 있음)에 기대 값이 맞거나, 명령이 실패하기만 하면 맞는 것
   for (const part of pk.scriptTxt.split(/^(?=# \d+번)/m)) {
     const h = /^# (\d+)번/.exec(part); if (!h) continue; const L = part.split('\n');
@@ -165,7 +173,7 @@ function run({ seeds = 30, task } = {}) {
 function selftest() {
   const { mods, data } = load(), pk = quiet(() => P.buildPackage(P.pick(mods, { section: 1, years: YEARS, seed: 1, vmCount: P.defaultVmTarget(data.hosts, 1) }, data), data, { fixedIp: true, sameRoleOnly: true }));
   const hosts = new Set([...pk.topo.hosts.map(h => h.name.toLowerCase()), 'ghost-srv']), dom = /[a-z0-9-]+\.(?:local|com|net|org)\b/.exec(plain(pk.taskMd))[0].split('.').slice(-2).join('.');
-  const bad = { 주소: '\n#### x\n```bash\nping 10.250.250.9\n```\n', 이름: `\n#### x\n\`\`\`bash\ncurl https://nowhere-xyz.${dom}/\n\`\`\`\n`, 장비: '\n#### ghost-srv — 설정\n```bash\ntrue\n```\n' };
+  const bad = { 블록: '\n```bash\ntrue\n', 장비없음: '\n## 99. x\n\n```bash\ntrue\n```\n', 주소: '\n#### x\n```bash\nping 10.250.250.9\n```\n', 이름: `\n#### x\n\`\`\`bash\ncurl https://nowhere-xyz.${dom}/\n\`\`\`\n`, 장비: '\n#### ghost-srv — 설정\n```bash\ntrue\n```\n' };
   const miss = Object.entries(bad).filter(([k, x]) => !check({ ...pk, solutionMd: pk.solutionMd + x }, hosts).iss.some(i => i.k === k)).map(([k]) => k);
   if (!check({ ...pk, solutionMd: pk.solutionMd.split(`[${pk.flat[0].no}]`).join('') }, hosts).iss.some(i => i.k === '번호')) miss.push('번호');
   if (!check({ ...pk, scriptTxt: pk.scriptTxt + '\n# 99번 x\nping 10.250.250.9\n' }, hosts).iss.some(i => i.k === '채점')) miss.push('채점');
