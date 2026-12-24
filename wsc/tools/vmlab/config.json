@@ -58,10 +58,17 @@
     "url": "https://192.168.254.1",
     "user": "admin",
     "password": "Skill39**",
-    "_메모": "CML Networking(콘솔) sysadmin/Skill39** — 3과제 연동 때 사용"
+    "vmx": "C:/Users/sysop/Documents/Template/CML.vmx",
+    "vnets": { "bridge0": "VMnet9", "bridge1": "VMnet10", "bridge2": "VMnet11", "bridge3": "VMnet12", "bridge4": "VMnet13", "bridge5": "VMnet14", "bridge6": "VMnet15" },
+    "_메모": "CML Networking(콘솔) sysadmin/Skill39** — 3과제 연동 때 사용. vnets = CML의 외부 연결(bridge)이 이어진 VMnet: 3과제의 PC·서버 VM을 여기에 꽂는다. vmx(CML VM 파일)가 있으면 실제 순서를 스스로 읽고, 없으면 vnets를 쓴다. 다르게 쓰려면 config.local.json에 vnets를 적는다"
   },
   "iso": {
     "winsrv": "C:/Users/sysop/Documents/OS/Window Server/ko-kr_windows_server_2025_updated_nov_2025_x64_dvd_2cfcca22.iso",
+    "debian": [
+      "C:/Users/sysop/Documents/OS/Debian/debian-13.2.0-amd64-DLBD-1.iso",
+      "C:/Users/sysop/Documents/OS/Debian/debian-13.2.0-amd64-DLBD-2.iso",
+      "C:/Users/sysop/Documents/OS/Debian/debian-13.2.0-amd64-DLBD-3.iso"
+    ],
     "_메모": "Hyper-V 안에 서버를 설치하는 장비(계획.json의 hv)에 CD로 붙인다"
   },
   "kvm": {

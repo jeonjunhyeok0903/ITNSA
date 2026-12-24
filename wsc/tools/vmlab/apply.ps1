@@ -47,7 +47,7 @@ function WaitGuest($h, [int]$timeout = 900) {
   while (((Get-Date) - $t0).TotalSeconds -lt $timeout) { if ((G $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }; Start-Sleep 10 }
   return -1
 }
-function ConnectNics($h) { $v = VmxOf $h; for ($i = 0; $i -lt @($h.nics).Count; $i++) { if ($h.nics[$i].segment) { VR @('connectNamedDevice', $v, "ethernet$i") | Out-Null } } }
+function ConnectNics($h) { $v = VmxOf $h; for ($i = 0; $i -lt @($h.nics).Count; $i++) { if ($h.nics[$i].segment -or $h.nics[$i].vnet) { VR @('connectNamedDevice', $v, "ethernet$i") | Out-Null } } }
 
 . (Join-Path $here 'nested.ps1')
 # Hyper-V 안의 VM: 부모 VM에서 래퍼를 돌린다
@@ -59,18 +59,19 @@ function NestedRun($g, $v, [string]$vmn, [string]$scr, [string]$outF) {
 }
 # Hyper-V 설치가 끝난 장비(hv): CPU를 1개 → hv.cpu개 (설치 전에 늘리면 부팅 때 멈춘다 — lab.ps1 주석)
 function GrowCpu($h, $v) {
-  if (-not $h.hv -or [IO.File]::ReadAllText($v) -notmatch '(?m)^numvcpus = "1"') { return }
+  $q = if ($h.hv) { $h.hv } else { $h.vhv }
+  if (-not $q -or [IO.File]::ReadAllText($v) -notmatch '(?m)^numvcpus = "1"') { return }
   if ((G $h @('fileExistsInGuest', $v, 'C:\Windows\System32\vmms.exe')) -notmatch 'exists') { return }
   VR @('stop', $v, 'soft') | Out-Null; Start-Sleep 5
-  $t = [IO.File]::ReadAllText($v, $utf8) -replace '(?m)^(numvcpus|cpuid\.coresPerSocket) = "\d+"', ('$1 = "' + [int]$h.hv.cpu + '"'); [IO.File]::WriteAllText($v, $t, $utf8)
+  $t = [IO.File]::ReadAllText($v, $utf8) -replace '(?m)^(numvcpus|cpuid\.coresPerSocket) = "\d+"', ('$1 = "' + [int]$q.cpu + '"'); [IO.File]::WriteAllText($v, $t, $utf8)
   VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null; Start-Sleep 30; WaitGuest $h 900 | Out-Null; ConnectNics $h
-  Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $h.hv.cpu)
+  Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $q.cpu)
 }
 
-$manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''
+$manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''; $moved = @{}
 foreach ($s in $all) {
   $n++
-  if ($s.title -ne $lastSec) { Say ""; Say ("■ {0}" -f $s.title) 'Cyan'; $lastSec = $s.title }
+  if ($s.title -ne $lastSec) { Say ""; Say ("■ {0}" -f $s.title) 'Cyan'; $lastSec = $s.title; $moved = @{} }
   if ($s.type -eq 'manual') { $manual += "$($s.title) / $($s.host): $($s.text)"; Say ("  - 수동: {0}" -f $s.text) 'Yellow'; continue }
   $h = $P.hosts | Where-Object { $_.name -eq $s.host } | Select-Object -First 1
   # Hyper-V 안의 VM이면 명령은 부모 VM($g)에서 PowerShell Direct로 보낸다
@@ -86,24 +87,43 @@ foreach ($s in $all) {
     if ($w -lt 0) { Say ("  ✗ {0}: 켜졌지만 응답 없음" -f $h.name) 'Red'; $fail++; continue }
   }
   # 이 단계가 C:\<지급 재료 이름>을 쓰면 먼저 넣는다(한 VM에 한 번)
-  if ($os -eq 'windows' -and $s.type -eq 'ps') { foreach ($gf in $gives) { $k = "$($g.name)|$($gf.Name)"; if (-not $given[$k] -and $s.text -match ('(?i)(C:\\(?:[^\s"''<>|*?\\]+\\)*)' + [regex]::Escape($gf.Name))) { $gd = $Matches[1].TrimEnd('\'); if ($gd -ne 'C:') { G $g @('createDirectoryInGuest', $v, $gd) | Out-Null }; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, ($gd + '\' + $gf.Name)); if ($r -match '(?m)^Error') { Say ("  ✗ {0}: 지급 재료 {1} 넣기 실패 — {2}" -f $g.name, $gf.Name, $r) 'Red' } else { $given[$k] = 1; Say ("  ⇢ {0}: 지급 재료 {1}\{2}" -f $g.name, $gd, $gf.Name) } } } }
+  if ($os -eq 'windows' -and $s.type -eq 'ps') { foreach ($gf in $gives) { $k = "$($g.name)|$($gf.Name)"; if (-not $given[$k] -and $s.text -match ('(?i)(C:\\(?:[^\s"''<>|*?\\]+\\)*)' + [regex]::Escape($gf.Name))) { $gd = $Matches[1].TrimEnd('\'); if ($gd -ne 'C:') { G $g @('createDirectoryInGuest', $v, $gd) | Out-Null }; $gp = $gd + '\' + $gf.Name; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, $gp); for ($t = 0; $t -lt 3 -and $r -match '(?m)^Error'; $t++) { WaitGuest $g 300 | Out-Null; G $g @('deleteFileInGuest', $v, $gp) | Out-Null; $r = G $g @('copyFileFromHostToGuest', $v, $gf.FullName, $gp) }   # 반쯤 들어간 파일이 남으면 설치가 조용히 빠진다(2025-2 rewrite 모듈)
+    if ($r -match '(?m)^Error') { Say ("  ✗ {0}: 지급 재료 {1} 넣기 실패 — {2}" -f $g.name, $gf.Name, $r) 'Red' } else { $given[$k] = 1; Say ("  ⇢ {0}: 지급 재료 {1}\{2}" -f $g.name, $gd, $gf.Name) } } } }
   $tag = "{0:D3}" -f $n
+  # 답안의 자리표시 MAC(00:0c:29:xx:xx:0N = N번째 NIC)은 이 VM의 MAC으로 (kvm_host.py와 같은 규칙)
+  if ($os -eq 'linux' -and $s.text -match '(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0[1-9]') {
+    $vt = [IO.File]::ReadAllText($v)
+    $s.text = [regex]::Replace($s.text, '(?i)00:0c:29:[0-9a-f]{2}:[0-9a-f]{2}:0([1-9])', { param($m) $k = [int]$m.Groups[1].Value - 1; if ($vt -match ('(?m)^ethernet' + $k + '\.address = "([^"]+)"')) { $Matches[1].ToLower() } else { $m.Value } })
+  }
   switch ($s.type) {
     'file' {
       $f = Join-Path $tmp "$tag.file"
       if ($os -eq 'linux') {
         [IO.File]::WriteAllText($f, ($s.text -replace "`r", ''), $utf8)
-        $d = ($s.path -replace '/[^/]*$', ''); if ($d) { G $h @('runProgramInGuest', $v, '/bin/mkdir', '-p', $d) | Out-Null }
       } else {
         [IO.File]::WriteAllText($f, (($s.text -replace "`r", '') -replace "`n", "`r`n"), $utf8)
         G $h @('createDirectoryInGuest', $v, (Split-Path $s.path)) | Out-Null
       }
-      $r = G $h @('copyFileFromHostToGuest', $v, $f, $s.path)
-      if ($r -match 'Error') { Say ("  ✗ {0}: 파일 {1} — {2}" -f $h.name, $s.path, $r) 'Red'; $fail++ } else { Say ("  ✓ {0}: 파일 {1}" -f $h.name, $s.path) 'Green' }
+      if ($os -eq 'linux') {
+        # vmrun이 복사한 파일은 권한이 rwxrw-rw-라 keepalived·sudo 등이 설정 파일로 받지 않는다 → 임시 파일로 넣고 사람이 편집기로 저장한 것처럼(새 파일 644, 있던 파일은 권한·주인 그대로) 쓴다
+        $wf = Join-Path $tmp "$tag.write.sh"; $q = "'" + ($s.path -replace "'", "'\''") + "'"
+        [IO.File]::WriteAllText($wf, "#!/bin/bash`nset -e; umask 022; mkdir -p `"`$(dirname $q)`"; cat /root/wsc-file.tmp > $q; rm -f /root/wsc-file.tmp`n", $utf8)
+        $r = "$(G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-file.tmp'))`n$(G $h @('copyFileFromHostToGuest', $v, $wf, '/root/wsc-write.sh'))`n$(G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-write.sh'))"
+      } else { $r = G $h @('copyFileFromHostToGuest', $v, $f, $s.path) }
+      if ($r -match 'Error|non-zero') { Say ("  ✗ {0}: 파일 {1} — {2}" -f $h.name, $s.path, $r) 'Red'; $fail++ } else { Say ("  ✓ {0}: 파일 {1}" -f $h.name, $s.path) 'Green' }
+      # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
+      $keys = @([regex]::Matches($s.text, '<([\w.-]+\.(?:key|pub)) 내용>') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+      if ($os -eq 'linux' -and $keys.Count) {
+        $kf = Join-Path $tmp "$tag.keys.sh"; $kt = "#!/bin/bash`nset -e`n"; foreach ($k in $keys) { $kt += "f=`$(find /etc /root -name '$k' | head -1); [ -n `"`$f`" ]; x=`$(cat `"`$f`"); sed -i `"s|<$k [^>]*>|`$x|`" '$($s.path)'`n" }
+        [IO.File]::WriteAllText($kf, $kt, $utf8); G $h @('copyFileFromHostToGuest', $v, $kf, '/root/wsc-keys.sh') | Out-Null
+        if ((G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-keys.sh')) -match 'non-zero|Error') { Say ("  ✗ {0}: {1}에 키 내용을 넣지 못함 ({2})" -f $h.name, $s.path, ($keys -join ', ')) 'Red'; $fail++ }
+      }
     }
     'sh' {
+      # 사람의 터미널처럼 같은 절 안에서는 'cd'한 폴더가 다음 블록에도 남음(절이 바뀌면 /root부터)
+      $keep = $(if ($moved[$h.name]) { '' } else { "rm -f /root/.wsc-cwd`n" }) + "cd `"`$(cat /root/.wsc-cwd 2>/dev/null)`" 2>/dev/null || cd /root`ntrap 'pwd > /root/.wsc-cwd' EXIT`n"; $moved[$h.name] = 1
       $f = Join-Path $tmp "$tag.sh"
-      [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`nset -e`n" + ($s.text -replace "`r", '') + "`n", $utf8)
+      [IO.File]::WriteAllText($f, "#!/bin/bash`nexec > /root/wsc-step.log 2>&1`nexport DEBIAN_FRONTEND=noninteractive HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force`numask 022; cd /root; exec < /dev/null`n[ -x `$SSH_ASKPASS ] || { printf '#!/bin/sh\ncase `"`$1`" in *yes/no*) echo yes;; *) echo `"%s`";; esac\n' '$($cfg.accounts.linux.password)' > `$SSH_ASKPASS; chmod 700 `$SSH_ASKPASS; }`nset -e`ncrontab() { if [ `"`$*`" = -l ]; then command crontab -l || :; else command crontab `"`$@`"; fi; }   # 표가 비어 있을 때의 crontab -l 실패로 단계를 끊지 않는다(사람의 터미널과 같게)`n$keep" + ($s.text -replace "`r", '') + "`n", $utf8)
       G $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-step.sh') | Out-Null
       $r = G $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-step.sh')
       $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, '/root/wsc-step.log', $lf) | Out-Null
@@ -116,15 +136,17 @@ foreach ($s in $all) {
       $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
       $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
-      if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
+      $adds = -not $vmn -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)'; if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
       # 앞서 멈춘 적용이 게스트에서 계속 돌며 기록 파일을 잡고 있으면 이 단계가 실행되지 않고 옛 기록이 이 단계의 결과로 보인다(2026-12-23) → 위에서 먼저 끝냄
       # vmrun이 순간적으로 실패하면 단계가 실행되지 않은 채 넘어간다 → 표시가 없으면 다시 실행(실행된 것은 되풀이하지 않는다)
       for ($try = 1; $try -le 3; $try++) {
         G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
         if ($vmn) { NestedRun $g $v $vmn 'C:\Windows\Temp\wsc-step.ps1' 'C:\Windows\Temp\wsc-step.log' }
         else { G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null }   # -NonInteractive: 입력·확인 창을 기다리며 멈추는 대신 오류로 끝남
-        $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
-        if ($vmn -or $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { break }
+        $lf = Join-Path $tmp "$tag.$($h.name).log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue
+        if ($adds) { break }   # 승격 직후에는 계정이 바뀌는 중이라 로그온마다 90초씩 걸리다 실패한다 → 결과는 재부팅 뒤에 읽는다
+        G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+        if ($vmn) { break }
         $idf = Join-Path $tmp 'step.id'; Remove-Item -LiteralPath $idf -Force -ErrorAction SilentlyContinue
         if (-not (Test-Path $lf)) { Start-Sleep 15; WaitGuest $g 300 | Out-Null }
         G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.id', $idf) | Out-Null
@@ -135,8 +157,8 @@ foreach ($s in $all) {
       }
       $first = (($s.text -split "`n") | Where-Object { $_.Trim() } | Select-Object -First 1)
       $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
-      if (-not (Test-Path $lf)) { Start-Sleep 10; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null; if (Test-Path $lf) { $txt = Get-Content -Raw -Encoding UTF8 $lf } }
-      if (-not (Test-Path $lf) -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { Say ("  △ {0}: {1} … (승격 직후라 계정이 바뀌어 결과 회수 못 함 — 재부팅 뒤 단계에서 확인)" -f $h.name, $first) 'Yellow' }
+      if (-not $adds -and -not (Test-Path $lf)) { Start-Sleep 10; G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null; if (Test-Path $lf) { $txt = Get-Content -Raw -Encoding UTF8 $lf } }
+      if (-not (Test-Path $lf) -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { Say ("  △ {0}: {1} … (승격 — 결과는 재부팅 뒤에 확인)" -f $h.name, $first) 'Yellow' }
       elseif (-not (Test-Path $lf)) { Say ("  ✗ {0}: {1} … (실행 결과 회수 실패)" -f $h.name, $first) 'Red'; $fail++ }
       elseif ($txt -match 'WSC-ERRORS') { Say ("  △ {0}: {1} … (오류 메시지 있음 — {2})" -f $h.name, $first, (Split-Path $lf -Leaf)) 'Yellow'; ($txt -split "`n" | Where-Object { $_ -match '^\s{2}\S' } | Select-Object -First 3) | ForEach-Object { Say "      $_" 'DarkGray' } }
       else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
@@ -164,12 +186,18 @@ foreach ($s in $all) {
         Start-Sleep 10; ResetVm $v; Start-Sleep 45
         $w = WaitGuest $h 1200; ConnectNics $h
       }
+      if ($w -ge 0 -and $promo[$h.name]) {   # 승격 단계가 남긴 기록
+        $lf = Join-Path $tmp "$tag.$($h.name).promo.log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null
+        $txt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
+        if ($txt -match 'WSC-ERRORS') { Say ("  △ {0}: 승격 기록에 오류 메시지 있음 — {1}" -f $h.name, (Split-Path $lf -Leaf)) 'Yellow'; ($txt -split "`n" | Where-Object { $_ -match '^\s{2}\S' } | Select-Object -First 3) | ForEach-Object { Say "      $($_.Trim())" 'DarkGray' } }
+      }
       $promo.Remove($h.name)
       if ($w -lt 0) { Say ("  ✗ {0}: 재부팅 후 응답 없음" -f $h.name) 'Red'; $fail++ } else { Say ("  ✓ {0}: 다시 올라옴" -f $h.name) 'Green'; GrowCpu $h $v }
     }
   }
 }
 Say ""
-Say ("적용 끝: 단계 {0}개, 실패 {1}개" -f $all.Count, $fail) $(if ($fail) { 'Yellow' } else { 'Green' })
+$warn = @(Select-String -LiteralPath $Log -Pattern '^\S+\s+△' -Encoding UTF8 | Where-Object { $_.Line -notmatch '승격' }).Count
+Say ("적용 끝: 단계 {0}개, 실패 {1}개, 오류 메시지가 있던 단계(△) {2}개 — 채점에서 틀리면 △부터 본다" -f $all.Count, $fail, $warn) $(if ($fail) { 'Yellow' } else { 'Green' })
 if ($manual.Count) { Say "직접 해야 할 것:" 'Yellow'; $manual | ForEach-Object { Say "  - $_" 'Yellow' } }
 exit $fail

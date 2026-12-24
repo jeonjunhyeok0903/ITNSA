@@ -142,8 +142,23 @@ if (nested.length) {
   } else console.warn('⚠ Hyper-V VM(' + nested.map(h => h.name).join(', ') + ')을 만들 장비를 못 찾음 — VMware VM으로 만듭니다');
 }
 
+// 안쪽 VM이 구성표에 따로 없어도 Hyper-V를 설치하는 장비(2020-2 HYPERV1·HYPERV2 — 클러스터 노드)에는 VT-x와 메모리만 넣는다(안 하면 "프로세서에 필요한 가상화 기능이 없습니다")
+for (const h of hosts) if (!h.hv && /^winsrv/.test(h.template || '') && new RegExp(h.name.replace(/[^\w-]/g, '') + '(?![\\w-])[^.\\n]{0,40}에\\s*Hyper-V[를을]\\s*설치').test(text)) h.vhv = { memGB: 6, cpu: 2 };
+// 리눅스에서 QEMU-KVM으로 VM을 만드는 장비(2022-1 HYPERVISOR): VT-x와 메모리, 지급된 데비안 ISO 자리(/var/lib/libvirt/images/debian.iso → 1번 설치 디스크)
+for (const h of hosts) if (/^debian/.test(h.template || '') && new RegExp(h.name.replace(/[.]/g, '\\.') + '(?![\\w.-])\\s*디바이스에\\s*(?:QEMU-KVM|KVM)').test(text)) h.vhv = { memGB: 3, cpu: 1, iso: true };
+
 // "ROAD-CA와 ROAD-CA2에 각각 10GB 하드디스크를 3개씩 추가" → 앞에 이름이 나온 장비들의 추가 디스크 수·크기(2021-2 S2D — 기본 4GB로는 풀을 못 만든다)
 { const flat = text.replace(/\s+/g, ' '); for (const m of flat.matchAll(/(\d+)\s*GB\s*(?:의\s*)?하드\s*디스크를\s*(\d+)\s*개씩?\s*추가/g)) { let pre = flat.slice(Math.max(0, m.index - 80), m.index); const cut = [...pre.matchAll(/(?:\d\)|다\.|\))\s/g)].pop(); if (cut) pre = pre.slice(cut.index + cut[0].length); /* 같은 문장 안의 이름만(앞 제목 "(STORAGE, STG1, STG2)" 제외) */ for (const h of hosts) if (new RegExp('(^|[^A-Za-z0-9-])' + h.name.replace(/[-]/g, '\\-') + '(?![A-Za-z0-9-])', 'i').test(pre)) { h.disks = Math.max(h.disks || 0, +m[2]); h.diskGB = h.diskGB || +m[1]; } } }
+
+// 3과제: 토폴로지.yaml의 구름(외부 연결)에 붙는 PC·서버도 VMware VM으로 만들고, 랜카드를 CML의 그 브리지가 이어진 VMnet에 꽂는다(config.json cml.vnets)
+let pcnet = null;
+if (section === 3 && find(/\.ya?ml$/i) && cfg.cml && cfg.cml.vnets) {
+  const C = require('./cml.js'), ansF = find(/^모범답안.*\.md$/), T = C.parse(fs.readFileSync(path.join(dir, find(/\.ya?ml$/i)), 'utf8'));
+  const st = ansF ? require('./answer.js').parse(fs.readFileSync(path.join(dir, ansF), 'utf8'), hosts.map(h => h.name)).flatMap(x => x.steps) : [];
+  pcnet = C.pcNets(T, st, C.pcMax(cfg.cml.vnets)).net;
+  // 구성표만으로는 네트워크 장비인지 서버인지 모르는 이름(HQ1-SVR, S1SERVER) → 답안이 그 장비에서 쓰는 명령으로
+  for (const h of hosts) if (pcnet[h.name] && h.template === 'cml') { const mine = st.filter(s => s.host === h.name); h.template = mine.some(s => s.type === 'ps') ? 'winsrv-gui' : mine.some(s => /\bnmcli\b/.test(s.text || '')) ? 'debian-gui' : 'debian-cli'; }
+}
 
 // ── 4. 구간·게이트웨이 ──
 const segs = new Map();
@@ -203,12 +218,13 @@ for (const h of hosts) {
   if (up.length === 1) up[0].n.gw4 = up[0].ip.split('/')[0];
   else if (up.length) warnings.push(`${h.name}: 기본 게이트웨이 후보가 ${up.length}개(${up.map(x => x.ip.split('/')[0]).join(', ')}) → 계획.json 의 그 NIC에 gw4 를 직접 적으세요`);
 }
-// 모범답안의 주소 표(2과제) → 랜카드 이름(Ethernet0…)·기본 게이트웨이를 답안과 똑같이. 표에 없는 NIC은 남은 번호를 차례로
+// 모범답안의 주소 표(2과제) → 랜카드 이름(Ethernet0…)·기본 게이트웨이를 답안과 똑같이. 표에 없는 NIC은 남은 번호를 차례로(3과제는 표가 없어 번호만)
 {
-  const f = (section || 1) === 2 && find(/^모범답안.*\.md$/), md = f ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
+  const f = [2, 3].includes(section || 1) && find(/^모범답안.*\.md$/), md = f ? fs.readFileSync(path.join(dir, f), 'utf8') : '';
   if (/\bEthernet\d\b/.test(md)) {
-    const T = require('./answer.js').nicTable(md);
+    const T = section === 2 ? require('./answer.js').nicTable(md) : {};
     for (const h of hosts) {
+      if (h.template === 'cml') continue;
       for (const n of h.nics) {
         const t = T[(n.ip4 && n.ip4[0] || '').split('/')[0]]; if (!t) continue;
         n.name = t.name;
@@ -219,6 +235,7 @@ for (const h of hosts) {
     }
   }
 }
+if (pcnet) for (const h of hosts) if (pcnet[h.name] && h.nics[0]) h.nics[0].vnet = cfg.cml.vnets[pcnet[h.name]];
 // IPv6 기본 게이트웨이: 같은 /64에 IPv6가 있는 라우터
 const p64 = a => a.split('/')[0].toLowerCase().split(':').slice(0, 4).join(':');
 for (const h of hosts) {
@@ -264,7 +281,7 @@ const adDomain = (roots[0] || (text.match(/포레스트\s*"([A-Za-z0-9.-]+)"/) |
 const plan = {
   _설명: '이 파일을 고친 뒤 lab.ps1 로 실행합니다. template: ' + Object.keys(cfg.templates).join(' | ') + ' | cml(3과제 Cisco — 만들지 않음) | hyperv(parent 장비의 Hyper-V 안에 만듦) | skip',
   task: taskId, section, source: path.join(dir, source), created: new Date().toISOString().slice(0, 19),
-  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.parent ? { parent: h.parent } : {}), ...(domOf[h.name] && domOf[h.name] !== adDomain ? { adDomain: domOf[h.name] } : {}), ...(h.hv ? { hv: h.hv } : {}), ...(h.disks ? { disks: h.disks } : {}), ...(h.diskGB ? { diskGB: h.diskGB } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.name ? { name: n.name } : {}, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
+  hosts: hosts.map(h => ({ name: h.name, template: h.template, role: h.role, services: h.services, note: h.note, ...(h.parent ? { parent: h.parent } : {}), ...(domOf[h.name] && domOf[h.name] !== adDomain ? { adDomain: domOf[h.name] } : {}), ...(h.hv ? { hv: h.hv } : {}), ...(h.vhv ? { vhv: h.vhv } : {}), ...(h.disks ? { disks: h.disks } : {}), ...(h.diskGB ? { diskGB: h.diskGB } : {}), nics: h.nics.map(n => Object.assign({ segment: n.segment, net: n.net }, n.vnet ? { vnet: n.vnet } : {}, n.name ? { name: n.name } : {}, n.ip4.length ? { ip4: n.ip4 } : { dhcp: true }, n.ip6.length ? { ip6: n.ip6 } : {}, n.gw4 ? { gw4: n.gw4 } : {}, n.gw6 ? { gw6: n.gw6 } : {})) })),
   segments: [...segs.values()],
   ...(adDomain ? { adDomain } : {}),
   warnings,
@@ -275,6 +292,6 @@ fs.writeFileSync(outF, JSON.stringify(plan, null, 2), 'utf8');
 // 요약
 const mem = { 'debian-cli': 2, 'debian-gui': 2, 'winsrv-gui': 2, 'winsrv-cli': 2, 'win-client': 4 };
 const vms = plan.hosts.filter(h => cfg.templates[h.template]);
-console.log(`계획: ${path.relative(process.cwd(), outF)}  (제${section}과제 ${taskId}, VM ${vms.length}대, 구간 ${plan.segments.length}개, 메모리 약 ${vms.reduce((s, h) => s + (h.hv ? h.hv.memGB : mem[h.template]), 0)}GB)`);
+console.log(`계획: ${path.relative(process.cwd(), outF)}  (제${section}과제 ${taskId}, VM ${vms.length}대, 구간 ${plan.segments.length}개, 메모리 약 ${vms.reduce((s, h) => s + (h.hv || h.vhv ? (h.hv || h.vhv).memGB : mem[h.template]), 0)}GB)`);
 for (const h of plan.hosts) console.log(`  ${h.name.padEnd(14)} ${h.template.padEnd(11)} ${h.adDomain ? `[${h.adDomain}] ` : ''}${h.nics.map(n => (n.name && h.nics.length > 1 ? n.name + ' ' : '') + (n.ip4 ? n.ip4.join(',') : 'DHCP @' + n.net) + (n.gw4 ? ' gw ' + n.gw4 : '')).join(' | ')}`);
 if (warnings.length) console.log('⚠ ' + warnings.join('\n⚠ '));

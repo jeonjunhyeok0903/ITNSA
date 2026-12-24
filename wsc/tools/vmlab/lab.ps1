@@ -5,6 +5,7 @@
 #   -Level 3 : 2 + <계획 폴더>\apply\<장비>.sh|.ps1 실행 (모범답안 일부 적용)
 #   -NoSnapshot : 스냅샷 생략   -SnapshotOnly : '풀이 시작' 스냅샷만 새로 찍기(있으면 지우고)
 #   -NoMemFile : VM 메모리를 디스크 파일(.vmem)로 만들지 않는다 — PC 메모리가 넉넉하고 디스크가 모자랄 때
+#   -LinuxMB 1024 : 화면 없는 리눅스 VM의 메모리(MB) — PC 메모리가 모자랄 때. 안 쓰면 템플릿 값
 #   -Stop    : 이 과제 VM 모두 끄기      -Destroy : 이 과제 VM 모두 삭제(복제본만, 템플릿은 그대로)
 param(
   [Parameter(Mandatory = $true)][string]$Plan,
@@ -18,6 +19,7 @@ param(
   [switch]$NoSnapshot,
   [switch]$SnapshotOnly,
   [switch]$NoMemFile,
+  [int]$LinuxMB = 0,
   [int]$BootTimeout = 1200
 )
 $ErrorActionPreference = 'Continue'
@@ -88,7 +90,7 @@ function ConnectNics($h) {
   $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { return }
   $bad = @()
   for ($i = 0; $i -lt @($h.nics).Count; $i++) {
-    if (-not $h.nics[$i].segment) { continue }
+    if (-not $h.nics[$i].segment -and -not $h.nics[$i].vnet) { continue }
     $r = VR @('connectNamedDevice', $v, "ethernet$i"); if ($r -match 'Error') { $bad += "ethernet$i($r)" }
   }
   if ($bad.Count) { Log ("{0}: NIC reconnect failed {1}" -f $h.name, ($bad -join ', ')) }
@@ -167,7 +169,9 @@ foreach ($h in $hosts) {
     foreach ($n in $h.nics) {
       $L += "ethernet$i.present = `"TRUE`""; $L += "ethernet$i.virtualDev = `"$($t.nic)`""
       $L += "ethernet$i.addressType = `"static`""; $L += "ethernet$i.address = `"$(MacOf $h.name $i)`""
-      if ($n.segment) { $L += "ethernet$i.connectionType = `"pvn`""; $L += "ethernet$i.pvnID = `"$(PvnId $n.segment)`""; $L += "ethernet$i.startConnected = `"TRUE`"" }
+      # 3과제: CML VM의 랜카드와 같은 VMnet에 꽂아 CML 안의 스위치·라우터와 잇는다(계획.json의 vnet — plan.js가 config.json cml.vnets로 채움)
+      if ($n.vnet) { $L += "ethernet$i.connectionType = `"custom`""; $L += "ethernet$i.vnet = `"$($n.vnet)`""; $L += "ethernet$i.startConnected = `"TRUE`"" }
+      elseif ($n.segment) { $L += "ethernet$i.connectionType = `"pvn`""; $L += "ethernet$i.pvnID = `"$(PvnId $n.segment)`""; $L += "ethernet$i.startConnected = `"TRUE`"" }
       else { $L += "ethernet$i.connectionType = `"hostonly`""; $L += "ethernet$i.startConnected = `"FALSE`"" }
       $i++
     }
@@ -204,6 +208,17 @@ foreach ($h in $hosts) {
       $L = @($L | Where-Object { $_ -notmatch '^sata0(\.present|:1\.)' })
       $L += 'sata0.present = "TRUE"'; $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"'
     }
+    # Hyper-V만 설치하는 장비(vhv — 2020-2 클러스터 노드): VT-x와 메모리. CPU는 위와 같은 까닭으로 1개로 시작한다
+    if ($h.vhv -and -not $h.hv) {
+      $L = @($L | Where-Object { $_ -notmatch '^(vhv\.enable|memsize|numvcpus|cpuid\.coresPerSocket)' })
+      $L += 'vhv.enable = "TRUE"'; $L += 'numvcpus = "1"'; $L += 'cpuid.coresPerSocket = "1"'; $L += "memsize = `"$([int]$h.vhv.memGB * 1024)`""
+    }
+    # 리눅스: 데비안 설치 디스크 전부를 CD로 — 1번 디스크에 없는 패키지(krb5-kdc-ldap 등)도 받게. 게스트에서는 LinuxScript가 file: 저장소로 잡는다(2026-12-23)
+    $deb = @($cfg.iso.debian | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
+    if ($t.os -eq 'linux' -and $deb.Count) {
+      $L = @($L | Where-Object { $_ -notmatch '^sata0(\.present|:[1-4]\.)' }); $L += 'sata0.present = "TRUE"'; $k = 0
+      foreach ($iso in $deb) { $k++; $L += "sata0:$k.present = `"TRUE`""; $L += "sata0:$k.deviceType = `"cdrom-image`""; $L += "sata0:$k.fileName = `"$($iso -replace '/', '\')`""; $L += "sata0:$k.startConnected = `"TRUE`"" }
+    }
     if ($t.os -eq 'windows') {
       # sysprep 템플릿은 첫 부팅에 OOBE에서 멈춘다 → unattend.xml 플로피(이동식 미디어 암시적 검색)로 자동 통과
       $dir = Split-Path $v; $ux = Join-Path $dir 'unattend.xml'; $fl = Join-Path $dir 'unattend.flp'
@@ -214,6 +229,7 @@ foreach ($h in $hosts) {
       $L = @($L | Where-Object { $_ -notmatch '^floppy0\.' -and $_ -notmatch '^vmx\.onpoweron\d+\.' })
       $L += 'floppy0.present = "TRUE"'; $L += 'floppy0.fileType = "file"'; $L += 'floppy0.fileName = "unattend.flp"'; $L += 'floppy0.startConnected = "TRUE"'
     }
+    if ($LinuxMB -and $h.template -eq 'debian-cli') { $L = @($L | Where-Object { $_ -notmatch '^memsize' }); $L += "memsize = `"$LinuxMB`"" }
     if ($NoMemFile) { $L = @($L | Where-Object { $_ -notmatch '^mainMem\.useNamedFile' }); $L += 'mainMem.useNamedFile = "FALSE"' }
     [IO.File]::WriteAllLines($v, $L, $utf8)
     Log ("{0}: cloned from {1} (NIC {2}{3})" -f $h.name, $h.template, $h.nics.Count, $(if ([int]$h.disks) { ", disk +$($h.disks)" } else { '' }))
@@ -258,6 +274,10 @@ function LinuxScript($h) {
     $i++
   }
   $s += 'if [ "$NM" != active ]; then systemctl restart networking || { ifdown -a --exclude=lo; ifup -a; }; fi'
+  # 설치 디스크를 붙여 둔 채 file: 저장소로 — cdrom: 저장소는 apt update가 늘 실패하고, 디스크가 여러 장이면 바꿔 끼우라고 물어 자동 적용이 멈춘다
+  $s += 'n=0; for c in /dev/sr*; do [ -b "$c" ] || continue; d=/media/wsc-$(basename $c); mkdir -p $d; mount -o ro $c $d 2>/dev/null; [ -d $d/dists/trixie ] || { umount $d 2>/dev/null; rmdir $d; continue; }; grep -q " $d " /etc/fstab || echo "$c $d udf,iso9660 ro,nofail 0 0" >> /etc/fstab; [ $n = 0 ] && : > /etc/apt/sources.list; n=1; echo "deb [trusted=yes] file:$d trixie $(cd $d/dists/trixie; ls -d main contrib non-free-firmware 2>/dev/null | tr "\n" " ")" >> /etc/apt/sources.list; done; [ $n = 0 ] || apt-get update'
+  # 지급된 데비안 ISO 자리(/var/lib/libvirt/images/debian.iso): 1번 설치 디스크를 파일처럼 보이게 한다(48GB라 복사하지 않는다). 장치를 바로 이으면 xorriso는 "busy", QEMU는 "regular file 아님"으로 실패한다
+  if ($h.vhv -and $h.vhv.iso) { $s += 'I=/var/lib/libvirt/images/debian.iso; mkdir -p ${I%/*}; DEBIAN_FRONTEND=noninteractive apt-get install -y qemu-utils >/dev/null; for c in /dev/sr*; do [ -d /media/wsc-$(basename $c)/install.amd ] && { printf "%s\n" "[Unit]" "Before=libvirtd.service" "[Service]" "ExecStartPre=/bin/sh -c \"rm -f $I; touch $I\"" "ExecStart=/usr/bin/qemu-storage-daemon --blockdev driver=host_device,node-name=d,filename=$c,read-only=on --export type=fuse,id=e,node-name=d,mountpoint=$I,allow-other=on" "[Install]" "WantedBy=multi-user.target" > /etc/systemd/system/wsc-iso.service; systemctl daemon-reload; systemctl enable --now wsc-iso; break; }; done' }
   if ($Level -ge 2) {
     $s += 'timedatectl set-timezone Asia/Seoul'
     $s += 'grep -q "set si ic nu" /etc/vim/vimrc.local 2>/dev/null || echo "set si ic nu" >> /etc/vim/vimrc.local'
@@ -335,9 +355,10 @@ foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts |
     if ($Level -ge 3) { $ap = Join-Path $planDir "apply\$($h.name).sh"; if (Test-Path $ap) { GuestOp $h @('copyFileFromHostToGuest', $v, $ap, '/root/wsc-apply.sh') | Out-Null; GuestOp $h @('runScriptInGuest', $v, '/bin/bash', 'bash /root/wsc-apply.sh > /root/wsc-apply.log 2>&1') | Out-Null; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-apply.log', (Join-Path $tmp "$($h.name).apply.log")) | Out-Null; Log ("{0}: apply script done" -f $h.name) } }
   } else {
     $f = Join-Path $tmp "$($h.name).ps1"; [IO.File]::WriteAllText($f, (WinScript $h), (New-Object Text.UTF8Encoding $true))
-    GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-setup.ps1') | Out-Null
     # 첫 로그온 직후엔 PowerShell이 바로 실패하기도 한다 → cmd로 감싸 출력 저장, 완료 파일 볼 때까지 3번
+    #   파일 넣기도 같이 다시 한다 — vmrun이 켜져 있는 VM을 'not powered on'이라며 거절하면 파일이 안 들어간 채 3번 헛돈다(2026-12-23)
     for ($try = 1; $try -le 3; $try++) {
+      GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-setup.ps1') | Out-Null
       GuestOp $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-setup.ps1 > C:\Windows\Temp\wsc-setup.out 2>&1') | Out-Null
       if ((GuestOp $h @('fileExistsInGuest', $v, 'C:\Windows\Temp\wsc.done')) -match 'exists') { break }
       Start-Sleep 30

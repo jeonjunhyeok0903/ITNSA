@@ -285,7 +285,9 @@ def cmd_revert():
 # scp·ssh가 사람에게 묻는 것(처음 접속 yes, 암호)에 과제 공통 암호로 답한다 — 모범답안 명령은 그대로
 ASKPASS = '#!/bin/sh\ncase "$1" in *yes/no*) echo yes;; *) echo %s;; esac\n'
 PRE = ('export DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8 HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin '
-       'SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force\ncd /root\nset -e\n')
+       'SSH_ASKPASS=/root/.wsc-askpass SSH_ASKPASS_REQUIRE=force\ncd /root\nset -e\n'
+       # 표가 비어 있을 때의 crontab -l 실패로 단계를 끊지 않는다(사람의 터미널과 같게)
+       'crontab() { if [ "$*" = -l ]; then command crontab -l || :; else command crontab "$@"; fi; }\n')
 BOOT = 'cat /proc/sys/kernel/random/boot_id'
 
 
@@ -317,13 +319,6 @@ def cmd_apply():
             # 답안이 이름을 바꾸는 NIC의 규칙만 지운다 — 전부 지우면 안 바꾸는 NIC(구역 연결용 4번째 등)까지 ens 이름을 잃음
             for mm in re.findall(r'(?i)MACAddress=([0-9a-f:]{17})', s['text']):
                 sh(d, 'for f in /etc/systemd/network/10-ens*.link; do grep -qi %s "$f" && rm -f "$f"; done; true' % mm)
-        if t == 'sh':  # 사람이 암호를 입력하는 명령은 랩이 대신 넣음
-            pw = q(JOB['password'])
-            s['text'] = re.sub(r'(?m)^(kdb5_ldap_util .*\bstashsrvpw\b.*)$', lambda m: "printf '%%s\\n%%s\\n%%s\\n' %s %s %s | %s" % (pw, pw, pw, m.group(1)), s['text'])
-            # 'kdb5_ldap_util … create'(여러 줄)는 마스터 키 암호를 두 번 물음
-            s['text'] = re.sub(r'(?m)^kdb5_ldap_util(?:.*\\\n)*.*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | %s" % (pw, pw, m.group(0)) if re.search(r'\bcreate\b', m.group(0)) else m.group(0), s['text'])
-            s['text'] = re.sub(r'(?m)^smbpasswd -a (\S+).*$', lambda m: "printf '%%s\\n%%s\\n' %s %s | smbpasswd -s -a %s" % (pw, pw, m.group(1)), s['text'])
-            s['text'] = re.sub(r'(?m)^kadmin -p (\S+) -q ', lambda m: 'kadmin -p %s -w %s -q ' % (m.group(1), pw), s['text'])
         if t == 'file':  # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
             s['text'] = re.sub(r'<([\w.-]+\.(?:key|pub)) 내용>', lambda m: sh(d, 'cat "$(find /etc /root -name %s | head -1)"' % q(m.group(1)))[1].strip(), s['text'])
         if t == 'file':

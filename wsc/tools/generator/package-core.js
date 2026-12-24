@@ -1128,7 +1128,7 @@
     let bn = topo ? 1 : 0;
     // 장비 이름: 기출 답지는 표·설명으로만 적은 곳이 많아 장비마다 칠 명령을 먼저 둔다(뒤 절이 다른 이름을 정하면 그 값이 덮어씀)
     const named = sec === 1 && topo ? topo.hosts.filter(h => !h.l2).map(h => h.name) : [];
-    // 클라이언트는 /etc/hosts의 설치 때 이름도 바꾼다 — 안 그러면 자기 이름 조회가 10초씩 걸려 sudo·sssd가 늦어진다(랩 2026-12-24). 서버는 DC에 영향이 있어 그대로
+    // 클라이언트는 /etc/hosts의 설치 때 이름도 바꾼다 — 안 그러면 자기 이름 조회가 10초씩 걸려 sudo·sssd가 늦어진다(랩 2026-12-24). 서버는 뒤 절이 긴 이름(FQDN)을 덧붙이므로 마무리에서 한다
     const clients = new Set(named.length ? topo.hosts.filter(h => h.role === 'client').map(h => h.name) : []);
     if (named.length) L.push(`### 0-${++bn}. 장비 이름`, '', ...named.flatMap(n => [`#### ${n}`, '', '```bash', `hostnamectl set-hostname ${n}`, ...(clients.has(n) ? [`sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 ${n}/" /etc/hosts`] : []), '```', '']));
     // 리눅스 과제의 라우터·방화벽은 패킷 전달을 켜야 다른 대역에 닿는다. 기출 답지는 이 줄을 라우팅·방화벽 절에 두는 일이 많아
@@ -1194,6 +1194,9 @@
     // DHCP 클라이언트는 서버를 만들기 전에 켜져 주소 요청에 실패한 뒤 다시 묻지 않는다 → 마지막에 다시 받는다
     const leases = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && h.ifs.some(f => f.ip === 'DHCP')).map(h => h.name) : [];
     if (leases.length && /kea-dhcp4-server|isc-dhcp-server/.test(L.join('\n'))) L.push('## 마무리 — DHCP 클라이언트 주소 다시 받기', '', `#### ${leases.join(', ')}`, '', '**연결 다시 하기** — DHCP 서버를 만든 뒤에 클라이언트에서 합니다', '```bash', 'if command -v nmcli >/dev/null; then nmcli device connect ens33; else ifdown ens33; ifup ens33; fi', '```', '');
+    // 서버도 자기 이름이 /etc/hosts에 끝내 없으면 첫 조회가 10초 걸린다(웹 로그인 요청이 끊김, 랩 2026-12-24). 앞 절이 이름을 넣었으면 건드리지 않는다
+    const servers = named.filter(n => !clients.has(n));
+    if (servers.length) L.push('## 마무리 — 서버 이름 등록', '', `#### ${servers.join(', ')}`, '', '**자기 이름 등록** — 설치할 때 이름(`127.0.1.1`)이 남아 있으면 자기 이름을 DNS에 묻다가 로그인·LDAP이 10초씩 늦어집니다', '```bash', 'grep -qiw "$(hostname)" /etc/hosts || sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 $(hostname)/" /etc/hosts', '```', '');
     L.push('## 확인 필요', '');
     const multi = cat => new Set(picks.filter(p => p.cat === cat).map(p => p.task)).size > 1;
     if (tasks.length > 1 && sec !== 4) L.push('- 여러 기출을 섞었으므로 기출마다 따로 있던 서비스(DNS 영역, CA, 디렉터리, 라우팅 도메인)를 하나로 쓸지 각각 둘지 정하고, 서로 참조하는 설정(전달자·신뢰 CA·LDAP 주소 등)을 맞추세요.');

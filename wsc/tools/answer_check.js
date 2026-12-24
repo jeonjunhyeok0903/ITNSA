@@ -80,10 +80,11 @@ function check(pk, hostDB, pwds) {
     const byLs = err && exp.every(r => r.test(err)), byRc = exp.some(r => /rc=|exit /.test(r.source)) && exp.every(r => r.test('rc=7\nexit 7\n0\n'));
     if (byLs || byRc) iss.push({ k: '약한채점', v: `${h[1]}번은 안 풀어도 O (${byLs ? 'ls 오류 메시지가 기대 값에 맞음' : '실패하기만 하면 맞음'})`, head: '채점스크립트', line: 0, text: '' });
   }
-  // 자동 줄(풀이 랩 grade.ps1이 읽음): 아는 문법이고, 장비·망이 구성표에 있어야 한다
+  // 자동 줄(풀이 랩 grade.ps1이 읽음): 아는 문법이고, 장비·망이 구성표에 있어야 한다. "입력 N"은 같은 장비 부분에 "# 직접 입력:" 줄이 있어야 한다
+  for (const p of pk.scriptTxt.split(/^(?=# 장비:|# \d+번)/m)) if (/^# 자동: 입력 \d+$/m.test(p) && !/^# 직접 입력: /m.test(p)) iss.push({ k: '자동', v: `칠 줄이 없는 '입력': ${p.split('\n')[0].slice(0, 70)}`, head: '채점스크립트', line: 0 });
   for (const l of pk.scriptTxt.split('\n').filter(l => /^# 자동:/.test(l))) {
     const t = l.slice(5).trim(), d = /^(장비|로그온|사용자|끄기|켜기|망)\s+(\S+)(?:\s+(\S.*))?$/.exec(t), bad = v => iss.push({ k: '자동', v: `${v}: ${t.slice(0, 70)}`, head: '채점스크립트', line: 0 });
-    if (!d) { if (!/^(\$ .+|!?~ .+|시간 \d+|다시 \d+|뒤|남음 .+)$/.test(t)) bad('모르는 자동 줄'); else if (/^!?~ /.test(t)) { try { new RegExp(t.replace(/^!?~ /, ''), 'im'); } catch (e) { bad('깨진 정규식'); } } continue; }
+    if (!d) { if (!/^(\$ .+|!?~ .+|시간 \d+|다시 \d+|입력 \d+|뒤|남음 .+)$/.test(t)) bad('모르는 자동 줄'); else if (/^!?~ /.test(t)) { try { new RegExp(t.replace(/^!?~ /, ''), 'im'); } catch (e) { bad('깨진 정규식'); } } continue; }
     if (!pk.topo.hosts.some(h => h.name === d[2])) bad('구성표에 없는 장비'); else if (/^(로그온|사용자|망)$/.test(d[1]) && !d[3]) bad('값이 빠짐');
     if (d[1] === '망' && d[3] && !nets.some(([a, n]) => a === n4(d[3].split('/')[0]) && n === 2 ** (32 - +d[3].split('/')[1]))) bad('과제지에 없는 망');
   }
