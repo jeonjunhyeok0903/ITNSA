@@ -18,6 +18,7 @@ $P = Get-Content -Raw -Encoding UTF8 $Plan | ConvertFrom-Json
 $all = @((Get-Content -Raw -Encoding UTF8 $Steps | ConvertFrom-Json) | ForEach-Object { $_ })
 $vmrun = $cfg.vmrun; $root = Join-Path $cfg.vmRoot $P.task
 $utf8 = New-Object Text.UTF8Encoding $false
+$sameName = @{}
 $tmp = Join-Path (Split-Path $Plan) 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
 if (-not $Give) { $Give = Join-Path (Split-Path (Split-Path $Plan)) '지급 재료' }
 $gives = @(if (Test-Path -LiteralPath $Give) { Get-ChildItem -LiteralPath $Give -File }); $given = @{}
@@ -133,6 +134,8 @@ foreach ($s in $all) {
     }
     'ps' {
       $f = Join-Path $tmp "$tag.ps1"
+      $code = @($s.text -split "`n" | ForEach-Object { ($_ -replace '\s#.*$', '').Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
+      if (-not $vmn -and $code.Count -and -not @($code | Where-Object { $_ -notmatch '^(Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)["'']?(\s+-Force)?|Set-TimeZone .*|tzutil .*|New-NetFirewallRule .*)$' }).Count -and ($code -join "`n") -match '(?m)^Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)' -and $Matches[2] -ieq $h.name) { $sameName[$h.name] = 1 } else { $sameName.Remove($h.name) }
       $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
       $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
@@ -164,6 +167,8 @@ foreach ($s in $all) {
       else { Say ("  ✓ {0}: {1} …" -f $h.name, $first) 'Green' }
     }
     'reboot' {
+      # 바로 앞 단계가 이름 바꾸기뿐이고 그 이름이 이미 붙어 있으면(lab.ps1이 붙임) 다시 켤 까닭이 없다 — 윈도우 1대에 1분쯤 아낀다
+      if ($sameName[$h.name]) { $sameName.Remove($h.name); Say ("  ✓ {0}: 이름이 이미 맞아 재부팅은 건너뜀" -f $h.name) 'Green'; continue }
       Say ("  ↻ {0}: 재부팅" -f $h.name)
       if ($vmn) {
         NestedRun $g $v $vmn 'REBOOT' 'C:\Windows\Temp\wsc-reboot.txt'

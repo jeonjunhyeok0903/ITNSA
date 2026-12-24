@@ -86,7 +86,7 @@ function check(pk, hostDB, pwds) {
     const t = l.slice(5).trim(), d = /^(장비|로그온|사용자|끄기|켜기|망)\s+(\S+)(?:\s+(\S.*))?$/.exec(t), bad = v => iss.push({ k: '자동', v: `${v}: ${t.slice(0, 70)}`, head: '채점스크립트', line: 0 });
     if (!d) { if (!/^(\$ .+|!?~ .+|시간 \d+|다시 \d+|입력 \d+|뒤|남음 .+)$/.test(t)) bad('모르는 자동 줄'); else if (/^!?~ /.test(t)) { try { new RegExp(t.replace(/^!?~ /, ''), 'im'); } catch (e) { bad('깨진 정규식'); } } continue; }
     if (!pk.topo.hosts.some(h => h.name === d[2])) bad('구성표에 없는 장비'); else if (/^(로그온|사용자|망)$/.test(d[1]) && !d[3]) bad('값이 빠짐');
-    if (d[1] === '망' && d[3] && !nets.some(([a, n]) => a === n4(d[3].split('/')[0]) && n === 2 ** (32 - +d[3].split('/')[1]))) bad('과제지에 없는 망');
+    if (d[1] === '망' && d[3] && !pk.topo.hosts.some(h => h.name === d[3]) && !nets.some(([a, n]) => a === n4(d[3].split('/')[0]) && n === 2 ** (32 - +d[3].split('/')[1]))) bad('과제지에 없는 망');
   }
   // 채점 명령·기대 값의 주소·이름은 과제지에 있어야 한다
   let no = 0; const seen = new Set();
