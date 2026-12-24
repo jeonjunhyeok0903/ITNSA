@@ -1130,7 +1130,9 @@
     const named = sec === 1 && topo ? topo.hosts.filter(h => !h.l2).map(h => h.name) : [];
     // 클라이언트는 /etc/hosts의 설치 때 이름도 바꾼다 — 안 그러면 자기 이름 조회가 10초씩 걸려 sudo·sssd가 늦어진다(랩 2026-12-24). 서버는 뒤 절이 긴 이름(FQDN)을 덧붙이므로 마무리에서 한다
     const clients = new Set(named.length ? topo.hosts.filter(h => h.role === 'client').map(h => h.name) : []);
-    if (named.length) L.push(`### 0-${++bn}. 장비 이름`, '', ...named.flatMap(n => [`#### ${n}`, '', '```bash', `hostnamectl set-hostname ${n}`, ...(clients.has(n) ? [`sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 ${n}/" /etc/hosts`] : []), '```', '']));
+    // 이름에 점이 있으면(2022-1 ADM.KVM) 짧은 이름도 적는다 — Firefox는 켜질 때 점 앞의 이름을 찾는데, 인터넷이 없는 망에서는 DNS 답을 40초 기다린다(랩 2026-12-24: 40.6초 → 0.5초)
+    const short = n => n.includes('.') ? ' ' + n.split('.')[0] : '';
+    if (named.length) L.push(`### 0-${++bn}. 장비 이름`, '', ...named.flatMap(n => [`#### ${n}`, '', '```bash', `hostnamectl set-hostname ${n}`, ...(clients.has(n) ? [`sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 ${n}${short(n)}/" /etc/hosts`] : []), '```', '']));
     // 리눅스 과제의 라우터·방화벽은 패킷 전달을 켜야 다른 대역에 닿는다. 기출 답지는 이 줄을 라우팅·방화벽 절에 두는 일이 많아
     // 그 요구사항이 안 뽑히면 답안에서 통째로 빠진다(답안대로 해도 scp 등이 안 됨) → 기본 구성에 늘 넣는다
     const fwd = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && /^(router|firewall|isp)$/.test(h.role) && new Set(h.ifs.map(f => f.net).filter(Boolean)).size > 1).map(h => h.name) : [];

@@ -170,6 +170,9 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
       // 답안 주소 표의 장비·주소가 이 과제의 구성표와 같은지
       const nt = sec === 2 ? Object.entries(require(path.join(ROOT, 'tools/vmlab/answer.js')).nicTable(md)).filter(([ip, x]) => x.host && !pk.topo.hosts.some(h => h.name === x.host && h.ifs.some(f => f.ip === ip)) && pk.topo.hosts.some(h => h.name === x.host && !h.dhcp)) : [];
       ok(!nt.length, `[주소 표] ${t} seed${seed}: 구성표에 없는 ${nt.map(([ip, x]) => x.host + ' ' + ip).join(', ')}`);
+      // 이름에 점이 있는 클라이언트(2022-1 ADM.KVM)는 짧은 이름도 /etc/hosts에 — 없으면 Firefox가 DNS 답을 40초 기다린다. 서버는 다른 장비와 겹칠 수 있어 넣지 않는다
+      const nm = [...md.matchAll(/127\.0\.1\.1 ([\w.-]+)( [\w-]+)?\/" \/etc\/hosts/g)].map(m => [m[1], (m[2] || '').trim()]), noShort = nm.filter(([n, x]) => x !== (n.includes('.') ? n.split('.')[0] : ''));
+      ok(!noShort.length && (t !== '2022-1' || nm.some(([n]) => n.includes('.'))), `[장비 이름] ${t} seed${seed}: 짧은 이름 ${JSON.stringify(noShort.length ? noShort : nm)}`);
     }
   }
   const plain = h => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\\(.)/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').toLowerCase();
