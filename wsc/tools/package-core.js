@@ -988,12 +988,15 @@
   function workOrder(c, tasks, SOL, shown, placed, backbone) {
     const sec = c.sec;
     const base = [], rest = [], cap = x => x.replace(/[\s—]+$/, ''), first = t => t.split('\n').filter(l => /^#{3,6} /.test(l)).map(l => l.replace(/^#+ /, ''));
+    // 그 절의 가장 큰 소제목이 모두 names 가운데 하나로 시작하고, 소제목 앞에 명령이 없는가
+    const split = (t, names) => { if (!names.length) return false; const L = t.split('\n').filter(l => /^#{3,6} /.test(l)), lv = Math.min(...L.map(l => l.indexOf(' '))); return !/^```/m.test(t.split(/^#{3,6} /m)[0]) && L.filter(l => l.indexOf(' ') === lv).every(l => names.some(n => l.slice(lv + 1).startsWith(n))); };
     for (const t of tasks) {
       const S = (SOL[t] || {}).secs || [], own = c.spec.S[t].spec.order || [], nos = S.map(s => String(s.no));
       const has = (no, sub) => first(shown[`${t}|${no}`] || '').some(h => h.startsWith(c.rm(t, sub))), subs = no => own.filter(e => Array.isArray(e) && e[0] === no && has(no, e[1])).map(e => c.rm(t, e[1]));
       for (const e of [...own, ...nos.filter(n => !own.includes(n))]) {
         const [no, sub0] = Array.isArray(e) ? e : [e], key = `${t}|${no}`, s = S[nos.indexOf(no)], sub = sub0 && c.rm(t, sub0);
         if (!s || shown[key] === undefined || (sub && !has(no, sub0))) continue;
+        if (!sub && split(shown[key], subs(no))) continue;   // 소제목마다 따로 적은 절 — 남은 것이 없는데 "… 빼고" 줄을 또 적지 않는다
         const ti = c.rm(t, s.title).replace(/\|/g, '/');
         (s.basic ? base : rest).push([ti + (sub ? ` — **"${cap(sub)}" 부분만**` : subs(no).length ? ` (${subs(no).map(x => `"${cap(x)}"`).join(', ')} 빼고)` : ''), placed[key], `${t} §${no}${sub ? ` "${sub}"` : ''}`]);
       }
