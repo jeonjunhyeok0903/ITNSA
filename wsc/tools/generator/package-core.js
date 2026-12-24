@@ -1067,7 +1067,8 @@
     }
     const devNames = topo ? new Set(topo.hosts.map(h => h.name.toLowerCase())) : null;
     const inText = (n, text) => c.spec ? text.split('\n').some(l => hostWord(n).test(l) && !/^\s*(mail|client|public): /.test(l)) : nameRe(n).test(text); // 연결표 과제는 단어가 장비 이름일 때만(remote_addrs·smtpd_client·mail: 제외)
-    const missingHosts = (task, text) => !devNames ? [] : [...new Set((hostsTx[task] || []).map(h => h.name).filter(n => !devNames.has(n.toLowerCase()) && inText(n, text)))];
+    // 다른 VM 안에 만드는 중첩 VM(nested)은 구성표에 안 나와도, 그것을 담는 VM이 있으면 답안이 만드는 장비다(2020-2 클러스터의 WEB)
+    const missingHosts = (task, text) => !devNames ? [] : [...new Set((hostsTx[task] || []).filter(h => !(h.nested && devNames.has(String(h.nested).toLowerCase()))).map(h => h.name).filter(n => !devNames.has(n.toLowerCase()) && inText(n, text)))];
     // 연결표 과제: 없는 장비가 나오는 줄을 그대로 적어 어느 줄을 건너뛸지 알 수 있게
     const missNote = (mh, txt) => { const ls = txt.split('\n').filter(l => l.trim() && mh.some(n => inText(n, l))).map(l => l.trim().replace(/`/g, '').slice(0, 70)); return `> 이 과제에는 ${mh.join(', ')} 장비가 없습니다 → 그 장비만 쓰는 값은 건너뜁니다: ${ls.slice(0, 4).map(l => '`' + l + '`').join(' · ')}${ls.length > 4 ? ` 외 ${ls.length - 4}줄` : ''}`; };
     // 절 안의 소제목 블록(### …) 중 이 패키지에 없는 장비만 다루거나, 이 패키지에 없는 원본 채점 번호만 붙은 블록은 뺀다(코드 블록 안 # 줄은 소제목 아님)

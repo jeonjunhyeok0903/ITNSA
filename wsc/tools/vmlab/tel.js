@@ -46,7 +46,7 @@ const onData = d => {
   if (!started && asa && /#\s*$/.test(buf)) { started = true; buf = ''; sock.write('terminal pager 0\r'); clearTimeout(timer); timer = setTimeout(next, 600); return; }
   if (!started && /[>#]\s*$/.test(buf)) { started = true; sock.write('terminal length 0\r'); clearTimeout(timer); timer = setTimeout(next, 600); return; }
   if (started && AUTO) { const q = AUTO.find(([re]) => re.test(buf)); if (q) { out += buf; buf = ''; const a = q[1] === null ? require('./config.js')().accounts.linux.password : q[1]; setTimeout(() => { sock.write(a + '\r'); arm(); }, 150); arm(); return; } }
-  if (started) { if (/(\S[>#]|\]:|\?|assword:)\s*$/.test(buf) || (AUTO && /(End with (?:a blank line or )?the word "quit" on a line by itself|Enter TEXT message[^\n]*)\s*$/i.test(buf))) { clearTimeout(timer); timer = setTimeout(next, AUTO ? 120 : 400); } else arm(); }
+  if (started) { if (/(\S[>#]|\]:|\?|assword:)\s*$/.test(buf) || (AUTO && /(End with (?:a blank line or )?(?:the word )?"quit" on a line by itself\.?|Enter TEXT message[^\n]*)\s*$/i.test(buf))) { clearTimeout(timer); timer = setTimeout(next, AUTO ? 120 : 400); } else arm(); }
 };
 const onConnect = () => { setTimeout(() => { if (!started && !asa) { started = true; sock.write('\r'); setTimeout(() => { sock.write('terminal length 0\r'); clearTimeout(timer); timer = setTimeout(next, 800); }, 800); } }, 2500); };
 (function dial(k) {

@@ -66,7 +66,9 @@
   function generateSafe(G, P, modules, opts, pkgData, maxTries, popts) {
     const base = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
     const N = maxTries || 80;
-    let best = null;
+    // 3과제: 두 기출을 섞으면 라우터·스위치가 기출 최대(hosts.json)보다 많아질 때가 있다(150개 중 46개) → 12번까지 다시 뽑아 보고, 없으면 처음 것을 쓴다(충돌은 아님). 반환 big = 장비가 많아 다시 뽑았는지
+    const HD = (pkgData && pkgData.hosts) || {}, devMax = +opts.section === 3 ? Math.max(0, ...Object.keys(HD).filter(t => t.endsWith('-3')).map(t => HD[t].length)) : 0, DEV_TRIES = 12;
+    let best = null, big = null;
     for (let k = 0; k < N; k++) {
       const seed = k === 0 ? base : (base + k * 104729) % 100000000;
       const res = P.pick ? P.pick(modules, Object.assign({}, opts, { seed }), pkgData) : G.generate(modules, Object.assign({}, opts, { seed }));
@@ -75,9 +77,16 @@
       let pk, issues;
       try { pk = P.buildPackage(res, pkgData, popts); issues = check(pk); }
       catch (e) { issues = [{ k: '생성 오류', msg: e.message }]; pk = null; }
-      if (!issues.length) return { res, pk, tries: k + 1, issues, ok: true };
+      if (!issues.length) {
+        const o = { res, pk, tries: k + 1, issues, ok: true, big: !!big };
+        if (!devMax || pk.topo.hosts.length <= devMax) return o;
+        if (!big) big = o;
+      }
+      if (big && k + 1 >= DEV_TRIES) return big;
+      if (!issues.length) continue;
       if (!best || issues.length < best.issues.length) best = { res, pk, tries: k + 1, issues, ok: false };
     }
+    if (big) return big;
     best.tries = N; return best;
   }
   return { check, generateSafe };

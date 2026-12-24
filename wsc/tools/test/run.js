@@ -154,7 +154,8 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     // 2d) 작업 순서 표 — 연결표에 order가 있을 때
     const own = ex.spec.order, no = s => String(s.no);
     if (own) {
-      const wrong = own.filter(e => { const s = secs.find(x => no(x) === (Array.isArray(e) ? e[0] : e)); return !s || (Array.isArray(e) && !s.body.split('\n').some(l => /^#{3,6} /.test(l) && l.replace(/^#+ /, '').startsWith(e[1]))); });
+      const all = { ...ex, has: x => ids.includes(x), set: new Set(ids) }, bodyOf = s => { try { return s.body + '\n' + SP.solBody(all, no(s), s.body); } catch (e) { return s.body; } };   // 소제목은 연결표가 고친 뒤의 글에만 있을 수도 있다(2021-3 10-3)
+      const wrong = own.filter(e => { const s = secs.find(x => no(x) === (Array.isArray(e) ? e[0] : e)); return !s || (Array.isArray(e) && !bodyOf(s).split('\n').some(l => /^#{3,6} /.test(l) && l.replace(/^#+ /, '').startsWith(e[1]))); });
       const left = secs.filter(s => !own.includes(no(s)) && Object.values(ex.spec.mods).some(m => (m.sol || []).includes(no(s))));
       ok(!wrong.length && !left.length && new Set(own.map(String)).size === own.length, `[작업 순서] ${t}: 없는 절·소제목 ${JSON.stringify(wrong)}, 빠진 절 ${left.map(no).join(',')}`);
     }
