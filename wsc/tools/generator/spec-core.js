@@ -174,7 +174,15 @@
     const picks = main.flatMap(ex => [...ex.mods.keys()].filter(id => best.S.get(ex).has(id)).map(id => { const m = ex.mods.get(id); return { id: m.id, task: m.task, year: m.year, cat: catOf(ex, id), host: m.host, title: m.title, text: m.text, chars: m.chars, ...(m.tables ? { tables: m.tables } : {}) }; }));
     let room = vm - best.n.hosts; const gw = {};
     for (const ex of main) { const s = best.S.get(ex), k = vms(ex, hostSet(ex, s, true)) - vms(ex, hostSet(ex, s)); if (k <= room) { gw[ex.task] = true; room -= k; } }
-    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(opts.verifiedOnly ? { verifiedOnly: true } : {}), ...(skip.size ? { skipped: [...skip].sort() } : {}), ...(focus.size ? { focus: [...focus] } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
+    // VM 제한 때문에 분량이 모자라면 몇 대부터 80%를 채우는지 알려 준다(기출의 바탕 요구사항이 장비를 한꺼번에 써서, 대수가 모자라면 거의 빈 과제가 된다)
+    let vmNeed;
+    if (!opts._probe && vm < Infinity && !want && best.n.min < EXAM_MIN * LOW) {
+      const most = live.reduce((a, ex) => a + ex.hosts.length, 0);
+      for (let v = vm + 1; v <= most && !vmNeed; v++) {
+        try { if (pick(allModules, Object.assign({}, opts, { seed, vmCount: v, _probe: true }), data).estMin >= EXAM_MIN * LOW) vmNeed = v; } catch (e) { /* 그 대수로는 조합 없음 */ }
+      }
+    }
+    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(opts._probe ? { estMin: best.n.min } : {}), ...(vmNeed ? { vmLimit: vm, vmNeed } : {}), ...(opts.verifiedOnly ? { verifiedOnly: true } : {}), ...(skip.size ? { skipped: [...skip].sort() } : {}), ...(focus.size ? { focus: [...focus] } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
       availableCats: [...new Set(live.flatMap(ex => [...ex.mods.keys()].map(id => catOf(ex, id))))].sort(), picks, estPointsEach: Math.round(G.TOTAL[sec] / picks.length * 100) / 100, total: G.TOTAL[sec] };
   }
 
