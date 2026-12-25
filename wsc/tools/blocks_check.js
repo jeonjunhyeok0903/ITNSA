@@ -171,7 +171,7 @@ function composeChecks(r, level, checks, fail) {
   const seq = a => a.length === n && a.every((x, i) => x === i + 1);
   if (!seq(sNums)) fail.k.push(`채점스크립트 번호가 1..${n} 이어지지 않음`);
   if (!seq(gNums)) fail.k.push(`채점기준표 번호가 1..${n} 이어지지 않음`);
-  for (let no = 1; no <= n; no++) { const c = (F['모범답안.md'].match(new RegExp(`\\[${no}\\]`, 'g')) || []).length; if (c !== 1) fail.k.push(`모범답안 [${no}] ${c}번`); }
+  for (let no = 1; no <= n; no++) { const c = (F['모범답안.md'].split('\n').filter(l => /^#/.test(l)).join('\n').match(new RegExp(`\\[${no}\\]`, 'g')) || []).length; /* 제목 줄만 — 확인 목록의 정규식 [34]를 번호로 세지 않게 */ if (c !== 1) fail.k.push(`모범답안 [${no}] ${c}번`); }
   const singles = ['dns', 'pki', 'web'].map(s => render0(s, level, 1)), rnd = x => Math.round(x * 100) / 100;
   if (rnd(singles.reduce((a, x) => a + x.total, 0)) !== rnd(r.total)) fail.k.push(`배점 ${r.total} ≠ 단일 블록 합 ${singles.reduce((a, x) => a + x.total, 0)}`);
   if (singles.reduce((a, x) => a + x.minutes, 0) !== r.minutes) fail.k.push(`시간 ${r.minutes} ≠ 단일 블록 합`);

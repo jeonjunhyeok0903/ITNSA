@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // 랜덤 과제 조합 (CLI)
 // 사용법:
-//   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--max-tasks 3] [--skip 2021-1-m04,…(뺄 요구사항)] [--verified(답안을 VM에서 확인한 요구사항만 — 연결표가 있는 과제)] [--all-modules] [--save]
+//   node tools/random_task.js --section 1 --years 2023,2024,2025 [--count 12] [--seed 1234] [--no-core] [--short(2시간짜리, 1~3과제)] [--max-tasks 3] [--skip 2021-1-m04,…(뺄 요구사항)] [--verified(답안을 VM에서 확인한 요구사항만 — 연결표가 있는 과제)] [--all-modules] [--save]
 //   --save : tasks/<N>과제/R-<seed>/레시피.md 로 저장 (없으면 화면 출력만)
 //   node tools/random_task.js --build : 화면용 데이터(tools/generator/data.js) 재생성 + 랜덤과제생성기.html 단일 파일
 //   node tools/random_task.js --block dns|web|pki|mail --level 하|중|상 [--seed N] [--out 폴더] : 서비스×난이도 블록(tools/blocks.js와 같은 결과) → tasks/1과제/B-<서비스>-L<1~3>-<seed>/
@@ -54,8 +54,10 @@ if (has('build')) {
   copy('spec-core.js', 'generator/spec-core.js');
   copy('net-core.js', 'generator/net-core.js');
   copy('package-core.js', 'generator/package-core.js');
+  copy('cmd-help.js', 'generator/cmd-help.js');
   copy('practice-core.js', 'generator/practice-core.js');
   copy('conflict-core.js', 'generator/conflict-core.js');
+  copy('self-core.js', 'generator/self-core.js');
   // 서비스 블록 탭: blocks-core.js + tools/blocks/*.js 묶음(blocks.js)
   copy('blocks-core.js', 'generator/blocks-core.js');
   const blockBundle = fs.readdirSync(T('blocks')).filter(f => f.endsWith('.js')).sort().map(f => `// ── tools/blocks/${f} ──\n` + src(path.join(T('blocks'), f))).join('\n');
@@ -72,8 +74,10 @@ if (has('build')) {
     .replace('<script src="spec-core.js"></script>', () => '<script>' + src(T('spec-core.js')) + '</script>')
     .replace('<script src="net-core.js"></script>', () => '<script>' + src(T('net-core.js')) + '</script>')
     .replace('<script src="package-core.js"></script>', () => '<script>' + src(T('package-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
+    .replace('<script src="cmd-help.js"></script>', () => '<script>' + src(T('cmd-help.js')) + '</script>')
     .replace('<script src="practice-core.js"></script>', () => '<script>' + src(T('practice-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="conflict-core.js"></script>', () => '<script>' + src(T('conflict-core.js')) + '</script>')
+    .replace('<script src="self-core.js"></script>', () => '<script>' + src(T('self-core.js')) + '</script>')
     .replace('<script src="blocks-core.js"></script>', () => '<script>' + src(T('blocks-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="blocks.js"></script>', () => '<script>' + blockBundle.replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="compose.js"></script>', () => '<script>' + src(T('compose.js')).replace(/<\/script/gi, '<\\/script') + '</script>');
@@ -117,7 +121,7 @@ const vmFit = section === 4 || has('no-vm-fit') ? 0 : vmArg === 'median' ? G.vms
 const popts = { vmCount: vmFit, fixedIp: !has('random-ip') };
 if (vmFit && !has('any-role')) popts.sameRoleOnly = true;
 const CC = require('./conflict-core');
-const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), verifiedOnly: has('verified'), maxTasks: arg('max-tasks'), focus: arg('focus') ? arg('focus').split(',').map(s => s.trim()).filter(Boolean) : [], skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable.concat(arg('skip') ? arg('skip').split(',') : []), vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb, exact: JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).exact }, section) : null };
+const genOpts = { section, years, count: arg('count'), seed: arg('seed'), core: !has('no-core'), verifiedOnly: has('verified'), part: has('short') ? 0.5 : arg('part'), maxTasks: arg('max-tasks'), focus: arg('focus') ? arg('focus').split(',').map(s => s.trim()).filter(Boolean) : [], skip: has('all-modules') ? [] : JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).ungradable.concat(arg('skip') ? arg('skip').split(',') : []), vmCount: vmFit, hosts: vmFit ? hostsDb : null, hostsOf: vmFit ? P.moduleRefs({ grading: JSON.parse(fs.readFileSync(path.join(ROOT, 'data', 'grading.json'), 'utf8')), hosts: hostsDb, exact: JSON.parse(fs.readFileSync(path.join(ROOT, 'data/module_grading.json'), 'utf8')).exact }, section) : null };
 // 요구사항 수(--count)를 안 주면 예상 소요가 경기시간 80~95%에 들도록 수를 맞춰 뽑는다(P.generateBalanced, 같은 seed) → 그 수·seed로 충돌 검사
 const bal = P.generateBalanced(modules, genOpts, pkgData(), popts);
 const gopts = Object.assign({}, genOpts, { count: bal.count, seed: bal.res.seed });
@@ -148,7 +152,7 @@ if (has('package')) {
   const dir = outDir();
   fs.mkdirSync(dir, { recursive: true });
   const w = (n, c) => fs.writeFileSync(path.join(dir, n), c, 'utf8');
-  w('레시피.md', md); w('과제지.md', pk.taskMd); w('채점기준표.md', pk.gradeMd); w('채점스크립트.txt', pk.scriptTxt); w('출처.md', pk.sourceMd);
+  w('레시피.md', md); w('과제지.md', pk.taskMd); w('채점기준표.md', pk.gradeMd); w('채점스크립트.txt', pk.scriptTxt); { const sf = require('./self-core').build(pk.scriptTxt, section, pk.title); if (sf.text) w(sf.name, sf.text); } w('출처.md', pk.sourceMd);
   if (pk.solutionMd) w('모범답안.md', pk.solutionMd);
   if (pk.svg) w('토폴로지.svg', pk.svg);
   if (pk.yaml) w('토폴로지.yaml', pk.yaml);

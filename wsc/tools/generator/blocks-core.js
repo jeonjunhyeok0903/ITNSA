@@ -3,9 +3,9 @@
 //   block = tools/blocks/<서비스>.js 의 { params, build }, rng = gen-core rng(mulberry32)
 //   sha256b64: 순수 JS SHA-256(base64) — 화면에는 Node crypto가 없어서 DNS 블록 TSIG 비밀값을 이걸로 만든다(Node crypto와 같은 값)
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.WSCBlocksCore = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./cmd-help'));
+  else root.WSCBlocksCore = factory(root.WSCCmdHelp);
+})(typeof self !== 'undefined' ? self : this, function (CH) {
   'use strict';
   const LEVELS = { 하: 1, 중: 2, 상: 3 };
   const GA = ['가', '나', '다', '라', '마', '바'];
@@ -34,7 +34,8 @@
         grade.push(`| ${no} | ${c.title} | ${c.host} | \`${cell(c.cmds.join(' ; '))}\` | \`${cell(c.expect.join('  &  '))}\` | ${c.pts} |`);
         return `[${no}]`;
       });
-      answer.push(`## ${GA[i]}. ${s.title}  ${nums.join(' ')}`, '', ...s.answer().flatMap(x => [x, '']));
+      const body = s.answer(), first = no - s.checks.length + 1;
+      answer.push(`## ${GA[i]}. ${s.title}  ${nums.join(' ')}`, '', ...body.flatMap(x => [x, '']), ...CH.notes(body.join('\n'), s.checks.map((c, j) => ({ no: first + j, title: c.title, parts: [{ dev: c.host, cmds: c.cmds, expect: c.expect }] }))));
     });
     task.push('## 3. 부록', '', '### 가. 시스템 구성표', '', '<table><thead><tr><th>Device</th><th>IP Address</th><th>Services</th><th>Note</th></tr></thead><tbody>',
       ...block.devices.map(d => `<tr><td>${d.name}</td><td>${d.ip}/24</td><td>${d.svc}</td><td></td></tr>`), '</tbody></table>', '');

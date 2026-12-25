@@ -3,11 +3,13 @@
 //   주소 대역은 섹션별로 고정, VM 수(서버 대수)를 고를 수 있다. 문서 양식은 package-core.js(기출 양식)를 그대로 쓴다.
 //   1과제 LAN 10.10.10.0/24 · 외부 211.100.10.0/24 / 2과제 LAN 10.20.10.0/24 / 3과제 10.30.x.x + ISP 211.100.30.0/30
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./package-core'));
-  else root.WSCPractice = factory(root.WSCPkg);
-})(typeof self !== 'undefined' ? self : this, function (P) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./package-core'), require('./cmd-help'));
+  else root.WSCPractice = factory(root.WSCPkg, root.WSCCmdHelp);
+})(typeof self !== 'undefined' ? self : this, function (P, CH) {
   'use strict';
   const D = P.docs;
+  // 받침에 맞는 '을/를'(영문·숫자는 읽는 소리대로: DC1 → 을, CLIENT → 를)
+  const eul = w => { const c = String(w).replace(/[)"'\s]+$/, '').slice(-1), k = c.charCodeAt(0) - 0xAC00; return w + (k >= 0 && k < 11172 ? (k % 28 ? '을' : '를') : /[013678LMNlmn]/.test(c) ? '을' : '를'); };
   const DOM = 'wsc2027.local', NB = 'WSC2027', PW = 'Skill39**';
   const DN = 'DC=wsc2027,DC=local';
   const F = '```';
@@ -293,7 +295,7 @@ for ($i = 0; $i -lt 30; $i++) { ipconfig /renew | Out-Null; if (Get-NetIPAddress
 Get-NetIPAddress -AddressFamily IPv4 | Format-Table InterfaceAlias,IPAddress,PrefixOrigin`) };
 
   T['w-join'] = { sec: 2, title: '도메인 가입', cat: 'AD', lv: 'L1', min: 15, on: 'dc', needs: [], deps: ['w-ad'],
-    req: c => [`${c.members.join(', ')}을(를) "${DOM}" 도메인에 등록합니다.`],
+    req: c => [`${eul(c.members.join(', '))} "${DOM}" 도메인에 등록합니다.`],
     grade: c => [{ title: '도메인 가입', pts: 1, parts: c.members.map(m => ({ dev: m, cmds: ['(Get-CimInstance Win32_ComputerSystem).Domain'], expect: ['^wsc2027\\.local'] })) }],
     ans: c => c.members.map(m => host(m) + gui(['설정(서버는 서버 관리자 → 로컬 서버) → 컴퓨터 이름 → 변경 → 도메인 ' + DOM + ' → ' + NB + '\\Administrator / Skill39** → 재시작'])
       + ps(`for ($i = 0; $i -lt 30; $i++) { if (Resolve-DnsName ${DOM} -ErrorAction Ignore) { break }; Start-Sleep 5; ipconfig /renew | Out-Null }
@@ -563,7 +565,8 @@ if (-not (Get-WebBinding -Name 'Default Web Site' -Protocol https)) { New-WebBin
       const g = t.grade(c).filter(x => x.parts.length);
       const nos = g.map(x => { items.push(Object.assign({ topic: id, tTitle: t.title }, x)); return items.length; });
       reqBlocks.push({ key: KOR[k], t, lines: t.req(c), host: assign[id] });
-      ansParts.push(`## ${KOR[k]}. ${t.title}  ${nos.map(n => `[${n}]`).join(' ')}\n\n${t.ans(c).trim()}\n`);
+      const body = t.ans(c).trim(), chk = nos.map(n => ({ no: n, title: items[n - 1].title, parts: items[n - 1].parts }));
+      ansParts.push(`## ${KOR[k]}. ${t.title}  ${nos.map(n => `[${n}]`).join(' ')}\n\n${body}\n\n${CH.notes(body, chk).join('\n')}`);
     });
     const total = items.reduce((a, x) => a + x.pts, 0);
     const minutes = ids.reduce((a, id) => a + T[id].min, 0);
@@ -594,11 +597,11 @@ if (-not (Get-WebBinding -Name 'Default Web Site' -Protocol https)) { New-WebBin
     const B = [];
     B.push({ title: `2027 WSC 학습용 실습 과제 — ${LAB[sec].name}` }, { cover: sec, time });
     B.push({ h2: '1. 과제 소개' }, { h3: '가. 과제 개요' });
-    B.push({ p: `학습용 실습 과제입니다. ${ids.map(id => T[id].title).join(', ')}을(를) 구성합니다. 예상 소요 ${hm(minutes)}, 배점 ${total}점.`, lv: 0, mk: '', cont: true });
+    B.push({ p: `학습용 실습 과제입니다. ${eul(ids.map(id => T[id].title).join(', '))} 구성합니다. 예상 소요 ${hm(minutes)}, 배점 ${total}점.`, lv: 0, mk: '', cont: true });
     B.push({ h3: '나. 소프트웨어 요구사항' }, ...D.SW[sec].map((s, i) => ({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` })));
     const notes = [...D.NOTICE[sec], '시스템 구축 진행 시 암호가 필요할 경우 "Skill39**"을 기본값으로 사용합니다.',
-      ...(sec === 1 ? ['패키지는 설치 DVD(/media/cdrom)를 저장소로 사용합니다. (풀이 랩 "0"을 고르면 저장소·SSH 서버·curl까지 준비됩니다)'] : []),
-      ...(sec === 2 ? ['모든 Windows 장비의 방화벽은 인바운드 허용 규칙 "pass"로 열고 IPv6는 사용하지 않습니다. (풀이 랩 "0"에서 자동)'] : []),
+      ...(sec === 1 ? ['패키지는 설치 DVD(/media/cdrom)를 저장소로 사용합니다.'] : []),
+      ...(sec === 2 ? ['모든 Windows 장비의 방화벽은 인바운드 허용 규칙 "pass"로 열고 IPv6는 사용하지 않습니다.'] : []),
       ...(sec === 3 ? ['인터페이스 주소는 부록 구성표대로 미리 설정되어 있습니다(지급 토폴로지).'] : []),
       '특별하게 지정되지 않은 옵션 또는 설정은 시스템이 추천하는 기본값을 사용합니다.'];
     B.push({ h3: '다. 주의 사항' }, ...notes.map((s, i) => ({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` })));
@@ -644,7 +647,7 @@ if (-not (Get-WebBinding -Name 'Default Web Site' -Protocol https)) { New-WebBin
     });
 
     // ── 모범답안 ──
-    const A = [`# 모범답안 — 학습용 실습 (${LAB[sec].name})`, '', '> 풀이 랩 형식(templates/모범답안.md). `과제풀이.bat`에서 N을 고르면 1~N 절을 자동 구성, 0 = 기본 구성만.', ''];
+    const A = [`# 모범답안 — 학습용 실습 (${LAB[sec].name})`, '', '> 위에서부터 차례로 따라 합니다. "#### 장비 이름" 아래 명령은 그 장비에서 치고, `파일 경로` 아래 상자는 그 파일에 적을 내용입니다. 절마다 끝에 확인 방법과 쓴 명령의 역할이 있습니다.', ''];
     const linux = names.filter(n => !H[n].l2 && sec === 1), win = names.filter(n => sec === 2);
     if (sec === 1) A.push('## 0. 기본 구성', '', host(linux) + sh(`mkdir -p /media/cdrom
 sed -i '\\#^/dev/sr0#d' /etc/fstab
@@ -680,7 +683,7 @@ ${has('w-ad') || has('w-dns') ? 'Get-NetAdapter | Where-Object Status -eq Up | S
     const yaml = sec === 3 ? cmlYaml(names, H, `2027 WSC 학습용 실습 (${ids.join(', ')})`) : '';
     // 토폴로지.json (풀이 랩 plan.js가 DHCP 장비 구간을 찾는 데 씀)
     const topoJson = JSON.stringify({ hosts: topo.hosts.map(h => ({ name: h.name, role: h.role, dhcp: h.dhcp, via: '', l2: h.l2, ifs: h.ifs })), segs: topo.segs.map(s => ({ net: s.net, members: s.members, backbone: false })), backbone: null }, null, 1);
-    const slug = 'P-' + ids.filter(id => id !== 'c-basic').map(id => id.replace(/^[lwc]-/, '')).join('-') + (opts.vmCount ? `-v${opts.vmCount}` : '');
+    const slug = 'P-' + (ids.length > 1 ? ids.filter(id => id !== 'c-basic') : ids).map(id => id.replace(/^[lwc]-/, '')).join('-') + (opts.vmCount ? `-v${opts.vmCount}` : '');
     const vms = sec === 3 ? 0 : names.length;
     const mem = sec === 1 ? names.length * 2 : names.reduce((a, n) => a + (n === 'CLIENT' ? 4 : 2), 0);
     const src = [`# 출처 — 학습용 실습 (${LAB[sec].name})`, '', '- 기출을 섞지 않은 학습용 실습 과제(tools/practice-core.js에서 생성). 요구사항·채점·모범답안은 직접 작성한 것',
@@ -689,9 +692,10 @@ ${has('w-ad') || has('w-dns') ? 'Get-NetAdapter | Where-Object Status -eq Up | S
       `- 주소: 고정 대역 ${sec === 1 ? '10.10.10.0/24, 외부 211.100.10.0/24' : sec === 2 ? '10.20.10.0/24' : '10.30.x.x, ISP 211.100.30.0/30 · 211.100.31.1(인터넷) · 211.100.32.0/29(정적 NAT)'}`,
       `- 서비스 배치: ${ids.map(id => `${T[id].title} → ${assign[id]}`).join(', ')}`,
       `- 난이도 L1 ${lv.L1} · L2 ${lv.L2} · L3 ${lv.L3}, 예상 소요 ${hm(minutes)}, 배점 ${total}점`];
-    const title = `실습_${sec}과제_${slug}`;
+    const names2 = ids.filter(id => ids.length < 2 || id !== 'c-basic').map(id => T[id].title);
+    const title = `실습 ${sec}과제 — ${names2.slice(0, 3).join(', ')}${names2.length > 3 ? ` 외 ${names2.length - 3}개` : ''}`;
     return {
-      section: sec, topics: ids, slug, title, hosts: names, assign, total, minutes, time, vms,
+      section: sec, topics: ids, slug, title, hosts: names, assign, total, minutes, time, vms, items: items.map(x => ({ title: x.title, pts: x.pts, cat: T[x.topic].cat })),
       taskMd: D.toMd(B), gradeMd: D.toMd(S), scriptTxt: L.join('\n'), answerMd: A.join('\n'), sourceMd: src.join('\n'), svg, yaml, topoJson,
       taskHtml: D.page('과제지_' + title, D.toHtml(B)), gradeHtml: D.page('채점기준표_' + title, D.toHtml(S)),
     };

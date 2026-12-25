@@ -10,6 +10,8 @@
 //   2c) 연결표(data/spec) 방식 1과제: 요구사항 묶음마다 본문·모범답안 고치기가 맞물림, seed 1~20의 장비 수·예상 소요·충돌 0, 채점이 쓰는 주소·FQDN이 과제지에 있음, 빼고 다시
 //   2d) 모범답안 "작업 순서" 표(연결표의 order): 실린 절이 빠짐없이 한 번씩, 없는 절·소제목 없음 / 풀이 랩: 재시작 명령 나누기·순서 읽기·라우터 게이트웨이·자식 도메인 계정
 //   3) 학습용 실습: 모든 주제가 만들어지고, 채점 번호마다 명령·# 기대:가 있고, IOS 기본값(exec-timeout 10 0)을 요구하지 않음
+//   9) 직접 써 보고 고친 것(2026-12-26)이 되돌아가지 않게: 4과제는 한 해만, 한 해에서 요구사항 하나만 섞이지 않음, 과제지에 옛 주소 모양·없는 문서 안내가 없음, 가볍게(2시간),
+//      seed에 글자를 넣으면 알림, 자가 채점 파일의 판정·문법, 실습·블록 답안의 명령 설명이 빠짐없음
 // 패키지는 메모리에서만 만든다(tasks/에 쓰지 않음)
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -396,6 +398,46 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   const raw = css.split('\n').filter(l => /#[0-9a-f]{3,6}\b/i.test(l) && !/--[a-z-]+:#/.test(l) && !/^\s*\.sec1 |^\s*\.pkg iframe /.test(l));
   ok(!raw.length && /prefers-color-scheme:\s*dark/.test(css), `[화면] ${f}: 변수 아닌 색 ${raw.length}줄(${raw.map(x => x.trim().slice(0, 40)).join(' / ')}) 또는 어두운 화면 없음`);
   ok(/\.hidden\s*\{\s*display:\s*none\s*!important/.test(h), `[화면] ${f}: .hidden에 !important 없음 → 미리보기 닫기 버튼 줄이 남음`);
+}
+// 9) 직접 써 보고 고친 것(2026-12-26)
+{
+  const SELF = require(path.join(ROOT, 'tools/self-core.js')), CH = require(path.join(ROOT, 'tools/cmd-help.js')), os = require('os'), { spawnSync } = require('child_process');
+  let bad = ''; try { G.seedOf('abc'); } catch (e) { bad = e.message; }
+  ok(/0 이상의 정수/.test(bad) && G.seedOf('7') === 7 && Number.isInteger(G.seedOf('')), '[써 보기] seed에 글자를 넣어도 알리지 않음');
+  // 자가 채점: 파일 읽기 → 판정 → 붙여 넣은 결과 모으기
+  const scr = ["# 1번 맞음", "# 배점: 1", "# 장비: A", "echo 'x 10.1.1.1'", "# 기대: ^x\\s+10\\.1", "", "# 2번 두 번 나와야 함", "# 배점: 2", "# 장비: A", "echo same", "# 기대: same", "# 기대: same", "# 장비: B", "echo 1", "# 기대: 1", "", "# 3번 장비를 오감", "# 장비: A", "echo 1", "# 기대: 1", "# 장비: B", "echo 1", "# 기대: 1", "# 장비: A", "echo 1", "# 기대: 1", "", "# 4번 도구가 하는 일", "# 자동: 로그온 kim", "# 장비: A", "whoami", "# 기대: kim", "", "# 5번 사람이 침", "# 장비: A", "# 직접 입력: vi /x", "echo 1", "# 기대: 1"].join('\n');
+  const s1 = SELF.build(scr, 1, '시험'), s2 = SELF.build(scr, 2, '시험');
+  ok(s1.items.map(x => x.devs.length).join() === '1,2,0,0,0' && s2.items.length === 5 && !SELF.build(scr, 3, '시험').text, '[자가 채점] 사람이 봐야 하는 번호(장비를 오감·자동·직접 입력)를 자동으로 판정함');
+  const m = SELF.merge(s1.items, SELF.parse('=== 결과 ===\n1 A O\n2 A O\n3 A △\n[4번] 도구 : O\n5 X'));
+  ok(m[1] === true && m[2] === null && m[3] === null && m[5] === false, `[자가 채점] 붙여 넣은 결과를 잘못 모음 ${JSON.stringify(m)}`);
+  const bash = spawnSync('bash', ['--version']).status === 0, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-self-'));
+  try {
+    if (bash) {
+      fs.writeFileSync(path.join(tmp, 'a.sh'), s1.text.replace(/^\[ "\$\(id.*$/m, '').replace(/cd \/root 2>\/dev\/null/, ':'));
+      const o = String(spawnSync('bash', ['a.sh', 'A'], { cwd: tmp, encoding: 'utf8' }).stdout), tail = o.split('===').pop().trim().replace(/\r/g, '').split('\n').join('|');
+      ok(tail === '1 A O|2 A X|3 A △|4 A △|5 A △', `[자가 채점] 장비에서 돌린 결과가 다름: ${tail}`);
+    }
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  // 실습·블록·복합 답안: 쓴 명령이 모두 사전에 있고, 확인·명령 설명이 절마다 있음
+  const BC = require(path.join(ROOT, 'tools/blocks-core.js')), CMP = require(path.join(ROOT, 'tools/compose.js')), A = [];
+  for (const sec of [1, 2, 3]) for (const t of X.list(sec)) A.push([t.id, X.build({ section: sec, topics: [t.id] }).answerMd]);
+  for (const b of ['dns', 'mail', 'pki', 'web']) for (const seed of [1, 2, 3]) A.push([b + seed, BC.render(require(path.join(ROOT, 'tools/blocks', b + '.js')), '상', seed, undefined, G.rng).files['모범답안.md']]);
+  A.push(['복합', CMP.render('상', 1, undefined, G.rng).files['모범답안.md']]);
+  for (const [n, md] of A) { const ms = CH.miss(md); ok(!ms.length, `[명령 설명] ${n}: 사전(cmd-help.js)에 없는 명령 ${ms[0]}`); ok(/\*\*확인\*\*/.test(md) && /\*\*이 절에서 쓴 명령\*\*/.test(md), `[명령 설명] ${n}: 확인·명령 설명 없음`); }
+  if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
+    const C = require(path.join(ROOT, 'tools/conflict-core.js')), MG = rd('module_grading.json'), { spec } = require(path.join(ROOT, 'tools/spec.js')).load(ROOT, mods);
+    const sd = { ...data, grading: require(path.join(ROOT, 'tools/grading-merge.js'))(rd('grading.json')), links: MG.links, exact: MG.exact, addr: MG.addr, graders: MG.graders, ungradable: MG.ungradable, solutions: rd('solutions.json'), spec };
+    for (const sec of [1, 2, 3]) for (let seed = 1; seed <= 6; seed++) {
+      const part = seed > 4 ? 0.5 : 0, vm = part && sec < 3 ? 5 : P.defaultVmTarget(data.hosts, sec), po = { vmCount: vm, fixedIp: true, sameRoleOnly: true }, tag = '[써 보기] ' + sec + '과제 seed ' + seed + (part ? ' 가볍게' : '');
+      const go = { section: sec, years: YEARS, seed, part, skip: MG.ungradable, vmCount: vm, hosts: data.hosts, hostsOf: P.moduleRefs(sd, sec) }, x = C.generateSafe(G, P, mods, go, sd, 0, po), pk = x.pk || P.buildPackage(x.res, sd, po), n = {};
+      x.res.picks.filter(p => !p.ctx).forEach(p => { n[p.task] = (n[p.task] || 0) + 1; });
+      ok(Object.keys(n).length < 2 || Math.min(...Object.values(n)) > 1, tag + ': 한 해에서 요구사항 하나만 섞임 ' + JSON.stringify(n));
+      ok(!/\b(?:\d{1,3}\.){3}x\b/.test(pk.taskMd), tag + ': 과제지에 a.b.c.x 꼴 주소');
+      ok(!/KEv2(?<!IKEv2)/.test(pk.taskMd + pk.gradeMd), tag + ': KEv2 오타');
+      if (part) ok(pk.balance.ratio >= 0.8 && pk.balance.ratio <= 0.95 && /2시간/.test(pk.taskMd) && x.res.total === G.totalOf(sec, part), tag + ': 2시간짜리가 아님 ' + pk.balance.ratio);
+    }
+    for (let seed = 1; seed <= 12; seed++) { const r = G.generate(mods, { section: 4, years: YEARS, seed, skip: MG.ungradable }); ok(new Set(r.picks.map(p => p.task)).size === 1, `[4과제] seed ${seed}: 여러 해의 .pka가 섞임`); }
+  }
 }
 console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 2018·2019 ${oldCases}조합 · 4과제 한 해 ${oneCases}조합 · 실습 주제 ${topics}개 · 답안 검사 ${answerPk}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }

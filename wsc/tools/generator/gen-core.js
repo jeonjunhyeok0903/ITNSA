@@ -43,12 +43,13 @@
     4: ['L2 스위칭', '라우팅', 'NAT', 'DHCP'],
   };
   const DEFAULT_COUNT = { 1: 12, 2: 12, 3: 11, 4: 9 };
-  const DEFAULT_MAX_TASKS = { 1: 3, 2: 3, 3: 2, 4: 3 }; // 한 과제에 섞는 기출 수 최대(3과제는 기출 하나만으로도 장비가 많아 2개)
+  const DEFAULT_MAX_TASKS = { 1: 3, 2: 3, 3: 2, 4: 1 }; // 한 과제에 섞는 기출 수 최대(3과제는 기출 하나만으로도 장비가 많아 2개, 4과제는 .pka·구성도가 기출 하나 것이라 늘 1개)
   // VM(장비) 수 기본값 = 기출 대수 중앙값(data/hosts.json, 3과제는 서버·PC만): 1과제 8~13대, 2과제 7~16대, 3과제 5~9대
   //   지정하지 않으면 이 값으로 맞춘다(섞은 기출 장비를 다 담으면 기출의 2배 가까이 됨). 0 = 맞추지 않음
   const DEFAULT_VMS = { 1: 12, 2: 11, 3: 6 };
   const vmsOf = (section, v) => (v === undefined || v === null || String(v).trim() === '') ? (DEFAULT_VMS[+section] || 0) : Math.max(0, parseInt(v, 10) || 0);
   const TOTAL = { 1: 30, 2: 30, 3: 33.5, 4: 5 };
+  const totalOf = (section, part) => Math.round(TOTAL[section] * (part || 1) * 2) / 2; // 짧은 과제(part 0.5 = 2시간)는 총점도 그만큼
   // 요구사항이 아닌 블록(머리말·표·안내) 제외
   const NOISE = /^(확\s*인|주의|과제\s*(설명|소개)|배포 자료|제 ?\d+회|설정 표|호스트 설정|IP Address|인터페이스 맵핑|Key Map|운영체제 설치|IT네트워크시스템|password|name:|security level|esp-|admin@|elect|korea|“|"|\/bin|기본\s*설정$|기본\s*구성$|공통 구성$|검증$)/i;
 
@@ -75,14 +76,18 @@
     };
   }
   const pick = (r, arr) => arr[Math.floor(r() * arr.length)];
+  // seed는 0 이상의 정수만 — 글자를 넣으면 NaN이 되어 늘 같은 과제가 나왔다
+  const seedOf = s => { if (s == null || String(s).trim() === '') return Math.floor(Math.random() * 1e6); if (!/^\d+$/.test(String(s).trim())) throw new Error(`seed는 0 이상의 정수로 넣어 주세요(받은 값: ${s})`); return +s; };
   function shuffle(r, arr) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
   // opts: { section, years:[..], count, seed, core:true, exclude:[cat...], focus:[cat...](먼저 담을 분류), skip:[모듈 id...] }
   function generate(allModules, opts) {
     const section = +opts.section;
-    const seed = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
+    const seed = seedOf(opts.seed);
     const r = rng(seed);
-    const pool = prepare(allModules).filter(m => m.section === section && opts.years.map(Number).includes(m.year) && !(opts.exclude || []).includes(m.cat) && !(opts.skip || []).includes(m.id));
+    let pool = prepare(allModules).filter(m => m.section === section && opts.years.map(Number).includes(m.year) && !(opts.exclude || []).includes(m.cat) && !(opts.skip || []).includes(m.id));
+    // 4과제는 원본 토폴로지(.pka) 하나로 푼다 — 다른 해 요구사항을 섞으면 없는 장비를 설정하라는 과제가 된다. 고른 연도 중 하나를 seed로 정한다
+    if (section === 4 && pool.length) { const ts = [...new Set(pool.map(m => m.task))].sort(), t = pick(r, ts); pool = pool.filter(m => m.task === t); }
     const byCat = {};
     for (const m of pool) (byCat[m.cat] = byCat[m.cat] || []).push(m);
     const count = +opts.count || DEFAULT_COUNT[section];
@@ -235,5 +240,5 @@
     return L.join('\n');
   }
 
-  return { CATS, CORE, DEFAULT_COUNT, DEFAULT_MAX_TASKS, DEFAULT_VMS, vmsOf, TOTAL, categorize, prepare, generate, toRecipe, SECTION_NAME, rng };
+  return { CATS, CORE, DEFAULT_COUNT, DEFAULT_MAX_TASKS, DEFAULT_VMS, vmsOf, TOTAL, totalOf, categorize, prepare, generate, toRecipe, SECTION_NAME, rng, seedOf };
 });
