@@ -647,7 +647,7 @@ if (-not (Get-WebBinding -Name 'Default Web Site' -Protocol https)) { New-WebBin
     });
 
     // ── 모범답안 ──
-    const A = [`# 모범답안 — 학습용 실습 (${LAB[sec].name})`, '', '> 위에서부터 차례로 따라 합니다. "#### 장비 이름" 아래 명령은 그 장비에서 치고, `파일 경로` 아래 상자는 그 파일에 적을 내용입니다. 절마다 끝에 확인 방법과 쓴 명령의 역할이 있습니다.', ''];
+    const A = [`# 모범답안 — 학습용 실습 (${LAB[sec].name})`, '', '> 위에서부터 차례로 따라 합니다. 장비 이름(SRV1, CLI …) 아래의 명령은 그 장비에서 치고, 파일 경로 아래의 상자는 그 파일에 적을 내용입니다. 절마다 끝에 확인 방법과 쓴 명령의 역할이 있습니다.', ''];
     const linux = names.filter(n => !H[n].l2 && sec === 1), win = names.filter(n => sec === 2);
     if (sec === 1) A.push('## 0. 기본 구성', '', host(linux) + sh(`mkdir -p /media/cdrom
 sed -i '\\#^/dev/sr0#d' /etc/fstab
