@@ -714,7 +714,7 @@
   // 시스템 구성표(기출 2024형: Device | IP Address | Services | Note, 장비 칸은 세로 병합, 주소는 오른쪽 정렬)
   function systemTable(T, services) {
     const order = ['isp', 'firewall', 'router', 'switch', 'server', 'client'];
-    const rows = T.hosts.filter(h => h.ifs.length || h.l2 || (h.ip6 || []).length).slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
+    const rows = T.hosts.filter(h => h.ifs.length || h.l2 || (h.ip6 || []).length || h.role === 'switch').slice().sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
     const v6 = rows.some(h => (h.ip6 || []).length);
     const head = ['Device', 'IP Address', ...(v6 ? ['IPv6 Address'] : []), 'Services', 'Note'];
     const out = [head.map(t => ({ t, rs: 1, cs: 1, al: 'C' }))];
@@ -1073,7 +1073,14 @@
     // 다른 VM 안에 만드는 중첩 VM(nested)은 구성표에 안 나와도, 그것을 담는 VM이 있으면 답안이 만드는 장비다(2020-2 클러스터의 WEB)
     const missingHosts = (task, text) => !devNames ? [] : [...new Set((hostsTx[task] || []).filter(h => !(h.nested && devNames.has(String(h.nested).toLowerCase()))).map(h => h.name).filter(n => !devNames.has(n.toLowerCase()) && inText(n, text)))];
     // 연결표 과제: 없는 장비가 나오는 줄을 그대로 적어 어느 줄을 건너뛸지 알 수 있게
-    const missNote = (mh, txt) => { const ls = txt.split('\n').filter(l => l.trim() && mh.some(n => inText(n, l))).map(l => l.trim().replace(/`/g, '').slice(0, 70)); return `> 이 과제에는 ${mh.join(', ')} 장비가 없습니다 → 그 장비만 쓰는 값은 건너뜁니다: ${ls.slice(0, 4).map(l => '`' + l + '`').join(' · ')}${ls.length > 4 ? ` 외 ${ls.length - 4}줄` : ''}`; };
+    // 과제지가 주소를 준 DNS 레코드는 장비가 없어도 만든다("이 과제에서는 mail 디바이스를 구성하지 않습니다")
+    const given = l => { const m = /\s(?:A|AAAA)\s+([\da-f.:]{7,})\s*(?:[;#].*)?$/i.exec(l); return !!m && String(c.taskText || '').includes(m[1]); };
+    // 이름이 주석에만 있는 명령(그 줄은 쳐야 한다)과 '확인 — 장비' 같은 제목은 적지 않는다
+    const missNote = (mh, txt) => {
+      let fence = false;
+      const ls = txt.split('\n').filter(l => { if (/^\s*```/.test(l)) { fence = !fence; return false; } return l.trim() && !/^(#{3,6} |\*\*확인\*\*)/.test(l) && !given(l) && mh.some(n => inText(n, fence ? l.replace(/(^|\s)[#!](\s.*)?$/, '') : l)); }).map(l => l.trim().replace(/`/g, '').slice(0, 70));
+      return `> 이 과제에는 ${mh.join(', ')} 장비가 없습니다 → ${ls.length ? `아래 줄에서 그 장비 몫만 건너뜁니다: ${ls.slice(0, 4).map(l => '`' + l + '`').join(' · ')}${ls.length > 4 ? ` 외 ${ls.length - 4}줄` : ''}` : '이름이 나와도 그 장비 몫만 빼고 읽습니다(명령은 그대로 칩니다).'}`;
+    };
     // 절 안의 소제목 블록(### …) 중 이 패키지에 없는 장비만 다루거나, 이 패키지에 없는 원본 채점 번호만 붙은 블록은 뺀다(코드 블록 안 # 줄은 소제목 아님)
     const devOk = n => devNames && devNames.has(n.toLowerCase());
     const prune = (task, text, keepNo) => {
@@ -1101,6 +1108,15 @@
         c.splice(0, c.length, ...keep);
       }
       return { text: out.map(c => c.join('\n')).join('\n'), cut };
+    };
+    // 공통 블록("모든 장비")의 hostname·Rename-Computer는 한 장비 이름으로 적혀 있다 — 그 장비가 이 조합에 없으면 제목에 있는 첫 장비 이름으로(2022-3 PUBLIC-R, 2023-3 HUBWIN)
+    const ownHost = (task, text) => {
+      const all = (hostsTx[task] || []).map(h => h.name); let cur = '', fence = false;
+      return text.split('\n').map(l => {
+        if (/^\s*```/.test(l)) fence = !fence;
+        if (!fence && /^#{3,6} /.test(l)) cur = all.filter(n => devOk(n) && nameRe(n).test(l)).sort((a, b) => l.indexOf(a) - l.indexOf(b))[0] || '';
+        return fence && cur ? l.replace(/^(hostname |Rename-Computer (?:-NewName )?)(\S+)(\s*| -Restart\s*)$/, (m, a, n, z) => all.includes(n) && !devOk(n) ? a + cur + z : m) : l;
+      }).join('\n');
     };
     const TODO = '(연결 구간 — 작성 필요)';
     // 연결표 과제: 본문의 "6장"(기출솔루션 절 번호)은 이 모범답안의 요구사항 번호로, 다른 기출솔루션 링크는 글로 바꾼다
@@ -1142,13 +1158,15 @@
     const fwd = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && /^(router|firewall|isp)$/.test(h.role) && new Set(h.ifs.map(f => f.net).filter(Boolean)).size > 1).map(h => h.name) : [];
     if (fwd.length) L.push(`### 0-${++bn}. 패킷 전달(라우터·방화벽)`, '', `#### ${fwd.join(', ')}`, '', '**IP forwarding 켜기** — 대역 사이를 잇는 장비는 이 설정이 없으면 다른 대역으로 아무것도 넘어가지 않습니다', '```bash', 'echo "net.ipv4.ip_forward=1" > /etc/sysctl.d/90-forward.conf', 'echo "net.ipv6.conf.all.forwarding=1" >> /etc/sysctl.d/90-forward.conf', 'sysctl --system', '```', '');
     // DHCP 요구사항이 안 뽑힌 조합의 클라이언트는 고정 주소가 된다 — 답안에 주소·DNS를 넣는 단계(연결표 dhcp의 static)
-    const fixed = sec === 1 && c.spec ? Object.entries(c.spec.S).flatMap(([t, ex]) => Object.entries(ex.spec.dhcp || {}).filter(([h, d]) => d.static && !ex.has(d.by) && ex.keep.includes(h)).map(([h, d]) => [t, h, d, ex])) : [];
-    if (fixed.length) L.push(`### 0-${++bn}. 고정 주소 클라이언트`, '', '이 과제에는 이 장비에 주소를 줄 DHCP 서버가 없어 주소와 DNS 서버를 직접 넣습니다(NetworkManager).', '', ...fixed.flatMap(([t, h, d, ex]) => {
+    const fixed = c.spec ? Object.entries(c.spec.S).flatMap(([t, ex]) => Object.entries(ex.spec.dhcp || {}).filter(([h, d]) => d.static && !ex.has(d.by) && ex.keep.includes(h)).map(([h, d]) => [t, h, d, ex])) : [];
+    if (fixed.length) L.push(`### 0-${++bn}. 고정 주소 클라이언트`, '', sec === 1 ? '이 과제에는 이 장비에 주소를 줄 DHCP 서버가 없어 주소와 DNS 서버를 직접 넣습니다(NetworkManager).' : '이 과제에는 이 장비에 주소를 줄 DHCP 요구사항이 없어 직접 넣습니다. 아래 절에 "DHCP로 받는다"고 적혀 있어도 이 과제에서는 이 값을 씁니다. (`GUI` `ncpa.cpl` → Ethernet0 우클릭 → 속성 → 인터넷 프로토콜 버전 4 → 속성)', '', ...fixed.flatMap(([t, h, d, ex]) => {
+      const ds = d.static.dns && SPEC.cond(d.static.dns[0], ex.has) && d.static.dns[1], [ip, len] = d.ip.split('/');
+      if (sec !== 1) return [`#### ${rm(t, h)}`, '', '```powershell', rm(t, `New-NetIPAddress -InterfaceAlias Ethernet0 -IPAddress ${ip} -PrefixLength ${len} -DefaultGateway ${d.static.gw}`), ...(ds ? [rm(t, `Set-DnsClientServerAddress -InterfaceAlias Ethernet0 -ServerAddresses ${ds}`)] : []), '```', ''];
       const dns = d.static.dns && SPEC.cond(d.static.dns[0], ex.has) ? ` ipv4.dns ${d.static.dns[1]}` : '';
       return [`#### ${rm(t, h)}`, '', '```bash', "C=$(nmcli -g NAME,TYPE con show --active | awk -F: '/ethernet/{print $1; exit}')", rm(t, `nmcli con mod "$C" ipv4.method manual ipv4.addresses ${d.ip} ipv4.gateway ${d.static.gw}${dns}`), 'nmcli con up "$C"', 'sleep 3', '```', ''];
     }));
     basics.forEach(([t, list]) => list.forEach(([s]) => {
-      const txt = prune(t, chap(t, rm(t, s.body))).text;
+      const txt = ownHost(t, prune(t, chap(t, rm(t, s.body))).text);
       placed[`${t}|${s.no}`] = '0. 기본 구성'; shown[`${t}|${s.no}`] = txt;
       L.push(`### 0-${++bn}. ${rm(t, s.title)} (출처 ${t} §${s.no})`, '', shiftHeads(txt, 2, head(t)), '');
       const mh = missingHosts(t, txt); if (mh.length) L.push(c.spec ? missNote(mh, txt) : `> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 줄은 빼세요.`, '');
@@ -1366,7 +1384,12 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     })();
 
     // 연결표 과제의 주의 사항: 기출마다 다른 공통 조건 + 여러 기출을 이은 구간·라우팅 설명
-    const specNotices = () => [...SP.notes.map(n => rm(n.task, n.text)), '라우팅 방법이 따로 지정되지 않은 장비에는 요구사항을 수행하는 데 필요한 경로(기본 게이트웨이 등)를 정적으로 설정합니다.',
+    // DHCP 요구사항이 안 뽑혀 고정 주소가 된 PC(연결표 dhcp의 static) — 2·3과제는 과제지에 게이트웨이·DNS도 적어야 풀 수 있다(1과제는 연결표 notes에 있음)
+    const fixedPc = () => +res.section === 1 ? [] : Object.entries(SP.S).flatMap(([t, ex]) => Object.entries(ex.spec.dhcp || {}).filter(([h, d]) => d.static && !ex.has(d.by) && ex.keep.includes(h)).map(([h, d]) => {
+      const ds = d.static.dns && SPEC.cond(d.static.dns[0], ex.has) && d.static.dns[1];
+      return rm(t, `${h}의 주소는 시스템 구성표의 고정 주소이고, 기본 게이트웨이는 ${d.static.gw}${ds ? `, DNS 서버는 ${ds}` : ''}입니다.`);
+    }));
+    const specNotices = () => [...SP.notes.map(n => rm(n.task, n.text)), ...fixedPc(), '라우팅 방법이 따로 지정되지 않은 장비에는 요구사항을 수행하는 데 필요한 경로(기본 게이트웨이 등)를 정적으로 설정합니다.',
       ...(SP && topo && topo.zones > 1 && !topo.backbone ? ['구성도에서 이어지지 않은 구역은 서로 독립된 구역으로, 구역 사이의 통신은 요구하지 않습니다.'] : []),
       ...(topo && topo.backbone ? [`구성도의 INTERNET 구간(${topo.backbone})은 서로 독립된 구역을 잇는 구간으로 주소만 설정하며, 구역 사이의 통신은 채점하지 않습니다.`] : []),
       ...(SP && topo && topo.zones > 1 ? ['요구사항의 "모든 디바이스"·"각 디바이스"는 그 요구사항을 설정하는 장비와 같은 구역의 장비를 뜻합니다.'] : []),
@@ -1643,7 +1666,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
 
     // ── 모범답안 초안 ──
     const r2 = G.rng(seedNum * 104729 + 71);
-    const sol = data.solutions ? buildSolution({ sec, res, picks, mapped, flat, rm, topo, SOL: data.solutions, hostsTx, baseTask, backbone: data.backbone, extend: R ? (t, x) => extendRemap(R, r2, t, x) : null,
+    const sol = data.solutions ? buildSolution({ taskText: JSON.stringify(T), sec, res, picks, mapped, flat, rm, topo, SOL: data.solutions, hostsTx, baseTask, backbone: data.backbone, extend: R ? (t, x) => extendRemap(R, r2, t, x) : null,
       // 연결표 과제: 절 안에서 이 과제에 없는 장비 부분을 빼려면 그 기출의 장비 전체 이름이 필요하다
       ...(SP ? { spec: SP, shared, answers: SP.answers, hostsTx: Object.fromEntries(Object.entries(SP.S).map(([t, ex]) => [t, ex.hosts.map(h => Object.assign({}, h, { name: hostName(t, h.name) }))])) } : {}) }) : null;
 

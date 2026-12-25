@@ -8,6 +8,8 @@
 //   (5) bash·PowerShell 블록이 문법에 맞음(bash -n, PowerShell 파서) — 없으면 건너뜀
 //   (6) 채점이 쓰는 주소·이름(FQDN)이 과제지에 있음, 충돌 검사(conflict-core) 통과, 원본 암호가 안 남음
 //   (7) AD 포리스트 이름이 겹치지 않고, LDAP 경로의 DC=가 장비 이름 바꾸기로 깨지지 않음
+//   (8) 이 조합에 없는 장비에 접속·복제하거나 그 이름으로 바꾸는 명령이 없음(있으면 명령이 헛돌거나 장비 이름이 틀어진다)
+//   (9) 전역에 넣을 명령을 인터페이스 안에서 치지 않음 — 인터페이스에도 같은 명령이 있으면 오류 없이 그 포트에만 들어간다
 //   node tools/answer_check.js [--seeds 30] [--task 2022-1] [--json] [--selftest]
 'use strict';
 const fs = require('fs'), path = require('path'), { spawnSync } = require('child_process');
@@ -32,8 +34,20 @@ function blocks(md) {
   return out;
 }
 
+// 전역에도 인터페이스에도 있는 명령: `interface …` 뒤에 exit 없이 치면 그 인터페이스에만 들어간다 (2020-3 NAT64 접두사에서 실제로 남)
+const BOTH = /^nat64 prefix stateful\s/;
+function modeIssues(text) {
+  const out = []; let inIf = '';
+  for (const l of text.split('\n')) {
+    if (/^interface\s/.test(l)) inIf = l.trim(); else if (/^\s*(exit|end)\s*$/.test(l)) inIf = '';
+    else if (/^\S/.test(l) && !/^!/.test(l)) { if (inIf && BOTH.test(l)) out.push(`${l.trim()} ← ${inIf} 안에서 침(앞에 exit)`); else inIf = ''; }
+  }
+  return out;
+}
 const lineAt = (t, i) => t.slice(t.lastIndexOf('\n', i - 1) + 1, (t.indexOf('\n', i) + 1 || t.length + 1) - 1).trim().slice(0, 110);
-function check(pk, hostDB, pwds) {
+// 없는 장비를 부르는 명령: 원격 접속·복제 대상, 장비 이름 바꾸기 (2021-2 Sync-Road, 2022-3 hostname에서 실제로 남)
+const CALL = n => new RegExp(`(?:-(?:ComputerName|Server|Node|Cluster|DestinationComputerName|SourceComputerName|ReplicationSourceDC)\\s+(?:[\\w.'"-]+\\s*,\\s*)*|\\brepadmin\\s+/\\w+\\s+(?:[\\w.-]+\\s+)?|\\bInvoke-Command\\s+|\\b(?:ssh|scp)\\s+(?:-\\S+\\s+)*(?:\\w+@)?|^\\s*hostname\\s+|\\bRename-Computer\\s+(?:-NewName\\s+)?)['"]?${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`, 'i');
+function check(pk, hostDB, pwds, taskHosts) {
   const iss = [], T = plain(pk.taskMd), B = blocks(pk.solutionMd);
   const nets = [], add = (ip, len) => { const s = 2 ** (32 - len), n = n4(ip); nets.push([Math.floor(n / s) * s, s]); };
   for (const h of pk.topo.hosts) for (const x of h.ip4 || []) { const [ip, l] = String(x.ip || x).split('/'); if (/^\d+(\.\d+){3}$/.test(ip)) add(ip, +(l || x.len || 24)); }
@@ -59,9 +73,15 @@ function check(pk, hostDB, pwds) {
       const w = m[0]; if (!doms.has(w.split('.').slice(-2).join('.')) || /\.(crt|key|csr|pem|conf|cnf|crl)$/.test(w)) continue;
       const ln = lineAt(b.text, m.index); if (!known(w) && !(/^ns\d?\./.test(w) && /\b(SOA|NS)\b/.test(ln))) iss.push({ k: '이름', v: w, line: b.line, head: b.head, text: lineAt(b.text, m.index) });
     }
+    if (b.lang === 'ios') for (const v of modeIssues(b.text)) iss.push({ k: '모드', v, line: b.line, head: b.head });
     const names = b.head.split(/ — | \(|  \[/)[0].split(/\s*,\s*| · /);
     if (pk.net && b.lang === 'ios') for (const x of NET.portIssues(names.filter(n => pk.topo.hosts.some(h => h.name === n)), b.text, pk.net.links, pk.net.addrs)) iss.push({ k: '배선', v: x.v, line: b.line, head: b.head });
     for (const n of names) if (hostDB.has(n.toLowerCase()) && !pk.topo.hosts.some(h => h.name.toLowerCase() === n.toLowerCase())) iss.push({ k: '장비', v: n, line: b.line, head: b.head });
+  }
+  const gone = [...(taskHosts ? new Set(pk.flat.flatMap(x => taskHosts(x.task))) : hostDB)].filter(n => !pk.topo.hosts.some(h => h.name.toLowerCase() === n)).map(n => [n, CALL(n)]);
+  if (gone.length) for (const b of B) for (const l0 of b.text.split('\n')) {
+    const l = l0.replace(/(^|\s)[#!](\s.*)?$/, ''), g = l.trim() && gone.find(([, re]) => re.test(l));
+    if (g) iss.push({ k: '없는장비', v: `${g[0]}: ${l.trim().slice(0, 80)}`, line: b.line, head: b.head });
   }
   // 채점 번호마다 답안의 어느 절이 푸는지 적혀 있어야 한다([n])
   for (const x of pk.flat) if (!x.src.placeholder && !new RegExp(`\\[${x.no}\\]`).test(pk.solutionMd)) iss.push({ k: '번호', v: `원본 ${x.src.no}번 ${x.src.title}`, head: x.task, line: 0 });
@@ -149,6 +169,7 @@ function run({ seeds = 30, task } = {}) {
   const hosts = new Set(Object.values(data.spec).flatMap(s => (s.hosts || []).map(h => h.name.toLowerCase())));
   for (const c of cases) { const picks = Object.keys(c.ex.spec.mods).filter(i => c.set.has(i)).map(i => Object.assign({}, c.ex.mods.get(i))); all.push([c.name, () => build({ section: +c.ex.task.slice(5), seed: 1, years: YEARS, picks, spec: true })]); }
   for (const sec of [1, 2, 3]) if (!task && SP.usable(mods, { section: sec, years: YEARS }, data)) for (let s = 1; s <= seeds; s++) all.push([`${sec}과제 seed ${s}`, () => build(P.pick(mods, { section: sec, years: YEARS, seed: s, vmCount: P.defaultVmTarget(data.hosts, sec) }, data))]);
+  const taskHosts = t => ((data.spec[t] || {}).hosts || data.hosts[t] || []).filter(h => !h.nested).map(h => h.name.toLowerCase());
   const found = new Map(), sh = new Map(); let n = 0;
   for (const [t, s] of Object.entries(data.spec)) if (s.net && (!task || t === task)) for (const v of NET.check(s.net, (s.hosts || data.hosts[t]).map(h => h.name))) found.set('net ' + t + v, { k: '배선표', v, where: [t] });
   for (const t of Object.keys(data.spec)) {
@@ -157,7 +178,7 @@ function run({ seeds = 30, task } = {}) {
     for (const k of dupKeys(fs.readFileSync(f, 'utf8'))) found.set(`중복 ${t} ${k}`, { k: '연결표', v: `${t}에 같은 키 ${k}가 두 번 — 앞의 것이 버려짐`, where: [t] });
   }
   for (const [name, f] of all) {
-    let r; try { r = check(f(), hosts, data.identity.passwords); } catch (e) { found.set('예외 ' + e.message, { k: '예외', v: e.message, where: [name] }); continue; }
+    let r; try { r = check(f(), hosts, data.identity.passwords, taskHosts); } catch (e) { found.set('예외 ' + e.message, { k: '예외', v: e.message, where: [name] }); continue; }
     n++;
     for (const x of r.iss) { const k = `${x.k}|${x.v}|${x.head}`, o = found.get(k) || { ...x, where: [] }; o.where.push(name); found.set(k, o); }
     for (const b of r.B) if (/^(bash|powershell|ps1?)$/.test(b.lang) && !sh.has(b.text)) sh.set(b.text, { name, b });
@@ -173,7 +194,7 @@ function run({ seeds = 30, task } = {}) {
 function selftest() {
   const { mods, data } = load(), pk = quiet(() => P.buildPackage(P.pick(mods, { section: 1, years: YEARS, seed: 1, vmCount: P.defaultVmTarget(data.hosts, 1) }, data), data, { fixedIp: true, sameRoleOnly: true }));
   const hosts = new Set([...pk.topo.hosts.map(h => h.name.toLowerCase()), 'ghost-srv']), dom = /[a-z0-9-]+\.(?:local|com|net|org)\b/.exec(plain(pk.taskMd))[0].split('.').slice(-2).join('.');
-  const bad = { 블록: '\n```bash\ntrue\n', 장비없음: '\n## 99. x\n\n```bash\ntrue\n```\n', 주소: '\n#### x\n```bash\nping 10.250.250.9\n```\n', 이름: `\n#### x\n\`\`\`bash\ncurl https://nowhere-xyz.${dom}/\n\`\`\`\n`, 장비: '\n#### ghost-srv — 설정\n```bash\ntrue\n```\n' };
+  const bad = { 블록: '\n```bash\ntrue\n', 장비없음: '\n## 99. x\n\n```bash\ntrue\n```\n', 주소: '\n#### x\n```bash\nping 10.250.250.9\n```\n', 이름: `\n#### x\n\`\`\`bash\ncurl https://nowhere-xyz.${dom}/\n\`\`\`\n`, 장비: '\n#### ghost-srv — 설정\n```bash\ntrue\n```\n', 없는장비: '\n#### x\n```powershell\nrepadmin /replicate DC1 ghost-srv dc=x /force\n```\n', 모드: '\n#### x\n```ios\ninterface Tunnel0\n nat64 enable\nnat64 prefix stateful 64:ff9b::/96\n```\n' };
   const miss = Object.entries(bad).filter(([k, x]) => !check({ ...pk, solutionMd: pk.solutionMd + x }, hosts).iss.some(i => i.k === k)).map(([k]) => k);
   if (!check({ ...pk, solutionMd: pk.solutionMd.split(`[${pk.flat[0].no}]`).join('') }, hosts).iss.some(i => i.k === '번호')) miss.push('번호');
   if (!check({ ...pk, scriptTxt: pk.scriptTxt + '\n# 99번 x\nping 10.250.250.9\n' }, hosts).iss.some(i => i.k === '채점')) miss.push('채점');
@@ -186,7 +207,7 @@ function selftest() {
 module.exports = { blocks, check, run, selftest, psErrors, dupKeys };
 
 if (require.main === module) {
-  if (process.argv.includes('--selftest')) { const m = selftest(); console.log(m.length ? '✗ 못 잡음: ' + m.join(', ') : '망친 답안·채점 8종 모두 잡음'); process.exit(m.length ? 1 : 0); }
+  if (process.argv.includes('--selftest')) { const m = selftest(); console.log(m.length ? '✗ 못 잡음: ' + m.join(', ') : '망친 답안·채점 10종 모두 잡음'); process.exit(m.length ? 1 : 0); }
   const arg = k => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : undefined; };
   const r = run({ seeds: +(arg('seeds') || 30), task: arg('task') });
   if (process.argv.includes('--json')) console.log(JSON.stringify(r)); else {

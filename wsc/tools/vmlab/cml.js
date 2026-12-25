@@ -316,6 +316,8 @@ function apply() {
     for (const m of s.text.matchAll(/^\s*crypto (?:pki|ca) trustpoint (\S+)((?:\r?\n[ \t]+.*)*)/gm)) if (/enrollment terminal/.test(m[2])) keep.manual[dev + '|' + m[1]] = 1;
     const L = s.text.replace(/\r/g, '').split('\n').map(l => l.replace(/\s+$/, '')).filter(l => l.trim() && !/^\s*!/.test(l) && !/^(en|enable|conf t|configure terminal|end)$/i.test(l.trim()))
       .flatMap(l => {
+        // 관리 포트(iosvl2 Gi3/3)는 스위치 포트가 아니라서, 범위에 끼면 그 줄부터 통째로 거부된다 → 그 포트만 뺀다
+        const g3 = !asa && /^(interface range .*\bgi[a-z]*\s*3\/[0-2])\s*-\s*3\b(.*)$/i.exec(l); if (g3) { console.log('      ' + dev + ': Gi3/3은 관리 포트라 범위에서 뺌'); return g3[1] + ' - 2' + g3[2]; }
         const hn = /^hostname (\S+)/.exec(l), sn = /^(\s*subject-name CN=)([\w-]+)(.*)$/.exec(l);
         if (hn && (!/^[\w.-]+$/.test(hn[1]) || devOf({ host: hn[1] }))) return 'hostname ' + dev;           // '모든 장비' 단계는 이름을 한 장비로 적는다
         if (sn && devOf({ host: sn[2] })) return sn[1] + dev + sn[3];                                       // "라우터 이름만 바꿔 넣는다"
