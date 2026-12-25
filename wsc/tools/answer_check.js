@@ -16,7 +16,7 @@ const { steps } = require('./vmlab/kvm.js'); // 랩 도구가 답안을 읽는 �
 const ROOT = path.resolve(__dirname, '..'), YEARS = [2020, 2021, 2022, 2023, 2024, 2025];
 
 // 과제 주소가 아닌 것: 루프백·전체·마스크·멀티캐스트, libvirt·docker 기본 망, 공인 DNS·루트 서버
-const SPECIAL = /^(0\.|2\.5\.29\.|1\.3\.6\.1\.|127\.|22[4-9]\.|23\d\.|255\.|192\.168\.122\.|172\.1[78]\.|1\.1\.1\.1$|8\.8\.)/;
+const SPECIAL = /^(0\.|2\.5\.29\.|1\.3\.6\.1(?:\.|$)|127\.|22[4-9]\.|23\d\.|255\.|192\.168\.122\.|172\.1[78]\.|1\.1\.1\.1$|8\.8\.)/;
 const n4 = s => s.split('.').reduce((a, b) => a * 256 + +b, 0);
 const plain = h => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\\(.)/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').toLowerCase();
 

@@ -154,8 +154,11 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     // 2d) 작업 순서 표 — 연결표에 order가 있을 때
     const own = ex.spec.order, no = s => String(s.no);
     if (own) {
-      const wrong = own.filter(e => { const s = secs.find(x => no(x) === (Array.isArray(e) ? e[0] : e)); return !s || (Array.isArray(e) && !s.body.split('\n').some(l => /^#{3,6} /.test(l) && l.replace(/^#+ /, '').startsWith(e[1]))); });
-      const left = secs.filter(s => !own.includes(no(s)) && Object.values(ex.spec.mods).some(m => (m.sol || []).includes(no(s))));
+      const all = { ...ex, has: x => ids.includes(x), set: new Set(ids) }, bodyOf = s => { try { return s.body + '\n' + SP.solBody(all, no(s), s.body); } catch (e) { return s.body; } };   // 소제목은 연결표가 고친 뒤의 글에만 있을 수도 있다(2021-3 10-3)
+      const wrong = own.filter(e => { const s = secs.find(x => no(x) === (Array.isArray(e) ? e[0] : e)); return !s || (Array.isArray(e) && !bodyOf(s).split('\n').some(l => /^#{3,6} /.test(l) && l.replace(/^#+ /, '').startsWith(e[1]))); });
+      // 소제목마다 따로 적은 절은 그 절의 가장 큰 소제목(###)이 모두 표에 있으면 빠진 것이 아니다
+      const apart = s => { const h = bodyOf(s).split('\n').filter(l => /^### /.test(l)).map(l => l.slice(4)), subs = own.filter(e => Array.isArray(e) && e[0] === no(s)); return h.length > 0 && subs.length > 0 && h.every(x => subs.some(e => x.startsWith(e[1]))); };
+      const left = secs.filter(s => !own.includes(no(s)) && !apart(s) && Object.values(ex.spec.mods).some(m => (m.sol || []).includes(no(s))));
       ok(!wrong.length && !left.length && new Set(own.map(String)).size === own.length, `[작업 순서] ${t}: 없는 절·소제목 ${JSON.stringify(wrong)}, 빠진 절 ${left.map(no).join(',')}`);
     }
     const sec = +t.slice(5, 6), o2 = { section: sec, years: [+t.slice(0, 4)], vmCount: P.defaultVmTarget(data.hosts, sec) };
@@ -163,7 +166,9 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
       specCases++;
       const pk = quiet(() => P.buildPackage(P.pick(mods, { ...o2, seed }, sd), sd, { vmCount: o2.vmCount, fixedIp: true, sameRoleOnly: true })), md = pk.solutionMd;
       const head = md.split(/^## /m)[0], rows = [...head.matchAll(/^\| \d+ \|.*\| (\S+ §\S+)(?: "([^"|]+)")? \|$/gm)].map(m => [m[1], m[2]]), secsIn = [...md.matchAll(/^### .*\(출처 (\S+ §[^\s)]+)\)$/gm)].map(m => m[1]);
-      const lost = secsIn.filter(s => !rows.some(r => r[0] === s && !r[1])), extra = rows.filter(r => !secsIn.includes(r[0])), dup = rows.length - new Set(rows.map(String)).size;
+      // 소제목 줄만 있는 절은 그 절의 가장 큰 소제목이 모두 표에 있어야 한다
+      const whole = s => { const subs = rows.filter(r => r[0] === s && r[1]).map(r => r[1]), b = (md.split(`(출처 ${s})\n`)[1] || '').split(/^#{2,3} /m)[0], h = b.split('\n').filter(l => /^#{4,6} /.test(l)), lv = Math.min(...h.map(l => l.indexOf(' '))); return subs.length > 0 && h.filter(l => l.indexOf(' ') === lv).every(l => subs.some(x => l.slice(lv + 1).startsWith(x))); };
+      const lost = secsIn.filter(s => !rows.some(r => r[0] === s && !r[1]) && !whole(s)), extra = rows.filter(r => !secsIn.includes(r[0])), dup = rows.length - new Set(rows.map(String)).size;
       ok(rows.length > 1 && !lost.length && !extra.length && !dup && !/undefined/.test(head), `[작업 순서] ${t} seed${seed}: 빠진 절 ${lost}, 없는 절 ${extra}, 겹침 ${dup}`);
       const st = require(path.join(ROOT, 'tools/vmlab/answer.js')).parse(md, pk.topo.hosts.map(h => h.name)).flatMap(s => s.steps);
       ok(st.every(s => s.rank >= -1 && s.rank < rows.length + 1), `[작업 순서] ${t} seed${seed}: 풀이 랩이 순서를 못 읽음`);

@@ -127,7 +127,7 @@ else { // 충돌 검사(conflict-core.js)를 통과한 과제만 낸다. 실패�
   safe = CC.generateSafe(G, P, modules, gopts, pkgData(), 0, popts);
   res = safe.res;
   if (!safe.ok) { console.error(`충돌 없는 과제를 ${safe.tries}번 시도해도 못 찾았습니다. 마지막 문제:`); safe.issues.forEach(x => console.error(`  - ${x.k}: ${x.msg}`)); console.error('--no-gate 로 검사 없이 만들 수 있지만 충돌이 있는 과제입니다.'); process.exit(2); }
-  if (safe.tries > 1) console.log(`충돌 검사: seed ${res.requestedSeed}은 충돌이 있어 seed ${res.seed}로 대체했습니다 (${safe.tries}번째 시도). 이 seed를 그대로 넣으면 같은 과제가 나옵니다.`);
+  if (safe.tries > 1) console.log(`충돌 검사: seed ${res.requestedSeed}은 ${safe.big ? '장비가 기출보다 많아' : '충돌이 있어'} seed ${res.seed}로 대체했습니다 (${safe.tries}번째 시도). 이 seed를 그대로 넣으면 같은 과제가 나옵니다.`);
 }
 const md = G.toRecipe(res);
 const outDir = () => arg('out') ? path.resolve(arg('out')) : path.join(ROOT, 'tasks', `${section}과제`, `R-${res.seed}` + (popts.vmCount ? `-v${popts.vmCount}` + (popts.sameRoleOnly ? '' : '-any') : ''));

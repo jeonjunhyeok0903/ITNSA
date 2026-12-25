@@ -142,6 +142,9 @@ if (nested.length) {
   } else console.warn('⚠ Hyper-V VM(' + nested.map(h => h.name).join(', ') + ')을 만들 장비를 못 찾음 — VMware VM으로 만듭니다');
 }
 
+// 가상 데스크톱을 가상 스위치에 연결하라는 장비(2019-2 RDS): 안쪽 VM이 표에 없어도 템플릿 VM과 가상 데스크톱을 만든다 → VT-x·메모리·데이터 디스크·Windows 11 ISO(client)
+for (const h of hosts) if (!h.hv && /^winsrv/.test(h.template || '')) { const m = /가상\s*데스크톱은\s*["”“]?vEthernet\s*\(([\w-]+)\)/.exec(text); if (m && m[1].toLowerCase() === h.name.toLowerCase()) h.hv = { memGB: 14, cpu: 4, client: true }; }
+
 // 안쪽 VM이 구성표에 따로 없어도 Hyper-V를 설치하는 장비(2020-2 HYPERV1·HYPERV2 — 클러스터 노드)에는 VT-x와 메모리만 넣는다(안 하면 "프로세서에 필요한 가상화 기능이 없습니다")
 for (const h of hosts) if (!h.hv && /^winsrv/.test(h.template || '') && new RegExp(h.name.replace(/[^\w-]/g, '') + '(?![\\w-])[^.\\n]{0,40}에\\s*Hyper-V[를을]\\s*설치').test(text)) h.vhv = { memGB: 6, cpu: 2 };
 // 리눅스에서 QEMU-KVM으로 VM을 만드는 장비(2022-1 HYPERVISOR): VT-x와 메모리, 지급된 데비안 ISO 자리(/var/lib/libvirt/images/debian.iso → 1번 설치 디스크)

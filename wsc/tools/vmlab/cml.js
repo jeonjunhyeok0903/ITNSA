@@ -251,6 +251,8 @@ function apply() {
   // 인증서 주고받기(사람은 화면에서 복사해 붙여 넣는다): csr = 라우터가 낸 요청서, pem = 인증 기관 서버의 인증서 파일, manual = 붙여넣기로 받는 trustpoint
   //   기록에 남겨 두어 --from으로 이어서 할 때도 쓴다
   const keepF = path.join(log, '_인증서.json'), keep = fs.existsSync(keepF) && from > 1 ? JSON.parse(fs.readFileSync(keepF, 'utf8')) : { csr: {}, pem: {}, manual: {}, last: '' };
+  // req = 서버가 화면에 띄운 요청서(cat www.csr), signed = 라우터 인증 기관(crypto pki server … request pkcs10)이 서명해 낸 인증서 → 서버의 nano www.crt에 넣는다
+  keep.req = keep.req || {}; keep.signed = keep.signed || {};
   const PEM = /-----BEGIN (?:TRUSTED )?CERTIFICATE-----[\s\S]+?-----END (?:TRUSTED )?CERTIFICATE-----/, REQ = /-----BEGIN (?:NEW )?CERTIFICATE REQUEST-----[\s\S]+?-----END (?:NEW )?CERTIFICATE REQUEST-----/;
   const stem = f => f.split(/[\\/]/).pop().replace(/\.\w+$/, '').toLowerCase(), saveKeep = () => fs.writeFileSync(keepF, JSON.stringify(keep, null, 1));
   const caPem = () => { const k = Object.keys(keep.pem).filter(f => /^(ca|root|rootca)$/.test(stem(f))).pop(); return k && keep.pem[k]; };
@@ -267,7 +269,7 @@ function apply() {
   const ownName = s => ({ ...s, text: s.text && s.text.replace(/^(\s*(?:Rename-Computer(?:\s+-NewName)?|hostnamectl\s+set-hostname)\s+["']?)([\w-]+)/gm, (m, a, n) => n !== s.host && hostsP.includes(n) ? a + s.host : m) });
   const forVm = s0 => {
     const s = ownName(s0);
-    if (s.type === 'sh') return { ...s, text: s.text.split('\n').map(l => { let m; if ((m = /^\s*(?:nano|vim?)\s+(\S+\.(?:csr|req))\s*$/.exec(l)) && csrOf(m[1])) return "cat > " + m[1] + " <<'WSCEOF'\n" + csrOf(m[1]) + '\nWSCEOF'; if ((m = /^\s*cat\s+(\S+\.(?:crt|cer|pem))\s*(?:#.*)?$/.exec(l))) return "echo '##FILE " + m[1] + "'; cat " + m[1]; if ((m = /^\s*(?:fold|cat)\b.*?(\S+\.pub)\s*(?:#.*)?$/.exec(l))) return "echo '##FILE " + m[1] + "'; " + l; return l; }).join('\n') };
+    if (s.type === 'sh') return { ...s, text: s.text.split('\n').map(l => { let m; if ((m = /^\s*(?:nano|vim?)\s+(\S+\.(?:csr|req))\s*$/.exec(l)) && csrOf(m[1])) return "cat > " + m[1] + " <<'WSCEOF'\n" + csrOf(m[1]) + '\nWSCEOF'; if ((m = /^\s*(?:nano|vim?)\s+(\S+\.(?:crt|cer|pem))\s*(?:#.*)?$/.exec(l)) && keep.signed[stem(m[1])]) return "cat > " + m[1] + " <<'WSCEOF'\n" + keep.signed[stem(m[1])] + '\nWSCEOF'; if ((m = /^\s*cat\s+(\S+\.(?:crt|cer|pem|csr))\s*(?:#.*)?$/.exec(l))) return "echo '##FILE " + m[1] + "'; cat " + m[1]; if ((m = /^\s*(?:fold|cat)\b.*?(\S+\.pub)\s*(?:#.*)?$/.exec(l))) return "echo '##FILE " + m[1] + "'; " + l; return l; }).join('\n') };
     if (s.type === 'ps') return { ...s, text: s.text.split('\n').map(l => { let m; if ((m = /^\s*notepad\s+(\S+\.(?:crt|cer|pem|txt))\s*$/i.exec(l))) return "'##FILE " + m[1] + "'; Get-Content " + m[1];
       if ((m = /^\s*certreq\s+-submit\b.*\s(\S+\.(?:req|csr|txt))\s+(\S+\.(?:cer|crt))\s*$/i.exec(l)) && csrOf(m[1])) return "@'\n" + csrOf(m[1]) + "\n'@ | Set-Content -Encoding ascii " + m[1] + '\n' + l + "\n'##FILE " + m[2] + "'; Get-Content " + m[2]; return l; }).join('\n') };
     return s;
@@ -307,7 +309,7 @@ function apply() {
       const r = spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'apply.ps1'), '-Plan', planF, '-Steps', f, '-Log', lf, '-NoGui'], { stdio: 'ignore', windowsHide: true });
       if (fs.existsSync(lf)) console.log(fs.readFileSync(lf, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => /[✓✗△↻…]/.test(l)).map(l => tag + l.replace(/^\[[\d:]+\]\s*/, ' ')).join('\n'));
       if (r.status) bad += r.status > 0 ? r.status : 1;
-      batch.forEach((b, k) => { const x = path.join(g, String(k + 1).padStart(3, '0') + '.' + b.host + '.log'); if (!fs.existsSync(x)) return; for (const p of fs.readFileSync(x, 'utf8').split('##FILE ').slice(1)) { const c = PEM.exec(p.replace(/\r/g, '')); if (c) keep.pem[p.split(/\r?\n/)[0].trim()] = c[0]; const k = /^\S+\.pub\n([\s\S]*)/.exec(p.replace(/\r/g, '')), b = k && /ssh-rsa ([A-Za-z0-9+/]+=*)/.exec(k[1].replace(/\n/g, '')); if (b) keep.pub = b[1]; } }); saveKeep(); continue;
+      batch.forEach((b, k) => { const x = path.join(g, String(k + 1).padStart(3, '0') + '.' + b.host + '.log'); if (!fs.existsSync(x)) return; for (const p of fs.readFileSync(x, 'utf8').split('##FILE ').slice(1)) { const c = PEM.exec(p.replace(/\r/g, '')); if (c) keep.pem[p.split(/\r?\n/)[0].trim()] = c[0]; const rq = REQ.exec(p.replace(/\r/g, '')); if (rq) { keep.reqLast = stem(p.split(/\r?\n/)[0].trim()); keep.req[keep.reqLast] = rq[0]; saveKeep(); } const k = /^\S+\.pub\n([\s\S]*)/.exec(p.replace(/\r/g, '')), b = k && /ssh-rsa ([A-Za-z0-9+/]+=*)/.exec(k[1].replace(/\n/g, '')); if (b) keep.pub = b[1]; } }); saveKeep(); continue;
     }
     const dev = devOf(s); if (!dev) { console.log(tag + ' ' + s.host + ': 관리 주소 없음 — 건너뜀'); continue; }
     wait(dev); const asa = /asav/.test(mg['@' + dev] || ''); if (/switchport mode trunk/.test(s.text)) trunkDev.add(dev); if (/^\s*interface vlan/im.test(s.text)) sviDev.add(dev);
@@ -330,8 +332,22 @@ function apply() {
       const t0 = Date.now(); let ok = false; while (!ok && Date.now() - t0 < 6 * 60000) { ok = /^\s*\*~(?!127\.)/m.test(tel(mg[dev], ['show ntp associations'])); if (!ok) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); }
       console.log('      ' + dev + ': 시간 서버에 ' + (ok ? '맞춰짐' : '6분이 지나도 안 맞음') + ' (' + Math.round((Date.now() - t0) / 1000) + '초)');
     }
+    // 라우터 인증 기관·인증서 등록은 시계가 확정돼야 된다. NTP를 막 넣은 IOS-XE는 15분쯤 시각 앞에 *가 남고(Drift being measured) 그동안
+    // "% Time has not been set. Cannot start the Certificate server"가 나온다 → 시간 서버를 고른 뒤 사람처럼 clock set으로 지금 시각을 한 번 넣는다(2026-12-25 CML 실측)
+    if (!asa && ((go.some(l => /^crypto pki server /.test(l)) && go.some(l => /^\s*no shut/.test(l))) || go.some(l => /^crypto (pki|ca) (authenticate|enroll) /.test(l)))) {
+      const clk = () => /^([*.]?)(\d\d:\d\d:\d\d)\.\d+ \S+ \w{3} (\w{3}) +(\d+) (\d{4})/m.exec(tel(mg[dev], ['show clock']).replace(/\r/g, '')), t0 = Date.now(); let c = clk();
+      if (c && c[1]) {
+        let peer = false, as = tel(mg[dev], ['show ntp associations']); while (/^.{0,2}~\d/m.test(as) && !(peer = /^\s*\*~/m.test(as)) && Date.now() - t0 < 2 * 60000) { spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},10000)']); as = tel(mg[dev], ['show ntp associations']); }
+        const d = new Date(), p = n => String(n).padStart(2, '0'), mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']; c = clk() || c;
+        if (c[1]) tel(mg[dev], [peer ? 'clock set ' + c[2] + ' ' + c[4] + ' ' + c[3] + ' ' + c[5] : 'clock set ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + ' ' + d.getDate() + ' ' + mon[d.getMonth()] + ' ' + d.getFullYear()]);
+        console.log('      ' + dev + ': 인증서 일을 하기 전에 시각을 clock set으로 확정함' + (peer ? '' : ' (시간 서버에는 아직 안 맞음)') + ' (' + Math.round((Date.now() - t0) / 1000) + '초)');
+      }
+    }
+    // 라우터 인증 기관이 서버의 요청서에 서명: 사람은 요청서를 붙여 넣고 빈 줄 → 나온 인증서를 복사한다
+    let signOut = ''; { const k = go.findIndex(l => /^crypto pki server \S+ request pkcs10 terminal/.test(l)); if (k >= 0) { const [l] = go.splice(k, 1), rq = keep.req[keep.reqLast];
+      if (!rq) { console.log('      ⚠ ' + dev + ': 서명할 요청서를 못 찾음'); bad++; } else { signOut = tel(mg[dev], [l + '|>' + rq.trim() + '\n']); const c = PEM.exec(signOut.replace(/\r/g, '')); if (c) { keep.signed[keep.reqLast] = c[0]; saveKeep(); } else signOut += '\n% Failed: 서명한 인증서를 화면에서 읽지 못함'; } } }
     if (asa) asaSync(dev);
-    let out = go.length ? tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']) : '';
+    let out = signOut + (go.length ? tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']) : '');
     if (asa && SYNC.test(out) && !go.some(l => /^failover$/.test(l.trim()))) { spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); asaSync(dev); out = tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']); }
     const en = go.map(l => /^crypto (?:pki|ca) enroll\s+(\S+)/i.exec(l)).filter(Boolean).pop();
     if (en && keep.manual[dev + '|' + en[1]]) {
@@ -342,7 +358,7 @@ function apply() {
     out = out.split(pw).join('(암호)'); fs.writeFileSync(path.join(log, tag + '.' + dev + '.txt'), out, 'utf8');
     // 진짜 오류만: IOS는 안내 글도 %로 시작한다("% The key modulus size is…", "% Generating…")
     const errs = out.split('\n').filter(l => /^\s*(ERROR:|%\s*(Invalid|Incomplete|Ambiguous|Unrecognized|Unknown|Error|Bad|Failed|Cannot|Can't|Not |No such|telnet 실패|요청서를|You must)|%.*\b(not (?:found|allowed|supported|configured|valid|permitted|enabled)|cannot be|failed|overlaps|rejected|denied|unable to|does not|already in use)\b)/i.test(l) && !/Some server settings cannot be changed|already have RSA|Warning: portfast/i.test(l)); if (errs.length) bad++;
-    console.log(tag + ' ' + (errs.length ? '✗' : '✓') + ' ' + dev + ': ' + (go.find(l => !/^hostname/.test(l)) || L[0]) + ' … ' + L.length + '줄' + (at >= 0 ? ' + reload' : '') + (errs.length ? '\n      ' + [...new Set(errs.map(x => x.trim()))].slice(0, 5).join('\n      ') : ''));
+    console.log(tag + ' ' + (errs.length ? '✗' : '✓') + ' ' + dev + ': ' + (go.find(l => !/^hostname/.test(l)) || (at < 0 && signOut ? '서버 요청서에 서명' : L[0])) + ' … ' + L.length + '줄' + (at >= 0 ? ' + reload' : '') + (errs.length ? '\n      ' + [...new Set(errs.map(x => x.trim()))].slice(0, 5).join('\n      ') : ''));
   }
   for (const d of Object.keys(down)) wait(d);
   fixTrunk(); fixSvi();

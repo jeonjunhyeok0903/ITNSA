@@ -121,6 +121,8 @@ function AutoLogon($b, $h, $undo) {
 
 New-Item -ItemType Directory -Force `$dir | Out-Null; icacls `$dir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 Remove-Item "`$dir\user.*" -Force -ErrorAction Ignore
+# 부팅 암호를 거는 과제(BitLocker): 다시 켜면 암호 화면에서 멈췄다가 꺼진다 → 이번 한 번만 묻지 않게 하고, 켜지면 저절로 다시 보호된다
+if ((Get-Command Suspend-BitLocker -ErrorAction Ignore) -and @((Get-BitLockerVolume C: -ErrorAction Ignore).KeyProtector).Count) { Resume-BitLocker C: -ErrorAction Ignore | Out-Null; Suspend-BitLocker C: -RebootCount 1 | Out-Null }
 if ((Get-CimInstance Win32_ComputerSystem).PartOfDomain) { cmd /c 'echo n | gpupdate /target:computer /force /wait:60' | Out-Null }   # 새 정책(로그온 배너)이 다시 켤 때 처음 들어와 자동 로그온을 막지 않게 먼저 받아 둔다
 if (-not (Test-Path "`$dir\keep.xml")) { @(`$vals | ForEach-Object { `$k = `$_[0]; `$n = `$_[1]; `$p = Get-ItemProperty `$k -Name `$n -ErrorAction Ignore; [pscustomobject]@{ k = `$k; n = `$n; has = [bool]`$p; v = `$(if (`$p) { `$p.`$n }); t = `$(if (`$p) { "`$((Get-Item `$k).GetValueKind(`$n))" }) } }) | Export-Clixml "`$dir\keep.xml" }
 if (-not (Test-Path `$oo)) { New-Item `$oo -Force | Out-Null }; if (-not (Test-Path `$nw)) { New-Item `$nw -Force | Out-Null }

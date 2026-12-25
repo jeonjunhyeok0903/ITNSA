@@ -477,7 +477,7 @@
   function backboneConfig(z, sec) {
     const { gw, ip, routes, k } = z, ios = sec === 3 && !/^(server|client)$/.test(gw.role);
     const what = `INTERNET 구간 ${ip}/24${routes.length ? ', 경로 ' + routes.length + '개' : ''}`;
-    const L = sec === 1 ? [`#### ${gw.name}`, '', `**${what}**`] : [`**${gw.name}** — ${what}`, '']; // 1과제는 장비 제목이어야 랩 도구가 그 장비에서 실행
+    const L = [`#### ${gw.name}`, '', `**${what}**`, ...(sec === 1 ? [] : [''])]; // 장비 제목이어야 랩 도구가 그 장비에서 실행한다(굵은 글씨면 '장비가 지정되지 않은 블록'으로 건너뜀 — 랩 2026-12-25)
     if (ios && gw.role === 'firewall') { // ASA
       const ifn = `GigabitEthernet0/${k}`;
       L.push('```', `interface ${ifn}`, ' nameif internet', ' security-level 0', ` ip address ${ip} 255.255.255.0`, ' no shutdown', ...routes.map(r => `route internet ${r.net.split('/')[0]} ${maskOf(+r.net.split('/')[1])} ${r.via}`), '```');
@@ -988,12 +988,15 @@
   function workOrder(c, tasks, SOL, shown, placed, backbone) {
     const sec = c.sec;
     const base = [], rest = [], cap = x => x.replace(/[\s—]+$/, ''), first = t => t.split('\n').filter(l => /^#{3,6} /.test(l)).map(l => l.replace(/^#+ /, ''));
+    // 그 절의 가장 큰 소제목이 모두 names 가운데 하나로 시작하고, 소제목 앞에 명령이 없는가
+    const split = (t, names) => { if (!names.length) return false; const L = t.split('\n').filter(l => /^#{3,6} /.test(l)), lv = Math.min(...L.map(l => l.indexOf(' '))); return !/^```/m.test(t.split(/^#{3,6} /m)[0]) && L.filter(l => l.indexOf(' ') === lv).every(l => names.some(n => l.slice(lv + 1).startsWith(n))); };
     for (const t of tasks) {
       const S = (SOL[t] || {}).secs || [], own = c.spec.S[t].spec.order || [], nos = S.map(s => String(s.no));
       const has = (no, sub) => first(shown[`${t}|${no}`] || '').some(h => h.startsWith(c.rm(t, sub))), subs = no => own.filter(e => Array.isArray(e) && e[0] === no && has(no, e[1])).map(e => c.rm(t, e[1]));
       for (const e of [...own, ...nos.filter(n => !own.includes(n))]) {
         const [no, sub0] = Array.isArray(e) ? e : [e], key = `${t}|${no}`, s = S[nos.indexOf(no)], sub = sub0 && c.rm(t, sub0);
         if (!s || shown[key] === undefined || (sub && !has(no, sub0))) continue;
+        if (!sub && split(shown[key], subs(no))) continue;   // 소제목마다 따로 적은 절 — 남은 것이 없는데 "… 빼고" 줄을 또 적지 않는다
         const ti = c.rm(t, s.title).replace(/\|/g, '/');
         (s.basic ? base : rest).push([ti + (sub ? ` — **"${cap(sub)}" 부분만**` : subs(no).length ? ` (${subs(no).map(x => `"${cap(x)}"`).join(', ')} 빼고)` : ''), placed[key], `${t} §${no}${sub ? ` "${sub}"` : ''}`]);
       }
@@ -1067,7 +1070,8 @@
     }
     const devNames = topo ? new Set(topo.hosts.map(h => h.name.toLowerCase())) : null;
     const inText = (n, text) => c.spec ? text.split('\n').some(l => hostWord(n).test(l) && !/^\s*(mail|client|public): /.test(l)) : nameRe(n).test(text); // 연결표 과제는 단어가 장비 이름일 때만(remote_addrs·smtpd_client·mail: 제외)
-    const missingHosts = (task, text) => !devNames ? [] : [...new Set((hostsTx[task] || []).map(h => h.name).filter(n => !devNames.has(n.toLowerCase()) && inText(n, text)))];
+    // 다른 VM 안에 만드는 중첩 VM(nested)은 구성표에 안 나와도, 그것을 담는 VM이 있으면 답안이 만드는 장비다(2020-2 클러스터의 WEB)
+    const missingHosts = (task, text) => !devNames ? [] : [...new Set((hostsTx[task] || []).filter(h => !(h.nested && devNames.has(String(h.nested).toLowerCase()))).map(h => h.name).filter(n => !devNames.has(n.toLowerCase()) && inText(n, text)))];
     // 연결표 과제: 없는 장비가 나오는 줄을 그대로 적어 어느 줄을 건너뛸지 알 수 있게
     const missNote = (mh, txt) => { const ls = txt.split('\n').filter(l => l.trim() && mh.some(n => inText(n, l))).map(l => l.trim().replace(/`/g, '').slice(0, 70)); return `> 이 과제에는 ${mh.join(', ')} 장비가 없습니다 → 그 장비만 쓰는 값은 건너뜁니다: ${ls.slice(0, 4).map(l => '`' + l + '`').join(' · ')}${ls.length > 4 ? ` 외 ${ls.length - 4}줄` : ''}`; };
     // 절 안의 소제목 블록(### …) 중 이 패키지에 없는 장비만 다루거나, 이 패키지에 없는 원본 채점 번호만 붙은 블록은 뺀다(코드 블록 안 # 줄은 소제목 아님)

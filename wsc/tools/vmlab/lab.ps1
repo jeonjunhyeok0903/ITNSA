@@ -195,7 +195,7 @@ foreach ($h in $hosts) {
       if (-not (Test-Path -LiteralPath $hd)) { & (Join-Path (Split-Path $vmrun) 'vmware-vdiskmanager.exe') -c -s 300GB -a lsilogic -t 0 $hd 2>&1 | Out-Null }
       # 안쪽에 Windows 11 VM을 만드는 과제(2022-2)는 RDS가 13GB 템플릿을 통째로 복사하는데, NVMe끼리 복사하면 VMware가 컨트롤러를 초기화해 "I/O 장치 오류"로 끝난다 → SATA로
       # (다른 과제는 디스크 번호가 바뀌지 않게 NVMe 그대로)
-      $needClient = @($P.hosts | Where-Object { $_.parent -eq $h.name -and $_.role -eq 'client' }).Count -gt 0
+      $needClient = @($P.hosts | Where-Object { $_.parent -eq $h.name -and $_.role -eq 'client' }).Count -gt 0 -or $h.hv.client
       $hdAt = if ($needClient) { 'sata0:3' } else { "nvme0:$k" }
       $L += "$hdAt.present = `"TRUE`""; $L += "$hdAt.fileName = `"hvdata.vmdk`""
       if ($cfg.iso.winsrv -and (Test-Path -LiteralPath $cfg.iso.winsrv)) { $L += 'sata0:1.present = "TRUE"'; $L += 'sata0:1.deviceType = "cdrom-image"'; $L += "sata0:1.fileName = `"$($cfg.iso.winsrv -replace '/', '\')`""; $L += 'sata0:1.startConnected = "TRUE"' }
@@ -304,11 +304,14 @@ function WinScript($h) {
       $first = $true
       foreach ($a in $n.ip4) { $ip, $len = $a.Split('/'); $gw = if ($first -and $n.gw4) { " -DefaultGateway $($n.gw4)" } else { '' }; $s += "  New-NetIPAddress -InterfaceIndex `$x -IPAddress $ip -PrefixLength $len$gw | Out-Null"; $first = $false }
     } else { $s += "  Set-NetIPInterface -InterfaceIndex `$x -Dhcp Enabled" }
-    foreach ($a in @($n.ip6)) { if ($a) { $has6 = $true; $ip, $len = $a.Split('/'); $s += "  New-NetIPAddress -InterfaceIndex `$x -IPAddress $ip -PrefixLength $len | Out-Null" } }
+    # IPv6도 게이트웨이까지 넣는다 — 빠뜨리면 다른 망의 IPv6 주소로만 못 가서 DC 승격이 8524(DNS 조회 실패)로 끝없이 기다린다(2019-2 KT-DC, 2026-12-25)
+    $first6 = $true; foreach ($a in @($n.ip6)) { if ($a) { $has6 = $true; $ip, $len = $a.Split('/'); $gw = if ($first6 -and $n.gw6) { " -DefaultGateway $($n.gw6)" } else { '' }; $s += "  New-NetIPAddress -InterfaceIndex `$x -IPAddress $ip -PrefixLength $len$gw | Out-Null"; $first6 = $false } }
     $s += '}'; $i++
   }
   if ($Level -ge 2) {
     $s += "Set-TimeZone -Id 'Korea Standard Time'"
+    # IPv6를 쓰는 과제에서 주소를 DHCP로 받는 장비는 끄지 않는다(2019-2 student는 DHCPv6로 받는다)
+    if (-not $has6 -and @($h.nics | Where-Object { -not $_.ip4 }).Count -and @($P.hosts | ForEach-Object { $_.nics } | Where-Object { $_.ip6 }).Count) { $has6 = $true }
     if (-not $has6) { $s += "Get-NetAdapter | ForEach-Object { Disable-NetAdapterBinding -Name `$_.Name -ComponentID ms_tcpip6 }" }
     $s += "Get-NetFirewallRule -Name FPS-ICMP4-ERQ-In* -ErrorAction SilentlyContinue | Enable-NetFirewallRule"
   }

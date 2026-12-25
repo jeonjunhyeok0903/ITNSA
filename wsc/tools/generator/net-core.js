@@ -58,22 +58,25 @@
     const bad = [], phys = /^(GigabitEthernet|Management)/;
     for (const d of devs) {
       const ports = new Set(links.flatMap(l => [l[0] === d ? full(l[1]) : '', l[2] === d ? full(l[3]) : ''])), ips = new Map(addrs.filter(a => a[0] === d).map(a => [full(a[1]).toLowerCase(), a[2]]));
-      let cur = [];
+      let cur = [], pend = null; // 선이 없는 포트라도 access VLAN만 넣는 것은 괜찮다(과제의 VLAN 표가 빈 포트까지 정한다)
+      const flush = () => { if (pend) bad.push(pend); pend = null; };
       for (const raw of text.split('\n')) {
         const l = raw.replace(/\s*!.*$/, ''), m = /^\s*interface\s+(range\s+)?(.+?)\s*$/i.exec(l);
         if (m) {
-          cur = [];
+          flush(); cur = [];
           for (const part of m[1] ? m[2].split(/\s*,\s*/) : [m[2]]) {
             const r = /^([A-Za-z]+)\s*([\d/]*?)(\d+)\s*-\s*(?:[A-Za-z]+\s*[\d/]*?)?(\d+)$/.exec(part);
             if (m[1] && r) for (let i = +r[3]; i <= +r[4]; i++) cur.push(full(r[1] + r[2] + i)); else cur.push(full(part.replace(/^([A-Za-z-]+)\s+(?=\d)/, '$1')));
           }
           const p = cur.filter(x => phys.test(x)).map(x => x.replace(/\.\d+$/, ''));
-          if (p.length && !p.some(x => ports.has(x)) && !p.every(x => /^Management/.test(x))) bad.push({ dev: d, v: `${d} ${short(p[0])} — 배선표에 없는 포트` });
+          if (p.length && !p.some(x => ports.has(x)) && !p.every(x => /^Management/.test(x))) pend = { dev: d, v: `${d} ${short(p[0])} — 배선표에 없는 포트` };
           continue;
         }
+        if (/^\s+switchport access vlan \d/.test(l)) pend = null;
         const a = /^\s+ip address (\d+(?:\.\d+){3}) \d/.exec(l), want = a && cur.length === 1 && ips.get(cur[0].toLowerCase());
         if (want && want.some(x => /^\d+\./.test(x)) && !want.some(x => x.split('/')[0] === a[1])) bad.push({ dev: d, v: `${d} ${short(cur[0])} ${a[1]} — 주소표는 ${want.join(', ')}` });
       }
+      flush();
     }
     return bad;
   }
