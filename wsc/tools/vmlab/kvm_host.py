@@ -281,6 +281,21 @@ def cmd_revert():
     say("✓ '풀이 시작'으로 되돌림 %d대" % len(JOB['hosts']))
 
 
+# 부팅마다 리눅스가 디스크 이름(sda·sdb)을 바꿔 잡을 수 있다(SCSI 비동기 검색) → 답안·채점의 이름(시스템 = sda, 추가 = sdb…)을 지금 이름으로
+SDX = re.compile(r'\bsd[a-z](?=\d*\b)')
+
+
+def disk_names(d, text):
+    if not SDX.search(text): return {}
+    rows = [l.split() for l in sh(d, 'lsblk -dno NAME,SERIAL')[1].split('\n') if 'drive-scsi' in l]
+    rows.sort(key=lambda r: r[1])  # 직렬 번호 = 붙인 순서(시스템 디스크가 먼저)
+    return {'sd' + chr(97 + i): r[0] for i, r in enumerate(rows) if r[0] != 'sd' + chr(97 + i)}
+
+
+def rename(text, names):
+    return SDX.sub(lambda m: names.get(m.group(0), m.group(0)), text) if names else text
+
+
 # ── apply: 모범답안 단계 ──
 # scp·ssh가 사람에게 묻는 것(처음 접속 yes, 암호)에 과제 공통 암호로 답한다 — 모범답안 명령은 그대로
 ASKPASS = '#!/bin/sh\ncase "$1" in *yes/no*) echo yes;; *) echo %s;; esac\n'
@@ -321,6 +336,7 @@ def cmd_apply():
                 sh(d, 'for f in /etc/systemd/network/10-ens*.link; do grep -qi %s "$f" && rm -f "$f"; done; true' % mm)
         if t == 'file':  # 답안의 '<fw.key 내용>' 자리는 사람이 키 파일 내용을 붙여 넣음 — 랩은 그 장비의 파일을 읽어 넣음
             s['text'] = re.sub(r'<([\w.-]+\.(?:key|pub)) 내용>', lambda m: sh(d, 'cat "$(find /etc /root -name %s | head -1)"' % q(m.group(1)))[1].strip(), s['text'])
+        if t in ('sh', 'file'): s['text'] = rename(s['text'], disk_names(d, s['text']))
         if t == 'file':
             c, o = sh(d, 'mkdir -p "$(dirname %s)" && touch %s' % (q(s['path']), q(s['path']))); put(d, s['path'], s['text']); what = '파일 ' + s['path']
         elif t == 'reboot': c, o = reboot(d); what = '재부팅'
@@ -343,8 +359,9 @@ def cmd_grade():
     for p in JOB['parts']:
         if not look(p['dev'] or ''): out.append(None); continue
         s = ['export LANG=C.UTF-8 HOME=/root PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', 'cd /root']
-        for c in p['cmds']: s += ["printf '%s\\n' " + q('$ ' + c), 'timeout %d bash -c %s </dev/null 2>&1' % (p['tmo'], q(c)), 'echo']
-        out.append(sh(need(p['dev']), '\n'.join(s) + '\n', p['tmo'] * len(p['cmds']) + 20)[1])
+        names = disk_names(need(p['dev']), '\n'.join(p['cmds']))
+        for c in p['cmds']: s += ["printf '%s\\n' " + q('$ ' + c), 'timeout %d bash -c %s </dev/null 2>&1' % (p['tmo'], q(rename(c, names))), 'echo']
+        out.append(rename(sh(need(p['dev']), '\n'.join(s) + '\n', p['tmo'] * len(p['cmds']) + 20)[1], {v: k for k, v in names.items()}))
     result({'out': out})
 
 
