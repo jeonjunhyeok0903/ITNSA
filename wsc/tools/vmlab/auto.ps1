@@ -58,10 +58,13 @@ function AutoSay([string]$m) { $report.Add("[자동] $m"); Write-Host "    $m" }
 $autoBl = @{}
 function AutoBootKey($h) {
   $v = AutoVmx $h; $cli = Join-Path (Split-Path $vmrun) 'vmcli.exe'; if (-not $autoBl[$h.name] -or -not (Test-Path $cli)) { return }
-  $on = AutoRunning $h; if ($on -and (GuestOp $h @('fileExistsInGuest', $v, 'C:\Windows\System32\cmd.exe')) -match 'file exists') { return }
-  AutoSay "$($h.name) 부팅 암호 화면 — 암호를 넣음"; if (-not $on) { & $vmrun -T ws start $v nogui 2>&1 | Out-Null; Start-Sleep 13 }
-  & $cli $v MKS sendKeySequence $cfg.accounts.windows.password 2>&1 | Out-Null; Start-Sleep 1; & $cli $v MKS sendKeyEvent 2621447 0 2>&1 | Out-Null   # 2621447 = Enter(0x28 * 65536 + 7)
-  Start-Sleep 20; AutoNics $h
+  for ($n = 0; $n -lt 3; $n++) {
+    if ((AutoRunning $h) -and (GuestOp $h @('fileExistsInGuest', $v, 'C:\Windows\System32\cmd.exe')) -match 'file exists') { return }
+    # 묻는 사이에 1분이 지나 꺼질 수 있다 → 켜져 있는지는 여기서 다시 본다
+    AutoSay "$($h.name) 부팅 암호 화면 — 암호를 넣음"; if (-not (AutoRunning $h)) { & $vmrun -T ws start $v nogui 2>&1 | Out-Null; Start-Sleep 14 }
+    & $cli $v MKS sendKeySequence $cfg.accounts.windows.password 2>&1 | Out-Null; Start-Sleep 1; & $cli $v MKS sendKeyEvent 2621447 0 2>&1 | Out-Null   # 2621447 = Enter(0x28 * 65536 + 7)
+    Start-Sleep 45; AutoNics $h
+  }
 }
 function AutoRunning($h) { $l = (& $vmrun -T ws list 2>&1 | Out-String); return $l -match [regex]::Escape((AutoVmx $h).Replace('/', '\')) }
 # 게스트가 명령을 받을 때까지 (Server Core에는 explorer.exe가 없으므로 어디에나 있는 cmd.exe로 본다)
@@ -130,8 +133,8 @@ function AutoLogon($b, $h, $undo) {
 
 New-Item -ItemType Directory -Force `$dir | Out-Null; icacls `$dir /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 Remove-Item "`$dir\user.*" -Force -ErrorAction Ignore
-# 부팅 암호를 거는 과제(BitLocker): 다시 켜면 암호 화면에서 멈췄다가 꺼진다 → 이번 한 번만 묻지 않게 하고, 켜지면 저절로 다시 보호된다
-if ((Get-Command Suspend-BitLocker -ErrorAction Ignore) -and @((Get-BitLockerVolume C: -ErrorAction Ignore).KeyProtector).Count) { Resume-BitLocker C: -ErrorAction Ignore | Out-Null; Suspend-BitLocker C: -RebootCount 1 | Out-Null; 'BL=1' }
+# 부팅 암호를 거는 과제(BitLocker): 다시 켜면 암호 화면에서 멈췄다가 꺼진다 → 되돌리는 재부팅까지 묻지 않게 멈춰 두고(횟수 1은 두 번째 재부팅에서 걸렸다), 다 끝나면 다시 보호한다. 이미 멈춰 있으면 채점 줄이 한 것이라 건드리지 않는다
+if (Get-Command Suspend-BitLocker -ErrorAction Ignore) { `$bv = Get-BitLockerVolume C: -ErrorAction Ignore; if (@(`$bv.KeyProtector).Count) { 'BL=1'; if ("`$(`$bv.ProtectionStatus)" -eq 'On') { Suspend-BitLocker C: -RebootCount 0 | Out-Null; 'BLKEEP=1' } } }
 if ((Get-CimInstance Win32_ComputerSystem).PartOfDomain) { cmd /c 'echo n | gpupdate /target:computer /force /wait:60' | Out-Null }   # 새 정책(로그온 배너)이 다시 켤 때 처음 들어와 자동 로그온을 막지 않게 먼저 받아 둔다
 if (-not (Test-Path "`$dir\keep.xml")) { @(`$vals | ForEach-Object { `$k = `$_[0]; `$n = `$_[1]; `$p = Get-ItemProperty `$k -Name `$n -ErrorAction Ignore; [pscustomobject]@{ k = `$k; n = `$n; has = [bool]`$p; v = `$(if (`$p) { `$p.`$n }); t = `$(if (`$p) { "`$((Get-Item `$k).GetValueKind(`$n))" }) } }) | Export-Clixml "`$dir\keep.xml" }
 if (-not (Test-Path `$oo)) { New-Item `$oo -Force | Out-Null }; if (-not (Test-Path `$nw)) { New-Item `$nw -Force | Out-Null }
@@ -147,7 +150,7 @@ Register-ScheduledTask wsc-auto -Force -Trigger `$tr -Principal (New-ScheduledTa
 "@ + "`r`n" + $autoSvcAsk
   if (-not (AutoWait $h)) { return $null }
   if (-not $undo.logon.Contains($h.name)) { $undo.logon[$h.name] = $h }
-  $go = { $q = AutoRaw $h $prep; if ($q -notmatch 'PREP=OK') { return $false }; if ($q -match 'BL=1') { $autoBl[$h.name] = $true }; AutoSvcKeep $h $q; GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\ProgramData\wsc-auto\user.ps1') | Out-Null; GuestOp $h @('runProgramInGuest', $v, '-noWait', 'C:\Windows\System32\shutdown.exe', '/r', '/f', '/t', '3') | Out-Null; $true }
+  $go = { $q = AutoRaw $h $prep; if ($q -notmatch 'PREP=OK') { return $false }; if ($q -match 'BL=1') { $autoBl[$h.name] = $true }; if ($q -match 'BLKEEP=1') { $undo.bl[$h.name] = $h }; AutoSvcKeep $h $q; GuestOp $h @('copyFileFromHostToGuest', $v, $f, 'C:\ProgramData\wsc-auto\user.ps1') | Out-Null; GuestOp $h @('runProgramInGuest', $v, '-noWait', 'C:\Windows\System32\shutdown.exe', '/r', '/f', '/t', '3') | Out-Null; $true }
   if (-not (& $go)) { Remove-Item $f -ErrorAction Ignore; return $null }
   Start-Sleep 40; AutoBootKey $h; $t0 = Get-Date; $max = 600 + $b.tmo * $b.cmds.Count; $ok = $false; $nic = $false; $again = $false
   while (((Get-Date) - $t0).TotalSeconds -lt $max) { if ((GuestOp $h @('fileExistsInGuest', $v, 'C:\ProgramData\wsc-auto\user.done')) -match 'file exists') { $ok = $true; break }; if (-not $nic) { AutoNics $h; $nic = $true }
@@ -165,7 +168,6 @@ $autoUnlogon = $autoKeep + @'
 if (Test-Path "$dir\keep.xml") { foreach ($x in @(Import-Clixml "$dir\keep.xml")) { if ($x.has) { Set-ItemProperty $x.k $x.n $x.v -Type $x.t } else { Remove-ItemProperty $x.k $x.n -ErrorAction Ignore } } }
 Unregister-ScheduledTask wsc-auto -Confirm:$false -ErrorAction Ignore
 Remove-Item $dir -Recurse -Force -ErrorAction Ignore
-if ((Get-Command Suspend-BitLocker -ErrorAction Ignore) -and @((Get-BitLockerVolume C: -ErrorAction Ignore).KeyProtector).Count) { Resume-BitLocker C: -ErrorAction Ignore | Out-Null; Suspend-BitLocker C: -RebootCount 1 | Out-Null }   # 되돌리는 재부팅도 암호 화면에 걸리지 않게(2018-2 AE-CLIENT, 랩 618)
 'UNDO=OK'
 '@
 # 그 사용자의 자격 증명으로 실행(화면 로그온 없음 — 공유 권한처럼 프로필이 필요 없는 확인)
@@ -182,7 +184,7 @@ function AutoAs($b, $h) {
 
 # 한 번호의 자동 줄 → @{ rs = @(@{r;miss}…); left = '사람이 볼 것' }
 function RunAuto($no, [string[]]$lines) {
-  $a = ParseAuto $lines; $rs = @(); $undo = @{ off = [ordered]@{}; net = [ordered]@{}; logon = [ordered]@{} }; $n = 0
+  $a = ParseAuto $lines; $rs = @(); $undo = @{ off = [ordered]@{}; net = [ordered]@{}; logon = [ordered]@{}; bl = [ordered]@{} }; $n = 0
   $report.Add(''); $report.Add("===== $($no)번 · 자동 확인 ====="); Write-Host "$($no)번 자동 확인"
   if ($a.bad.Count) { AutoSay ("읽을 수 없는 줄: " + ($a.bad -join ' | ')); return @{ rs = @(@{ r = '수동'; miss = @('자동 줄을 읽지 못함') }); left = $a.left } }
   $fail = {
@@ -241,6 +243,7 @@ function RunAuto($no, [string[]]$lines) {
     if (-not $undo.net.Contains($d)) { GuestOp $h @('runProgramInGuest', (AutoVmx $h), '-noWait', 'C:\Windows\System32\shutdown.exe', '/r', '/f', '/t', '3') | Out-Null; Start-Sleep 40; AutoBootKey $h; AutoNics $h; AutoWait $h | Out-Null; AutoSvcWait $h }
   }
   foreach ($d in @($undo.net.Keys)) { $h = $undo.net[$d]; AutoSay "$d 망 되돌리기"; if (-not (AutoNet $h $(if ($h.nics[0].vnet) { $h.nics[0].vnet } else { $h.nics[0].segment }))) { AutoSay "$d 망을 되돌리지 못함" } }
+  foreach ($d in @($undo.bl.Keys)) { if ((AutoRaw $undo.bl[$d] "Resume-BitLocker C: | Out-Null; 'BLP=' + (Get-BitLockerVolume C:).ProtectionStatus") -notmatch 'BLP=On') { AutoSay "$d BitLocker 보호를 다시 켜지 못함 — Resume-BitLocker C:를 직접 칠 것" } }
   $script:autoStop = $false
   foreach ($b in @($a.blocks | Where-Object { $_.post })) { & $step $b $false | Out-Null }
   if (-not $rs.Count) { $rs = @(@{ r = '수동'; miss = @('자동 줄에 판정식이 없음') }) }
