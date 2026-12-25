@@ -477,7 +477,7 @@
   function backboneConfig(z, sec) {
     const { gw, ip, routes, k } = z, ios = sec === 3 && !/^(server|client)$/.test(gw.role);
     const what = `INTERNET 구간 ${ip}/24${routes.length ? ', 경로 ' + routes.length + '개' : ''}`;
-    const L = sec === 1 ? [`#### ${gw.name}`, '', `**${what}**`] : [`**${gw.name}** — ${what}`, '']; // 1과제는 장비 제목이어야 랩 도구가 그 장비에서 실행
+    const L = [`#### ${gw.name}`, '', `**${what}**`, ...(sec === 1 ? [] : [''])]; // 장비 제목이어야 랩 도구가 그 장비에서 실행한다(굵은 글씨면 '장비가 지정되지 않은 블록'으로 건너뜀 — 랩 2026-12-25)
     if (ios && gw.role === 'firewall') { // ASA
       const ifn = `GigabitEthernet0/${k}`;
       L.push('```', `interface ${ifn}`, ' nameif internet', ' security-level 0', ` ip address ${ip} 255.255.255.0`, ' no shutdown', ...routes.map(r => `route internet ${r.net.split('/')[0]} ${maskOf(+r.net.split('/')[1])} ${r.via}`), '```');
