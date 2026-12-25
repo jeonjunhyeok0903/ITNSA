@@ -351,6 +351,8 @@ function apply() {
     if (asa) asaSync(dev);
     let out = signOut + (go.length ? tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']) : '');
     if (asa && SYNC.test(out) && !go.some(l => /^failover$/.test(l.trim()))) { spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); asaSync(dev); out = tel(mg[dev], ['conf t', ...go.map(l => paste(l, dev)), 'end']); }
+    // 인증 기관을 만들자마자 켜면 "Certificate server is busy, initial 'no shut' event unable to be processed, try again later"가 나올 때가 있다(2026-12-25 랩 N2) → 사람처럼 잠깐 뒤 다시
+    { const BUSY = /Certificate server is busy[^\n]*/, ca = go.find(l => /^crypto pki server \S+$/.test(l.trim())); for (let n = 0; ca && n < 8 && BUSY.test(out); n++) { spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); out = out.replace(BUSY, '(인증 기관이 바빠 15초 뒤 다시)') + tel(mg[dev], ['conf t', ca, paste('no shutdown', dev), 'end']); } if (BUSY.test(out)) out += '\n% Failed: 인증 기관이 2분이 지나도 바쁨'; }
     const en = go.map(l => /^crypto (?:pki|ca) enroll\s+(\S+)/i.exec(l)).filter(Boolean).pop();
     if (en && keep.manual[dev + '|' + en[1]]) {
       const c = REQ.exec(out), b = !c && /(?:^|\n)((?:[A-Za-z0-9+/=]{40,}\s*\n)+[A-Za-z0-9+/=]*)/.exec(out.slice(Math.max(0, out.search(/Certificate Request (?:follows|to terminal)/i))));

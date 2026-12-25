@@ -117,7 +117,9 @@ const hosts = rows.map(r => {
     if (/WIN/i.test(r.device) && client) tpl = 'win-client';
     else tpl = client || /GUI/i.test(r.note) ? 'debian-gui' : 'debian-cli';
   }
-  return { name: r.device, role, template: tpl, ip4: r.ip4, ip6: r.ip6, dhcp: !!r.dhcp || (client && !r.ip4.length), services: r.services.replace(/\s+/g, ' ').trim(), note: r.note, disks: /디스크/.test(r.note) ? +(/디스크\s*(\d+)\s*개/.exec(r.note) || [0, 1])[1] : 0 };
+  return { name: r.device, role, template: tpl, ip4: r.ip4, ip6: r.ip6, dhcp: !!r.dhcp || (client && !r.ip4.length), services: r.services.replace(/\s+/g, ' ').trim(), note: r.note, disks: /디스크/.test(r.note) ? +(/디스크\s*(\d+)\s*개/.exec(r.note) || [0, 1])[1] : 0,
+    // 구성표 Note의 크기: "10GB 디스크 4개 추가" · "추가 디스크 3개(각 10GB)" — 놓치면 기본 4GB로 붙어 저장소 풀이 안 만들어진다(2022-2 vSRV, 랩 933)
+    ...((g => g ? { diskGB: +(g[1] || g[2]) } : {})(/디스크\s*\d+\s*개\s*\((?:각\s*)?(\d+)\s*GB|(\d+)\s*GB\s*(?:의\s*)?(?:하드\s*)?디스크/.exec(r.note || ''))) };
 });
 // 과제지 장비 절(### X. host…)에 "디스크를 디바이스에 추가"가 있으면 빈 디스크 1개(백업 등)
 // (PDF는 pdftotext 줄 "E. mail.worldskills.org" 가 장비 절 머리)

@@ -45,7 +45,7 @@ function judge(pt, out) {
   if (!pt.cmds.length || out === null) return { r: '수동', miss: [] };
   if (!pt.expect.length) return { r: '-', miss: [] };
   const body = out.replace(/\r/g, '').split('\n').filter(l => !l.startsWith('$ ')).join('\n'); // 명령 메아리 줄은 빼고
-  const miss = pt.expect.filter(e => !new RegExp(e, 'im').test(body));
+  const seen = {}, miss = pt.expect.filter(e => (body.match(new RegExp(e, 'gim')) || []).length < (seen[e] = (seen[e] || 0) + 1));   // 같은 기대가 k번 적혀 있으면 k번 나와야 맞다(grade.ps1과 같음)
   return { r: miss.length ? 'X' : 'O', miss };
 }
 // 장비 찾기: 이름이 그대로 같은 것 → 없으면 첫 마디(fw ↔ fw.skill39.net)가 같은 것이 한 대일 때만. 두 대면(fw.skill39.net·fw.worldskills.org, SERVER·SERVER.KVM) 못 찾은 것으로 둔다

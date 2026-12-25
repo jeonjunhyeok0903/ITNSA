@@ -2,7 +2,7 @@
 
 2027 전국기능경기대회 IT네트워크시스템 과제를 만들고, 연습하고, 채점하는 도구입니다.
 
-- 과제·채점 규칙: `CLAUDE.md`
+- 과제·채점 규칙: `CLAUDE.md` (이유·이력·수치는 `tools/GENERATOR_NOTES.md`, 풀이 랩은 `tools/vmlab/LAB_NOTES.md`)
 - 같이 작업하는 법(브랜치·PR·확인 명령): `CONTRIBUTING.md`
 - 이어받을 때 지금 상태·다음 할 일: `인수인계.md`
 

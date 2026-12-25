@@ -48,11 +48,13 @@ foreach ($e in @($Run | ForEach-Object { $_ -split ',' } | Where-Object { $_ }))
 }
 function Keys([byte]$k) { foreach ($x in @(0x5B, 0), @($k, 0), @($k, 2), @(0x5B, 2)) { [Wsc.Ui]::keybd_event($x[0], 0, $x[1], [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 } }
 if ($WinR) {
+  for ($try = 1; $try -le 3; $try++) {   # 처음 로그온해 화면이 덜 떴으면 키 입력이 안 먹는다(2026-12-25 랩 506) → "알 수 없음"이면 15초 뒤 다시
   $had = @(Wins | ForEach-Object h); $script:t0 = Get-Date; Keys 0x52; $o = Look 'WINR' $had ''
   if ($o -match '뜨지 않음') {   # 정책(시작 메뉴에서 실행 메뉴 제거)이 있으면 탐색기가 Win + R을 아예 받지 않는다 → 키 입력 자체는 되는지 Win + E로 본다
     $had = @(Wins | ForEach-Object h); Keys 0x45
     $o = if ((Look 'WINE' $had '') -match '실행됨') { 'WINR=막힘 (눌러도 실행 창이 안 뜸, Win + E는 열림)' } else { 'WINR=알 수 없음 (키 입력이 안 됨)' }
   }
+  if ($o -notmatch '알 수 없음') { break }; Start-Sleep 15 }
   $o
 }
 if ($WorkFolders) {
