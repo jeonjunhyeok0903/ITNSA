@@ -6,9 +6,9 @@
 //   PR #1 병합 뒤 복합 과제 상 seed 1의 모범답안을 VMware VM 5대(NS1·NS2·CA·WEB·CLI)에서 채점해 37/37·26/26점(팀 보고 — 저장소에 실행 기록 없음, 인증서를 옮긴 방법도 기록 없음). 다른 난이도·seed는 VM 랩 기록 없음, Docker 미실행
 // 브라우저(생성기 화면)와 Node 둘 다에서 읽히는 모양(UMD): Node = module.exports, 화면 = window.WSCCompose
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./blocks-core'), { dns: require('./blocks/dns'), pki: require('./blocks/pki'), web: require('./blocks/web') });
-  else root.WSCCompose = factory(root.WSCBlocksCore, root.WSCBlocks);
-})(typeof self !== 'undefined' ? self : this, function (BC, BK) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./blocks-core'), { dns: require('./blocks/dns'), pki: require('./blocks/pki'), web: require('./blocks/web') }, require('./cmd-help'));
+  else root.WSCCompose = factory(root.WSCBlocksCore, root.WSCBlocks, root.WSCCmdHelp);
+})(typeof self !== 'undefined' ? self : this, function (BC, BK, CH) {
 'use strict';
 const ORDER = [{ k: 'dns', ga: '가', name: 'DNS' }, { k: 'pki', ga: '나', name: '인증기관(PKI)' }, { k: 'web', ga: '다', name: '웹' }];
 const DEV_ORDER = ['NS1', 'NS2', 'CA', 'WEB', 'CLI'];
@@ -107,7 +107,7 @@ function render(levelName, seed, override, rng) {
       grade.push(`| ${n} | ${s.svcName} | ${c.title} | ${c.host} | \`${cell(c.cmds.join(' ; '))}\` | \`${cell(c.expect.join('  &  '))}\` | ${deps[n] ? depText(n) : '—'} | ${c.pts} |`);
     });
     const dl = s.nums.filter(n => deps[n]).map(n => `${n}번 ← ${depText(n)}번`);
-    answer.push(`## ${s.label}. ${s.svcName} — ${s.title}  ${s.nums.map(n => `[${n}]`).join(' ')}`, '', ...(dl.length ? [`> 의존: ${dl.join(', ')} (앞 서비스 항목이 틀리면 이 항목도 틀릴 수 있음)`, ''] : []), ...s.answer().flatMap(x => [x, '']));
+    answer.push(`## ${s.label}. ${s.svcName} — ${s.title}  ${s.nums.map(n => `[${n}]`).join(' ')}`, '', ...(dl.length ? [`> 의존: ${dl.join(', ')} (앞 서비스 항목이 틀리면 이 항목도 틀릴 수 있음)`, ''] : []), ...(body => [...body.flatMap(x => [x, '']), ...CH.notes(body.join('\n'), s.checks.map((c, j) => ({ no: s.nums[j], title: c.title, parts: [{ dev: c.host, cmds: c.cmds, expect: c.expect }] })))])(s.answer()));
   }
   task.push('## 3. 부록', '', '### 가. 시스템 구성표', '', '<table><thead><tr><th>Device</th><th>IP Address</th><th>Services</th><th>Note</th></tr></thead><tbody>',
     ...devices.map(d => `<tr><td>${d.name}</td><td>${d.ip}/24</td><td>${svcOf(d.name, built)}</td><td></td></tr>`), '</tbody></table>', '');

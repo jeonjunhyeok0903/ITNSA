@@ -261,6 +261,8 @@
     if (!R || text == null) return text;
     if (R.spec) text = remapSpec(R, task, String(text));
     return String(text)
+      // 끝자리를 글자로 적은 주소(10.0.255.x · 172.16.x)와 주소로 지은 파일 이름(10.1.10.zone)
+      .replace(/(?<![\d.])(\d{1,3})\.(\d{1,3})\.(?=(?:\d{1,3}\.)?(?:[xX]\b|zone\b))/g, (m, a, b) => { const ng = R.map[`${task}|${+a}.${+b}`]; return ng ? `${ng}.` : m; })
       .replace(ARPA, (m, x, y, z) => {
         if (z != null) { const ng = R.map[`${task}|${+z}.${+y}`]; if (!ng) return m; const [na, nb] = ng.split('.'); return `${x}.${nb}.${na}.in-addr.arpa`; }
         const ng = R.map[`${task}|${+y}.${+x}`]; if (!ng) return m; const [na, nb] = ng.split('.'); return `${nb}.${na}.in-addr.arpa`;
@@ -584,9 +586,11 @@
     const bfs = r => { seen.add(r); r.kids = []; const q = [r]; while (q.length) { const n = q.shift(); for (const [m, net] of n.adj.slice().sort((a, b) => (a[0].kind === 'zone') - (b[0].kind === 'zone'))) if (!seen.has(m)) { seen.add(m); m.kids = []; m.pnet = net; n.kids.push(m); treeE.add(n.id + '|' + m.id + '|' + net); q.push(m); } } roots.push(r); };
     if (all.length) bfs(pick());
     for (const n of all) if (!seen.has(n)) bfs(n);
+    // 글자 폭 어림(한글 1em, 영문 대문자·숫자 0.68em, 나머지 0.56em — 굵은 글씨 기준)
+    const textW = (t, fs) => [...String(t)].reduce((a, ch) => a + (/[ㄱ-힣]/.test(ch) ? 1 : /[A-Z0-9_]/.test(ch) ? 0.68 : 0.56), 0) * fs;
     // 크기
     const size = n => {
-      if (n.kind === 'zone') { const c = Math.min(4, n.ends.length), r = Math.ceil(n.ends.length / 4); return [Math.max(170, c * 92 + 26), r * 98 + 40]; }
+      if (n.kind === 'zone') { const c = Math.min(4, n.ends.length), r = Math.ceil(n.ends.length / 4); return [Math.max(170, c * 92 + 26, textW(`${n.label} - ${shortNet(n.s.net)}`, 14) + 24), r * 98 + 40]; }
       if (n.kind === 'cloud') return [150, 70];
       if (n.kind === 'junc') return [70, 40];
       return [96, 78];
@@ -664,8 +668,8 @@
       const D = detour(a, b, [x1, y1], [x2, y2]);
       if (D) {
         out.push(`<polyline points="${D.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="#8c8c8c" stroke-width="2"/>`);
-        for (const [n, p, q] of [[a, D[0], D[1]], [b, D[D.length - 1], D[D.length - 2]]]) { const k = n.kind === 'dev' && ifNo(n.h, net); if (k) badges.push([p[0], p[1] + Math.sign(q[1] - p[1]) * 34, k]); }
-        if (a.kind === 'dev' && b.kind === 'dev' && net) { const i = D.length >> 1, p = D[i - 1], q = D[i]; labels.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, net, Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1])]); }
+        for (const [n, p, q] of [[a, D[0], D[1]], [b, D[D.length - 1], D[D.length - 2]]]) { const k = n.kind === 'dev' && ifNo(n.h, net); if (k) badges.push({ x: p[0], y: p[1], ux: 0, uy: Math.sign(q[1] - p[1]) || 1, d: 34, max: Math.max(34, Math.abs(q[1] - p[1]) - 4), k }); }
+        if (a.kind === 'dev' && b.kind === 'dev' && net) { const i = D.length >> 1, p = D[i - 1], q = D[i]; labels.push({ p, q, net }); }
         continue;
       }
       out.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#8c8c8c" stroke-width="2"/>`);
@@ -674,9 +678,26 @@
         if (n.kind !== 'dev') continue;
         const k = ifNo(n.h, net); if (!k) continue;
         const d = Math.min(34, len / 2.4);
-        badges.push([sx + (x2 - x1) / len * d * dir, sy + (y2 - y1) / len * d * dir, k]);
+        badges.push({ x: sx, y: sy, ux: (x2 - x1) / len * dir, uy: (y2 - y1) / len * dir, d, max: len * (a.kind === 'dev' && b.kind === 'dev' ? 0.46 : 0.85), k });
       }
-      if (a.kind === 'dev' && b.kind === 'dev' && net) labels.push([(x1 + x2) / 2, (y1 + y2) / 2, net, Math.abs(x2 - x1) > Math.abs(y2 - y1)]);
+      if (a.kind === 'dev' && b.kind === 'dev' && net) labels.push({ p: [x1, y1], q: [x2, y2], net });
+    }
+    // 글자·번호가 겹치지 않는 자리 고르기: 이미 놓인 것(taken)과 상자를 피한다
+    const taken = [...N.values()].map(n => n.kind === 'zone' ? [n.x - n.w0 / 2 - 2, n.y - n.h0 / 2 - 2, n.x + n.w0 / 2 + 2, n.y + n.h0 / 2 + 2] : n.kind === 'cloud' ? [n.x - 66, n.y - 34, n.x + 66, n.y + 20] : [n.x - 27, n.y - 25, n.x + 27, n.y + 25]);
+    const area = b => taken.reduce((a, t) => a + Math.max(0, Math.min(b[2], t[2]) - Math.max(b[0], t[0])) * Math.max(0, Math.min(b[3], t[3]) - Math.max(b[1], t[1])), 0) + (b[0] < 2 || b[2] > W - 2 || b[1] < 2 || b[3] > H - 2 ? 4000 : 0);
+    const onLine = b => drawn.reduce((a, [p, q]) => a + (hits(p, q, b) ? 1 : 0), 0);
+    const put = list => { let best = null, bs = Infinity; for (const [v, b, cost] of list) { const s = area(b) * 10 + cost; if (s < bs) { bs = s; best = [v, b]; } if (s <= cost && !cost) break; } taken.push(best[1]); return best[0]; };
+    const names = new Map();
+    for (const n of [...N.values()].filter(x => x.kind === 'dev')) {
+      const w = textW(n.h.name, 13.5) + 4, side = (sx, dy) => [[n.x + sx * 31, n.y + dy, sx > 0 ? 'start' : 'end'], sx > 0 ? [n.x + 29, n.y + dy - 12, n.x + 29 + w, n.y + dy + 4] : [n.x - 29 - w, n.y + dy - 12, n.x - 29, n.y + dy + 4]];
+      const mid = dy => [[n.x, n.y + dy, 'middle'], [n.x - w / 2, n.y + dy - 12, n.x + w / 2, n.y + dy + 4]];
+      names.set(n, put([side(1, 5), side(-1, 5), side(1, 22), side(-1, 22), side(1, -14), side(-1, -14), mid(42), mid(-32)].map(([v, b], i) => [v, b, onLine(b) * 60 + i])));
+    }
+    for (const b of badges.slice().sort((x, y) => x.max - y.max)) { /* 옮길 자리가 적은 것부터 */ const cand = []; [b.d, b.d + 10, b.d + 20, b.d + 32, b.d + 44, b.d + 58, b.d + 74, b.d + 92, b.d - 6].forEach((d, i) => { if (!i || d <= b.max) for (const o of [0, 10, -10, 19, -19]) { const x = b.x + b.ux * d - b.uy * o, y = b.y + b.uy * d + b.ux * o; cand.push([[x, y], [x - 9.5, y - 9.5, x + 9.5, y + 9.5], i * 3 + Math.abs(o) * 2]); } }); const [x, y] = put(cand); b.cx = x; b.cy = y; }
+    for (const l of labels) {
+      const w = textW(l.net, 10.5) + 4, dx = l.q[0] - l.p[0], dy = l.q[1] - l.p[1], L = [];
+      [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8].forEach((t, i) => { const x = l.p[0] + dx * t, y = l.p[1] + dy * t; for (const [ax, ay, an] of Math.abs(dx) > Math.abs(dy) ? [[0, -7, 'middle'], [0, 15, 'middle'], [6, 4, 'start'], [-6, 4, 'end']] : [[7, 4, 'start'], [-7, 4, 'end'], [7, 16, 'start'], [-7, 16, 'end']]) { const X = x + ax, Y = y + ay, x0 = an === 'middle' ? X - w / 2 : an === 'start' ? X : X - w; const bx = [x0, Y - 10, x0 + w, Y + 3]; L.push([[X, Y, an], bx, i * 4 + Math.max(0, onLine(bx) - (an === 'middle' ? 0 : 1)) * 25]); } });
+      l.at = put(L);
     }
     for (const n of N.values()) {
       if (n.kind === 'zone') {
@@ -700,15 +721,12 @@
         out.push(`<text x="${n.x}" y="${n.y + 28}" font-size="11" text-anchor="middle" fill="#555">${esc(n.s.net)}</text>`);
       } else {
         out.push((ICON[n.h.role] || ICON.router)(n.x, n.y));
-        // 이름은 연결선(위·아래)과 번호 원을 피해 아이콘 옆에
-        const up = n.adj.some(([m]) => m.y < n.y - 5 && Math.abs(m.x - n.x) < 60), dn = n.adj.some(([m]) => m.y > n.y + 5 && Math.abs(m.x - n.x) < 60);
-        const score = sgn => n.adj.reduce((a, [m]) => a + (Math.sign(m.x - n.x) === sgn ? (Math.abs(m.y - n.y) < 60 ? 3 : 1) : 0), 0);
-        const right = score(1) <= score(-1);
-        out.push(`<text x="${right ? n.x + 31 : n.x - 31}" y="${n.y + (up && !dn ? 22 : dn && !up ? -14 : 5)}" font-size="13.5" font-weight="700" text-anchor="${right ? 'start' : 'end'}" fill="#333" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(n.h.name)}</text>`);
+        const [tx, ty, an] = names.get(n); // 연결선·번호·다른 상자를 피한 자리
+        out.push(`<text x="${tx}" y="${ty}" font-size="13.5" font-weight="700" text-anchor="${an}" fill="#333" paint-order="stroke" stroke="#fff" stroke-width="3">${esc(n.h.name)}</text>`);
       }
     }
-    for (const [x, y, net, hz] of labels) out.push(`<text x="${x}" y="${hz ? y - 6 : y}" dx="${hz ? 0 : 6}" font-size="10.5" text-anchor="${hz ? 'middle' : 'start'}" fill="#666">${esc(net)}</text>`);
-    for (const [x, y, k] of badges) out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#ffeb3b" stroke="#333" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 4.2).toFixed(1)}" font-size="11.5" font-weight="700" text-anchor="middle" fill="#222">${k}</text>`);
+    for (const { net, at: [x, y, an] } of labels) out.push(`<text x="${x.toFixed(1)}" y="${y.toFixed(1)}" font-size="10.5" text-anchor="${an}" fill="#555" paint-order="stroke" stroke="#fff" stroke-width="2.5">${esc(net)}</text>`);
+    for (const { cx: x, cy: y, k } of badges) out.push(`<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="9" fill="#ffeb3b" stroke="#333" stroke-width="1.2"/><text x="${x.toFixed(1)}" y="${(y + 4.2).toFixed(1)}" font-size="11.5" font-weight="700" text-anchor="middle" fill="#222">${k}</text>`);
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Math.ceil(W)} ${Math.ceil(H)}" width="100%" style="max-height:205mm;font-family:'HCR Dotum','함초롬돋움','Malgun Gothic',sans-serif">${out.join('')}</svg>`;
   }
   // 시스템 구성표(기출 2024형: Device | IP Address | Services | Note, 장비 칸은 세로 병합, 주소는 오른쪽 정렬)
@@ -1120,14 +1138,17 @@
     };
     const TODO = '(연결 구간 — 작성 필요)';
     // 연결표 과제: 본문의 "6장"(기출솔루션 절 번호)은 이 모범답안의 요구사항 번호로, 다른 기출솔루션 링크는 글로 바꾼다
-    const placed = {}, chap = (task, t) => !c.spec ? t : t.replace(/\[([^\]]*)\]\(\.\.\/(\d{4}-\d)\/[^)]*\)/g, (_, a, d) => `기출솔루션 ${a.includes(d) ? a : d + ' ' + a}`).replace(/(?<![\d-] ?)(?<!\d{4}-\d )\b(\d{1,2})장(?=[\s)(,·의에]|$)/g, (_, n) => `\u0001${task}|${n}\u0001`);
+    const placed = {}, chap = (task, t) => !c.spec ? t : t.replace(/\[([^\]]*)\]\(\.\.\/(\d{4}-\d)\/[^)]*\)/g, (_, a, d) => `기출솔루션 ${a.includes(d) ? a : d + ' ' + a}`).replace(/(?<![\d-] ?)(?<!\d{4}-\d )\b(\d{1,2})장(?=[\s)(,·의에을를이은는과와부보까로도대]|$)/g, (_, n) => `\u0001${task}|${n}\u0001`);
+    // 받는 사람에게는 기출솔루션 문서가 없다 → 이 답안에 안 실린 절은 번호가 아니라 제목으로 가리킨다
+    const goneSec = (t, n) => { if (+n === 0) return '시스템 구성표'; const s = ((SOL[t] || {}).secs || []).find(x => String(x.no) === String(n)); return s ? `"${rm(t, String(s.title).replace(/\s*[(\[].*$/, '').trim())}"(이 과제에는 없음)` : '이 과제에 없는 절'; };
     let todo = 0;
     const L = [];
-    L.push(`# 모범답안 (초안) — 2027 WSC 랜덤 조합 제${sec}과제 (seed ${res.seed})`, '');
-    L.push(`> 자동 생성 초안입니다. 요구사항마다 기출솔루션(\`기출솔루션/<연도-과제>/솔루션.md\`)의 해당 절을 가져와${sec === 4 ? ' 그대로 실었습니다(4과제는 .pka 자동채점 때문에 원본 값 유지).' : ' 장비 이름·도메인·계정·암호·IP 대역을 이 패키지 값으로 바꿨습니다.'}`);
-    L.push(`> 제목 끝 [n]은 이 패키지 채점기준표 번호입니다. "${TODO}" 표시와 ⚠ 메모는 직접 손봐야 하는 곳이며, 실검증(${sec === 3 ? 'CML' : sec === 4 ? 'Packet Tracer' : 'VMware'}) 전입니다.`, '');
+    const vn = c.spec ? c.spec.verify.filter(v => !v.ok) : null, checked = vn && !vn.length;
+    L.push(`# 모범답안${checked ? '' : ' (초안)'} — 2027 WSC 랜덤 조합 제${sec}과제 (seed ${res.seed})`, '');
+    L.push(`> 자동으로 만든 답안입니다. 요구사항마다 기출솔루션의 해당 절을 가져와${sec === 4 ? ' 그대로 실었습니다(4과제는 .pka 자동채점 때문에 원본 값 유지).' : ' 장비 이름·도메인·계정·암호·IP 대역을 이 패키지 값으로 바꿨습니다.'}`);
+    const headAt = L.push('') - 1; L.push('');
     L.push('| # | 요구사항 | 출처 | 솔루션 절 | 채점 번호 |', '|---|---|---|---|---|');
-    picks.forEach((p, i) => L.push(`| ${i + 1} | ${p.title} | ${p.task} | ${plan[i].hits.map(k => '§' + SOL[p.task].secs[k].no).join(' ') || '없음'}${plan[i].how === 'guess' ? ' (추정)' : ''} | ${nosOf(i).join(', ')} |`));
+    picks.forEach((p, i) => L.push(`| ${i + 1} | ${p.label || p.title} | ${p.task} | ${plan[i].hits.map(k => '§' + SOL[p.task].secs[k].no).join(' ') || '없음'}${plan[i].how === 'guess' ? ' (추정)' : ''} | ${nosOf(i).join(', ')} |`));
     L.push('');
     // 작업 순서 표는 아래 절을 다 쓴 뒤 여기에 끼운다(실제로 실린 절만)
     const orderAt = L.length, shown = {};
@@ -1135,6 +1156,7 @@
       if (sec === 1) L.push(`### 0-${++bn}. 기출 구역 연결 (${topo.backbone} INTERNET 구간) (기본 구성 뒤)`, '', `섞은 기출 구역마다 경계 장비 하나에 INTERNET 구간 주소(★)를 주고, 다른 구역 내부망으로 가는 정적 경로를 넣습니다.`, '');
       else L.push(`### 0-1-1. 기출 구역 연결 (${topo.backbone} INTERNET 구간)`, '', `섞은 기출 구역마다 경계 장비 하나에 INTERNET 구간 주소(★)를 주고, 다른 구역 내부망으로 가는 정적 경로를 넣습니다.`, '');
         for (const z of backboneZones(topo)) L.push(...backboneConfig(z, sec), '');
+        L.push(`- 이 장비의 경로 표(\`ip route\` · \`show ip route\`)에는 ${topo.backbone}과 위 경로가 더 나옵니다. 아래 절에 "다른 경로가 없어야 정답"이라고 적혀 있어도 이 줄은 맞는 것입니다.`);
         L.push('- 구역 안의 다른 라우터·서버가 상대 구역에 가야 하면 경계 장비를 기본 게이트웨이로 쓰거나, 그 구역 라우팅 프로토콜에 정적 경로를 재분배(`redistribute static`)합니다.', '- 방화벽 정책·NAT를 쓰는 구역은 상대 구역 대역을 허용하고 NAT 예외로 둡니다. 구역끼리 DNS를 조회해야 하면 조건부 전달자/forwarders를 추가합니다.', '');
     };
     // 0. 기본 구성
@@ -1165,8 +1187,16 @@
       const dns = d.static.dns && SPEC.cond(d.static.dns[0], ex.has) ? ` ipv4.dns ${d.static.dns[1]}` : '';
       return [`#### ${rm(t, h)}`, '', '```bash', "C=$(nmcli -g NAME,TYPE con show --active | awk -F: '/ethernet/{print $1; exit}')", rm(t, `nmcli con mod "$C" ipv4.method manual ipv4.addresses ${d.ip} ipv4.gateway ${d.static.gw}${dns}`), 'nmcli con up "$C"', 'sleep 3', '```', ''];
     }));
+    // 고정 주소로 바뀐 PC가 기출 표에는 "DHCP"로 적혀 있다 — 그 칸을 이 과제 값으로(주소·이름은 rm이 바꾼다)
+    const fixDhcp = (t, body) => { const F = fixed.filter(f => f[0] === t); return !F.length ? body : body.split('\n').map(l => {
+      if (!/^\|.*\|\s*DHCP\s*\|/.test(l)) return l;
+      const cells = l.split('|'), names = cells[1].split(/\s*[,/·]\s*/).map(x => x.replace(/[*`]|\(.*?\)/g, '').trim()).filter(Boolean), hit = names.map(n => F.find(f => f[1].toLowerCase() === n.toLowerCase()));
+      if (!hit.some(Boolean)) return l;
+      const val = g => hit.map((f, i) => (names.length > 1 ? names[i] + ' ' : '') + (f ? g(f[2]) : 'DHCP')).join(' · '); let k = 0;
+      return cells.map(x => x.trim() !== 'DHCP' ? x : ` ${val(k++ ? d => d.static.gw : d => d.ip)} `).join('|');
+    }).join('\n'); };
     basics.forEach(([t, list]) => list.forEach(([s]) => {
-      const txt = ownHost(t, prune(t, chap(t, rm(t, s.body))).text);
+      const txt = ownHost(t, prune(t, chap(t, rm(t, fixDhcp(t, s.body)))).text);
       placed[`${t}|${s.no}`] = '0. 기본 구성'; shown[`${t}|${s.no}`] = txt;
       L.push(`### 0-${++bn}. ${rm(t, s.title)} (출처 ${t} §${s.no})`, '', shiftHeads(txt, 2, head(t)), '');
       const mh = missingHosts(t, txt); if (mh.length) L.push(c.spec ? missNote(mh, txt) : `> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 줄은 빼세요.`, '');
@@ -1186,7 +1216,7 @@
     const owner = new Map();
     picks.forEach((p, i) => {
       const nn = nosOf(i);
-      L.push(`## ${i + 1}. ${p.title}${nn.length || !c.spec ? `  [${nn.join('] [')}]` : ''}`, '', `- 출처: ${p.task}${p.host ? ' / ' + rm(p.task, p.host) : ''} · 분류: ${p.cat}`, '');
+      L.push(`## ${i + 1}. ${p.label || p.title}${nn.length || !c.spec ? `  [${nn.join('] [')}]` : ''}`, '', `- 출처: ${p.task}${p.host ? ' / ' + rm(p.task, p.host) : ''} · 분류: ${p.cat}`, '');
       for (const a of c.answers || []) if (a.id === p.id) L.push(`> **이 조합에서 달라지는 점**: ${rm(p.task, a.text)}`, '');
       const pl = plan[i];
       if (!pl.hits.length && mapped[i] && mapped[i].length && mapped[i].every(it => it.extra)) {
@@ -1199,8 +1229,8 @@
       if (pl.how === 'guess') L.push('> ⚠ 원본 채점 번호로 연결되지 않아 제목·분류로 고른 절입니다 — 맞는 내용인지 확인하세요.', '');
       for (const k of pl.hits) {
         const key = p.task + '|' + k, s = SOL[p.task].secs[k];
-        if (owner.has(key)) { const j = owner.get(key); L.push(`- → ${j + 1}번(${picks[j].title})에서 함께 설정합니다 (${p.task} §${s.no}).`, ''); continue; }
-        owner.set(key, i); if (!s.basic || !c.spec) placed[`${p.task}|${s.no}`] = `${i + 1}번(${p.title})`;
+        if (owner.has(key)) { const j = owner.get(key); L.push(`- → ${j + 1}번(${picks[j].label || picks[j].title})에서 함께 설정합니다 (${p.task} §${s.no}).`, ''); continue; }
+        owner.set(key, i); if (!s.basic || !c.spec) placed[`${p.task}|${s.no}`] = `${i + 1}번(${p.label || p.title})`;
         if (c.spec && s.basic) { L.push(`- → 0. 기본 구성(${p.task} §${s.no} ${rm(p.task, s.title)})에서 설정합니다.`, ''); continue; }
         // 연결표 과제는 어떤 소제목을 뺄지 표(sol)에 적혀 있다 — 채점 번호만 보고 빼면 다른 항목에 필요한 설정까지 빠짐
         const pr = prune(p.task, chap(p.task, rm(p.task, s.body)), c.spec ? null : n => !!newNo[`${p.task}|${n}`]), txt = pr.text;
@@ -1213,6 +1243,8 @@
         const mh = missingHosts(p.task, txt); if (mh.length) L.push(c.spec ? missNote(mh, txt) : `> ⚠ 이 패키지 구성에 없는 장비가 나옵니다: ${mh.join(', ')} → 해당 부분은 빼거나 패키지의 다른 장비로 옮기세요.`, '');
       }
     });
+    L[headAt] = `> 제목 끝 [n]은 이 패키지 채점기준표 번호입니다.${todo ? ` "${TODO}" 표시 ${todo}곳과 ⚠ 메모는 직접 손봐야 합니다.` : ''} ` + (checked ? '요구사항마다의 답안은 실제 장비(VM · CML)에 넣어 채점해 봤고, 주소와 섞은 조합은 이 과제에 맞게 자동으로 바꾼 것이라 따로 돌려 보지는 않았습니다.'
+      : vn ? `실제 장비에서 아직 채점해 보지 못한 답안: ${vn.map(v => `${v.task} ${v.title}`).join(', ')}` : `실제 장비(${sec === 3 ? 'CML' : sec === 4 ? 'Packet Tracer' : 'VMware'})에서 채점해 보기 전입니다.`);
     if (c.spec) L.splice(orderAt, 0, ...workOrder(c, tasks, SOL, shown, placed, !!(topo && topo.backbone)));
     // 확인 필요
     // DHCP 클라이언트는 서버를 만들기 전에 켜져 주소 요청에 실패한 뒤 다시 묻지 않는다 → 마지막에 다시 받는다
@@ -1225,7 +1257,7 @@
     const multi = cat => new Set(picks.filter(p => p.cat === cat).map(p => p.task)).size > 1;
     if (tasks.length > 1 && sec !== 4) L.push('- 여러 기출을 섞었으므로 기출마다 따로 있던 서비스(DNS 영역, CA, 디렉터리, 라우팅 도메인)를 하나로 쓸지 각각 둘지 정하고, 서로 참조하는 설정(전달자·신뢰 CA·LDAP 주소 등)을 맞추세요.');
     for (const cat of ['DNS', '인증기관(PKI)', '디렉터리·인증', '라우팅']) if (multi(cat)) L.push(`- ${cat}: 서로 다른 기출 ${[...new Set(picks.filter(p => p.cat === cat).map(p => p.task))].join(', ')}의 설정이 함께 들어 있습니다 → 충돌 여부 확인.`);
-    L.push(`- "${TODO}" ${todo}곳 작성`, `- 실검증: ${sec === 3 ? 'CML 토폴로지(.yaml)에 설정을 넣고 채점스크립트.txt 명령으로 확인' : sec === 4 ? 'Packet Tracer에서 .pka 진행률(Assessment)과 채점기준표 확인' : 'VMware + vmrun watcher로 채점스크립트.txt 명령 실행'}`);
+    L.push(...(todo ? [`- "${TODO}" ${todo}곳 작성`] : []), `- 이 조합 그대로 확인하려면: ${sec === 3 ? 'CML 토폴로지(.yaml)에 설정을 넣고 채점스크립트.txt 명령으로 확인' : sec === 4 ? 'Packet Tracer에서 .pka 진행률(Assessment)과 채점기준표 확인' : 'VMware + vmrun watcher로 채점스크립트.txt 명령 실행'}`);
     if (sec !== 4) L.push('- 도메인에서 파생된 이름(NetBIOS 이름, 인증서 O=/OU=, VPN 프로파일 이름 등)은 자동으로 바꾸지 않았습니다.');
     // 이 조합에 없는 장비의 주소로 복사하는 scp 줄은 주석으로 바꾼다(그대로 치면 접속이 안 돼 거기서 멈춘다)
     const gone = new Set();
@@ -1241,7 +1273,7 @@
       if (/^\s*```/.test(l)) fence = !fence;
       return !skip;
     }).join('\n'); };
-    return { md: dropEmpty(skipGone(L.join('\n'))).replace(/\u0001(\d{4}-\d)\|(\d+)\u0001/g, (_, t, n) => placed[`${t}|${n}`] || `기출솔루션 ${t} ${n}장`), todo, linked: plan.filter(p => p.hits.length).length };
+    return { md: dropEmpty(skipGone(L.join('\n'))).replace(/\u0001(\d{4}-\d)\|(\d+)\u0001/g, (_, t, n) => placed[`${t}|${n}`] || goneSec(t, n)), todo, linked: plan.filter(p => p.hits.length).length };
   }
 
   // ───────────── 연결표 과제: 장비 이름·도메인 겹침 ─────────────
@@ -1365,7 +1397,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       const its = mapped[i].length ? mapped[i] : [{ no: 0, title: `${p.title} 확인`, pts: 1, host: p.host || '', detail: '', cmds: [], placeholder: true }];
       its.forEach(it => flat.push({ pick: i, src: it, task: p.task }));
     });
-    const pts = allocate(flat.map(f => f.src.pts || 1), G.TOTAL[sec], STEP[sec]);
+    const TOT = G.totalOf(sec, res.part), pts = allocate(flat.map(f => f.src.pts || 1), TOT, STEP[sec]);
     flat.forEach((f, k) => { f.no = k + 1; f.pts = pts[k]; });
     // 시간·배점 균형(추정): 원본 채점 항목 하나의 몫 = 그 기출 경기시간 240분 × (원본 배점 ÷ 그 기출 총점)
     //   품질 기준: 예상 소요 = 경기시간의 80~95%, 항목당 배점은 기출 평균과 비슷하게(VM 수를 줄이면 항목이 적어져 커짐)
@@ -1374,13 +1406,14 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       const est = flat.reduce((a, f) => { const g = gOf(f.task); return a + (g && g.total ? 240 * (f.src.pts || 1) / g.total : 10); }, 0);
       const same = Object.values(data.grading || {}).filter(g => +g.section === sec && g.items && g.items.length && g.total && (g.year >= 2020 || counts[g.id])); // 2018·2019는 섞었을 때만 평균에
       const avgPer = same.length ? same.reduce((a, g) => a + g.total / (g.items.filter(i => !i.extra).length || 1), 0) / same.length : 0;
-      const per = flat.length ? G.TOTAL[sec] / flat.length : 0;
-      const b = { estMin: Math.round(est), ratio: Math.round(est / 240 * 100) / 100, items: flat.length, perItem: Math.round(per * 100) / 100, avgPerItem: Math.round(avgPer * 100) / 100, warn: [] };
+      const per = flat.length ? TOT / flat.length : 0;
+      const len = 240 * (res.part || 1), hrs = `${Math.round(len / 6) / 10}시간`;
+      const b = { estMin: Math.round(est), ratio: Math.round(est / len * 100) / 100, items: flat.length, perItem: Math.round(per * 100) / 100, avgPerItem: Math.round(avgPer * 100) / 100, warn: [] };
       if (sec === 4) return b; // 4과제는 경기시간이 과제마다 달라(1~4시간) 판정하지 않음
       if (b.ratio < 0.8 && res.vmNeed) b.warn.push(`VM ${res.vmLimit}대 제한 때문에 예상 소요 ${b.estMin}분(경기시간의 ${Math.round(b.ratio * 100)}%)만 채움 — VM ${res.vmNeed}대 이상이면 80%를 넘음. VM 수를 늘리거나 다른 연도를 고를 것`);
-      else if (b.ratio < 0.8) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 4시간의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항이 적어 시간이 남음: 요구사항을 더 뽑거나 경기시간을 줄일 것`);
-      if (b.ratio > 0.95) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 4시간의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항을 줄일 것`);
-      if (avgPer && per > avgPer * 2) b.warn.push(`채점 ${b.items}개에 총점 ${G.TOTAL[sec]}점을 나눠 항목당 ${b.perItem}점 — 기출 평균 ${b.avgPerItem}점의 2배 이상: 총점을 줄이거나 요구사항을 늘릴 것`);
+      else if (b.ratio < 0.8) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 ${hrs}의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항이 적어 시간이 남음: 요구사항을 더 뽑거나 경기시간을 줄일 것`);
+      if (b.ratio > 0.95) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 ${hrs}의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항을 줄일 것`);
+      if (avgPer && per > avgPer * 2) b.warn.push(`채점 ${b.items}개에 총점 ${TOT}점을 나눠 항목당 ${b.perItem}점 — 기출 평균 ${b.avgPerItem}점의 2배 이상: 총점을 줄이거나 요구사항을 늘릴 것`);
       return b;
     })();
 
@@ -1566,17 +1599,20 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     // ── 과제지 ──
     const techs = [...new Set(picks.map(p => svcName(p.title)).filter(s => s && s.length <= 24))];
     const T = [];
-    T.push({ title: '2027년 전국기능경기대회 경기 과제' }, { cover: sec });
+    const time = res.part ? `${Math.round(res.part * 40) / 10}시간` : undefined; // 짧은 과제는 경기시간도 그만큼
+    T.push({ title: '2027년 전국기능경기대회 경기 과제' }, { cover: sec, time });
     T.push({ h2: '1. 과제 소개' }, { h3: '가. 과제 개요' });
     T.push({ p: `과제에 취급되는 주요 기술로는 ${techs.slice(0, 9).join(', ')} 등이 요구됩니다. 지급 재료를 적절히 활용하여 과제 내 요구사항을 만족하는 시스템을 구축하도록 합니다.`, lv: 0, mk: '', cont: true });
     T.push({ h3: '나. 소프트웨어 요구사항' }, ...SW[sec].map((s, i) => ({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` })));
-    const give = SP ? ['운영체제 설치 이미지(ISO)', ...(NETS.length ? ['CML 토폴로지 파일(토폴로지.yaml)'] : []), ...SP.give.map(g => rm(g.task, g.text))] : sec === 4 ? ['토폴로지 파일(.pka)'] : sec === 3 ? ['CML 토폴로지 파일(.yaml)', 'sample configuration files'] : ['운영체제 설치 이미지(ISO)', 'sample configuration files'];
+    const give = SP ? ['운영체제 설치 이미지(ISO)', ...(NETS.length ? ['CML 토폴로지 파일(토폴로지.yaml)'] : []), ...SP.give.map(g => rm(g.task, g.text))] : sec === 4 ? [`토폴로지 파일(.pka) — ${baseTask.slice(0, 4)}년 제4과제 원본`] : sec === 3 ? ['CML 토폴로지 파일(.yaml)', 'sample configuration files'] : ['운영체제 설치 이미지(ISO)', 'sample configuration files'];
     T.push({ h3: '다. 지급 재료' }, ...give.map((s, i) => ({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` })));
     T.push({ h3: '라. 주의 사항' });
     [...NOTICE[sec], '시스템 구축 진행 시 암호가 필요할 경우 "Skill39**"을 기본값으로 사용합니다.', '특별하게 지정되지 않은 옵션 또는 설정은 시스템이 추천하는 기본값을 사용합니다.', ...(SP ? specNotices() : []), ...NOTICE_TAIL]
       .forEach((s, i) => T.push({ p: `${i + 1}) ${s}`, lv: 0, mk: `${i + 1})` }));
-    T.push({ pb: 1 }, { h2: '2. 과제 요구사항' });
+    T.push({ h2: '2. 과제 요구사항' }); // 쪽을 나누지 않는다 — 주의 사항이 1쪽을 넘치면 2쪽에 두세 줄만 남았다
     const hostOf = p => SP ? p.on.map(n => hostName(p.task, n)).join(', ') : rm(p.task, p.host || '');
+    const twice = {}; picks.forEach(p => twice[p.title] = (twice[p.title] || 0) + 1);
+    picks.forEach(p => { const hs = twice[p.title] > 1 ? hostOf(p).split(', ').filter(Boolean) : []; if (hs.length) p.label = `${p.title} — ${hs.length > 3 ? `${hs.slice(0, 2).join(', ')} 외 ${hs.length - 2}대` : hs.join(', ')}`; });
     const byHost = SP ? picks.filter(p => p.on.length === 1).length >= Math.ceil(picks.length / 2) : picks.filter(p => p.host).length >= Math.ceil(picks.length / 2);
     const modBlocks = (p, base) => moduleBlocks(p.text, p.tables, s => rm(p.task, s), base);
     if (byHost) {
@@ -1592,7 +1628,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     }
     T.push({ pb: 1 }, { h2: '3. 부록' }, { h3: '가. 네트워크 구성도' });
     if (topoImg) T.push({ raw: `<div class="topo"><img src="${topoImg}"></div>` });
-    else T.push({ raw: `<div class="topo">${svg}</div>` });
+    else T.push({ raw: `<div class="topo">${svg}<div class="cap">노란 원의 숫자는 그 장비의 인터페이스 순서입니다(시스템 구성표에 적힌 IP Address 순서와 같음).</div></div>` });
     if (sysTbl) {
       T.push({ pb: 1 }, { h3: '나. 시스템 구성표' }, { tbl: sysTbl, lv: 0, mk: '' });
     }
@@ -1606,23 +1642,27 @@ ${a.text}`; addrNotes.push({ i, a }); } });
 
     // ── 채점기준표 ──
     const S = [];
-    S.push({ title: '2027년 전국기능경기대회 경기 과제 채점기준표' }, { cover: sec }, { h2: '1. 배점 항목' });
+    S.push({ title: '2027년 전국기능경기대회 경기 과제 채점기준표' }, { cover: sec, time }, { h2: '1. 배점 항목' });
     // 큰 번호 = 모듈 단위, 작은 번호 = 채점 항목
     let rowsHtml = ''; let big = 0;
     const groups = []; flat.forEach(f => { const g = groups[groups.length - 1]; if (g && g.pick === f.pick) g.items.push(f); else groups.push({ pick: f.pick, items: [f] }); });
     groups.forEach(g => {
       big++;
       g.items.forEach((f, j) => {
-        rowsHtml += '<tr>' + (j === 0 ? `<td rowspan="${g.items.length}" class="c">${big}</td><td rowspan="${g.items.length}" class="c">${esc(picks[g.pick].title)}</td>` : '')
+        rowsHtml += '<tr>' + (j === 0 ? `<td rowspan="${g.items.length}" class="c">${big}</td><td rowspan="${g.items.length}" class="c">${esc(picks[g.pick].label || picks[g.pick].title)}</td>` : '')
           + `<td class="c">${f.no}</td><td>${esc(rm(f.task, f.src.title))}</td><td class="c">${fix2(f.pts)}</td></tr>`;
       });
     });
-    rowsHtml += `<tr><td colspan="4" class="c">합계</td><td class="c">${fix2(G.TOTAL[sec])}</td></tr>`;
+    rowsHtml += `<tr><td colspan="4" class="c">합계</td><td class="c">${fix2(TOT)}</td></tr>`;
     S.push({ score: `<table class="q score"><tr><th>번호</th><th>제목</th><th>채점<br>번호</th><th>내용</th><th>배점</th></tr>${rowsHtml}</table>` });
     S.push({ pb: 1 });
     const grade = [{ no: '주의사항', body: GRADE_NOTICE.flatMap((n, i) => [...(i ? [{ t: '' }] : []), ...n.split('\n').map(t => ({ t }))]) }];
+    // 기출 구역을 잇는 주소(★)가 붙은 장비는 경로 표에 그 구간과 상대 구역 경로가 더 나온다 — "다른 값이 나오면 오답"에 걸리지 않게 적는다
+    const zoneBy = Object.fromEntries((topo && topo.backbone ? backboneZones(topo) : []).map(z => [z.gw.name, z]));
+    const zoneNote = f => [...new Set(f.src.parts.filter(p => p.dev && p.lines.some(x => x.k === 'cmd' && /\bip (-\S+ )?r(o(u(te?)?)?)?\b|show ip route|route print|Get-NetRoute/i.test(x.t))).map(p => hostName(f.task, p.dev)))].filter(n => zoneBy[n])
+      .map(n => ({ t: `(${n}에는 기출 구역 연결용 경로 ${[topo.backbone, ...zoneBy[n].routes.map(r => r.net)].join(', ')}가 더 나오며, 이 줄은 정답으로 봅니다.)` }));
     for (const f of flat) {
-      if (SP) { grade.push({ no: String(f.no), body: SPEC.gradeBody(f.src.parts, n => hostName(f.task, n), x => rm(f.task, x)) }); continue; }
+      if (SP) { grade.push({ no: String(f.no), body: SPEC.gradeBody(f.src.parts, n => hostName(f.task, n), x => rm(f.task, x)).concat(zoneNote(f)) }); continue; }
       const it = f.src, body = [];
       let code = rm(f.task, it.detail || '');
       const dev = rm(f.task, it.host || '');
@@ -1709,7 +1749,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       const cell = s => String(s).replace(/\|/g, '\\|');
       for (const f of deb13) for (const r of f.src.deb13) O.push(`| ${f.no} | ${f.task} ${f.src.no}번 | \`${cell(rm(f.task, r.from))}\` | ${r.to.length ? r.to.map(t => '`' + cell(rm(f.task, t)) + '`').join('<br>') : '(뺌)'} | ${cell(r.why)} |`);
     }
-    O.push('', '## 시간·배점 균형 (추정)', '', `- 채점 항목 ${balance.items}개, 예상 소요 ${balance.estMin}분(경기시간의 ${Math.round(balance.ratio * 100)}%), 항목당 ${balance.perItem}점 (${sec}과제 기출 평균 ${balance.avgPerItem}점)`, ...balance.warn.map(w => '- ⚠ ' + w));
+    O.push('', '## 시간·배점 균형 (추정)', '', `- 채점 항목 ${balance.items}개, ${sec === 4 ? `${baseTask} 원본 배점의 ${Math.round(balance.ratio * 100)}%를 담음` : `예상 소요 ${balance.estMin}분(경기시간의 ${Math.round(balance.ratio * 100)}%)`}, 항목당 ${balance.perItem}점 (${sec}과제 기출 평균 ${balance.avgPerItem}점)`, ...balance.warn.map(w => '- ⚠ ' + w));
     const mergedSet = new Set(merges.map(m => m[0] + '|' + m[1].toLowerCase()));
     if (Object.keys(RENAME).some(t => RENAME[t].some(x => !mergedSet.has(t + '|' + x[0].toLowerCase())))) { O.push('', '## 장비 이름 변경 (같은 이름이 여러 기출에 있어서)', '', '| 기출 | 원래 이름 | 새 이름 |', '|---|---|---|'); for (const [t, l] of Object.entries(RENAME)) for (const [a, b] of l.map(x => x.slice(0, 2))) if (!mergedSet.has(t + '|' + a.toLowerCase())) O.push(`| ${t} | ${a} | ${b} |`); }
     if (U) {
@@ -1725,7 +1765,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     if (SP) specSource(O);
     if (sol) O.push('', '## 모범답안 초안', '', `- 모범답안.md: 요구사항 ${picks.length}개 중 ${sol.linked}개에 기출솔루션 절을 연결, "(연결 구간 — 작성 필요)" ${sol.todo}곳`, '- 솔루션에만 나오는 주소 대역도 위 표에 함께 넣어 같은 규칙으로 바꿈');
     O.push('', '## 확인 필요', '','- NetBIOS 이름·인증서 주체(O=, OU=) 등 도메인에서 파생된 다른 이름은 자동으로 바꾸지 않음 → 출제 확정 전 확인',...(SP ? ['- 2022(채점지 없음)·2023(채점 명령이 그림) 채점 명령은 기출솔루션을 보고 다시 적은 것'] : ['- 채점 항목 연결은 분류·키워드 기반 자동 연결 → 채점기준표에서 누락·중복 확인', '- 2022(채점지 없음)·2023(채점 명령이 그림) 항목은 채점 명령을 직접 보완해야 함']));
-    if (Object.keys(counts).some(t => t < '2020')) O.push(sec === 4 ? '- 2019 4과제: 원본 채점은 PT 완성도(%)뿐 → 채점 항목·배점·명령이 전부 역설계(실검증 전)' : '- 2018·2019: 채점 번호·제목·배점은 원본, 명령과 기대 출력은 원본이 그림이라 기출솔루션을 보고 다시 적음(data/grading_manual.js, 실검증 전)');
+    if (Object.keys(counts).some(t => t < '2020')) O.push(sec === 4 ? '- 2019 4과제: 원본 채점은 PT 완성도(%)뿐 → 채점 항목·배점·명령이 전부 역설계(실검증 전)' : '- 2018·2019: 채점 번호·제목·배점은 원본, 명령과 기대 출력은 원본이 그림이라 기출솔루션을 보고 다시 적음(data/grading_manual.js)');
 
     // 채점용 장비(data/module_grading.json graders): 과제지 구성에 없어도 되는 장비 — 채점스크립트 장비 줄 아래에 메모
     const graders = {}; for (const t of Object.keys(counts)) for (const [n, note] of Object.entries((data.graders || {})[t] || {})) graders[n.toLowerCase()] = note;
@@ -1746,7 +1786,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
 * { box-sizing: border-box; }
 body { font-family: 'GulimChe', '굴림체', 'Gulim', monospace; font-size: 12pt; line-height: 1.55; color: #000; margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
 h1 { font-size: 20pt; font-weight: normal; text-align: center; margin: 4mm 0 6mm; letter-spacing: 0.5pt; }
-h2 { font-size: 16pt; font-weight: normal; margin: 9mm 0 1.5mm; }
+h2 { font-size: 16pt; font-weight: normal; margin: 9mm 0 1.5mm; } h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
 h2:first-of-type { margin-top: 10mm; }
 h3 { font-size: 12pt; font-weight: normal; margin: 5mm 0 0.5mm; }
 h2 + h3 { margin-top: 1mm; }
@@ -1760,10 +1800,10 @@ table.q { width: 100%; border: 1.8px solid #000; font-size: 11.5pt; line-height:
 table.q th, table.q td { border: 1px solid #000; padding: 0.6mm 1.6mm; vertical-align: middle; }
 table.q th { background: #d9d9d9; font-weight: normal; text-align: center; border-bottom: 1.6px solid #000; }
 table.q td.r { text-align: right; white-space: nowrap; } table.q th { white-space: nowrap; } table.q td.c { text-align: center; }
-table.q tr { page-break-inside: avoid; }
+table.q tr { page-break-inside: avoid; } table.q td:first-child, table.cover td { overflow-wrap: normal; }
 table.keep { break-inside: avoid; page-break-inside: avoid; } thead { display: table-header-group; }
 table.score { font-size: 11pt; } table.score td { height: 6.2mm; }
-.topo { text-align: center; margin: 6mm 0 0; } .topo svg, .topo img { max-width: 100%; max-height: 205mm; height: auto; }
+.topo { text-align: center; margin: 6mm 0 0; } .topo .cap { font-size: 10pt; margin-top: 1mm; } .topo svg, .topo img { max-width: 100%; max-height: 205mm; height: auto; }
 .page-break { page-break-after: always; }
 table.grade { width: 100%; border: 2.2px solid #000; font-size: 11pt; line-height: 1.22; }
 table.grade th, table.grade td { border: 1px solid #000; font-weight: normal; }
@@ -1774,7 +1814,8 @@ table.grade .gd div { white-space: pre-wrap; word-break: break-all; }
 table.grade .dev { color: #0000ff; margin-top: 2.5mm; } table.grade .gd .dev:first-child { margin-top: 0; }
 table.grade .cmd { font-weight: bold; }
 pre.file { font-family: 'GulimChe', '굴림체', monospace; font-size: 11pt; line-height: 1.3; border: 1px solid #000; padding: 2mm 3mm; margin: 1.5mm 0 3mm 8mm; white-space: pre-wrap; }
-@media screen { body { max-width: 210mm; margin: 12px auto; padding: 20mm; background: #fff; box-shadow: 0 0 6px #999; } html { background: #ddd; } }`;
+@media screen { body { max-width: 210mm; margin: 12px auto; padding: 20mm; background: #fff; box-shadow: 0 0 6px #999; } html { background: #ddd; } }
+@media screen and (max-width: 640px) { body { padding: 14px 12px; margin: 0; font-size: 11pt; } h1 { font-size: 16pt; } h2 { font-size: 14pt; } .tw { margin-left: 0 !important; overflow-x: auto; } table.q { font-size: 10pt; } table.cover, table.cover tbody { display: block; } table.cover tr { display: grid; grid-template-columns: max-content 1fr; } table.cover td, table.cover td:nth-child(n) { width: auto; height: auto; padding: 1.5mm; } }`;
   const page = (title, body) => `<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 
   const mdToHtml = (title, md) => page(title, toHtml(fromMd(md)));

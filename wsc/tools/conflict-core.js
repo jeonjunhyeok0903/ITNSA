@@ -64,7 +64,7 @@
   // popts = buildPackage 옵션(vmCount, fixedIp)
   // 반환 res.seed = 실제 쓴 seed (그 seed를 직접 넣으면 같은 과제가 바로 나온다), res.requestedSeed = 처음 요청한 seed
   function generateSafe(G, P, modules, opts, pkgData, maxTries, popts) {
-    const base = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
+    const base = opts.seed != null && opts.seed !== '' ? G.seedOf(opts.seed) : Math.floor(Math.random() * 1e6);
     const N = maxTries || 80;
     // 3과제: 두 기출을 섞으면 라우터·스위치가 기출 최대(hosts.json)보다 많아질 때가 있다(150개 중 46개) → 12번까지 다시 뽑아 보고, 없으면 처음 것을 쓴다(충돌은 아님). 반환 big = 장비가 많아 다시 뽑았는지
     const HD = (pkgData && pkgData.hosts) || {}, devMax = +opts.section === 3 ? Math.max(0, ...Object.keys(HD).filter(t => t.endsWith('-3')).map(t => HD[t].length)) : 0, DEV_TRIES = 12;

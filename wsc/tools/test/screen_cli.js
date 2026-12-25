@@ -14,7 +14,7 @@ const html = fs.readFileSync(HTML, 'utf8');
 const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 const pick = re => { const s = scripts.filter(x => re.test(x)); if (s.length !== 1) throw new Error(`화면에서 스크립트 ${re}를 ${s.length}개 찾음(1개여야 함)`); return s[0]; };
 const ctx = {}; ctx.self = ctx; ctx.window = ctx; Object.assign(ctx, { atob, TextDecoder }); vm.createContext(ctx);
-for (const re of [/root\.WSCGen = factory/, /root\.WSCBlocksCore = factory/, /\/\/ ── tools\/blocks\/dns\.js ──/, /root\.WSCCompose = factory/]) vm.runInContext(pick(re), ctx);
+for (const re of [/root\.WSCGen = factory/, /root\.WSCCmdHelp = make/, /root\.WSCBlocksCore = factory/, /\/\/ ── tools\/blocks\/dns\.js ──/, /root\.WSCCompose = factory/]) vm.runInContext(pick(re), ctx);
 const BK = ctx.WSCBlocks, BC = ctx.WSCBlocksCore, G = ctx.WSCGen, C = ctx.WSCCompose;
 const out = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-screen-cli-'));
 const SEEDS = [1, 7, 42, 123, 9999], LV = ['하', '중', '상'];

@@ -117,11 +117,12 @@
   // 반환은 gen-core.generate와 같은 모양 + spec: true. opts: section, years, seed, count(요구사항 수 — 없으면 시간에 맞춤), maxTasks, exclude(분류), skip(모듈), vmCount, core, verifiedOnly(답안을 VM에서 확인한 요구사항만)
   function pick(allModules, opts, data) {
     const sec = +opts.section, ys = (opts.years || []).map(Number);
-    const seed = opts.seed != null && opts.seed !== '' ? +opts.seed : Math.floor(Math.random() * 1e6);
+    const seed = G.seedOf(opts.seed);
     const byId = byIdOf(allModules, data), inPool = t => [...byId.values()].some(m => m.task === t && m.section === sec && ys.includes(m.year));
     const exams = Object.keys(data.spec).filter(inPool).sort().map(t => exam(data, t, byId));
     const auto = new Set(data.ungradable || []), skip = new Set((opts.skip || []).filter(id => !auto.has(id))), exclude = new Set(opts.exclude || []);
     const vm = +opts.vmCount || Infinity, want = +opts.count || 0, maxTasks = Math.max(1, +opts.maxTasks || G.DEFAULT_MAX_TASKS[sec]);
+    const part = +opts.part > 0 && +opts.part < 1 ? +opts.part : 1, EXAM = EXAM_MIN * part; // part = 경기시간의 몇 배짜리 과제인지(0.5 = 2시간)
     // 뽑는 단위 = 채점 항목을 가진 요구사항 하나 + 그것에 필요한 요구사항 전부
     const units = new Map(exams.map(ex => [ex.task, Object.keys(ex.spec.mods).filter(id => ex.spec.mods[id].root !== false && !ex.spec.mods[id].ctx).map(id => closure(ex, id))
       .filter(s => !(opts.verifiedOnly && [...s].some(id => !verified(ex, id)))).filter(s => ![...s].some(id => skip.has(`${ex.task}-${id}`) || (!ex.spec.mods[id].ctx && exclude.has(catOf(ex, id)))) && itemsOf(ex, s).length)]));
@@ -147,19 +148,19 @@
           const cur = S.get(ex), nx = new Set([...(cur || []), ...u]);
           if (cur && nx.size === cur.size) continue;
           S.set(ex, nx); const n = tot();
-          if (n.hosts > vm || n.nodes > NODE_MAX || (want ? n.n > want : n.min > EXAM_MIN * HIGH)) { if (cur) S.set(ex, cur); else S.delete(ex); }
+          if (n.hosts > vm || n.nodes > NODE_MAX || (want ? n.n > want : n.min > EXAM * HIGH)) { if (cur) S.set(ex, cur); else S.delete(ex); }
         }
       };
       const share = maxTasks > 1 && live.length > 1 ? 0.5 + r() * 0.25 : 1;
-      grow(base, () => { const n = tot(); return want ? n.n >= want * share : n.min >= EXAM_MIN * 0.875 * share; });
+      grow(base, () => { const n = tot(); return want ? n.n >= want * share : n.min >= EXAM * 0.875 * share; });
       for (const ex of shuffle(r, live.filter(x => x !== base))) {
         if (S.size >= maxTasks) break;
         if (ex.spec.forest && [...S.keys()].some(x => x.spec.forest === ex.spec.forest)) continue; // 같은 이름의 AD 포리스트를 만드는 기출끼리는 섞지 않는다
-        grow(ex, () => { const n = tot(); return want ? n.n >= want : n.min >= EXAM_MIN * LOW; });
+        grow(ex, () => { const n = tot(); return want ? n.n >= want : n.min >= EXAM * LOW; });
       }
       if (!S.size) continue;
-      grow(base, () => { const n = tot(); return want ? n.n >= want : n.min >= EXAM_MIN * LOW; });
-      const n = tot(), ratio = n.min / EXAM_MIN, cats = new Set([...S].flatMap(([ex, s]) => [...s].filter(id => !ex.spec.mods[id].ctx).map(id => catOf(ex, id))));
+      grow(base, () => { const n = tot(); return want ? n.n >= want : n.min >= EXAM * LOW; });
+      const n = tot(), ratio = n.min / EXAM, cats = new Set([...S].flatMap(([ex, s]) => [...s].filter(id => !ex.spec.mods[id].ctx).map(id => catOf(ex, id))));
       const coreN = opts.core === false ? 0 : G.CORE[sec].filter(c => cats.has(c)).length;
       // 시간(또는 요구한 수)에 맞는 것 > 기출을 둘 이상 섞은 것 > 핵심 분류·여러 분류
       const off = want ? Math.abs(want - n.n) / want : ratio < LOW ? LOW - ratio : ratio > HIGH ? ratio - HIGH : 0;
@@ -168,7 +169,10 @@
       tries.push({ good: !off && mix, score: -off * 100 + (mix ? 3 : 0) + coreN * 0.5 + cats.size * 0.25 + fN * 5, S: new Map(S), n });
     }
     // 가장 좋은 조합에 가까운 것 중에서 seed로 하나(늘 같은 조합만 나오지 않게)
-    const top = Math.max(...tries.map(t => t.score)), near = tries.filter(t => t.score >= top - 1), best = near[Math.floor(G.rng(seed + 77)() * near.length)];
+    // 섞은 기출에서 요구사항이 하나만 온 조합(그 기출의 다른 서비스와 이어지지 않아 동떨어진다)이 걸리면, 그렇지 않은 조합 중에서 다시 고른다
+    const top = Math.max(...tries.map(t => t.score)), near = tries.filter(t => t.score >= top - 1), choose = l => l[Math.floor(G.rng(seed + 77)() * l.length)], lone = t => t.S.size > 1 && [...t.S].some(([ex, s]) => counted(ex, s) < 2);
+    let best = choose(near);
+    if (best && !want && lone(best)) { const ok = tries.filter(t => t.good === best.good && !lone(t)), most = Math.max(...ok.map(t => t.score)); if (ok.length) best = choose(ok.filter(t => t.score >= most - 1)); }
     if (!best) throw new Error(`VM ${vm}대 안에서 풀 수 있는 조합이 없습니다 — VM 수를 늘리거나 제외한 분류를 줄이세요`);
     const main = [...best.S.keys()].sort((a, b) => info(b, best.S.get(b)).min - info(a, best.S.get(a)).min);
     const picks = main.flatMap(ex => [...ex.mods.keys()].filter(id => best.S.get(ex).has(id)).map(id => { const m = ex.mods.get(id); return { id: m.id, task: m.task, year: m.year, cat: catOf(ex, id), host: m.host, title: m.title, text: m.text, chars: m.chars, ...(m.tables ? { tables: m.tables } : {}) }; }));
@@ -176,14 +180,14 @@
     for (const ex of main) { const s = best.S.get(ex), k = vms(ex, hostSet(ex, s, true)) - vms(ex, hostSet(ex, s)); if (k <= room) { gw[ex.task] = true; room -= k; } }
     // VM 제한 때문에 분량이 모자라면 몇 대부터 80%를 채우는지 알려 준다(기출의 바탕 요구사항이 장비를 한꺼번에 써서, 대수가 모자라면 거의 빈 과제가 된다)
     let vmNeed;
-    if (!opts._probe && vm < Infinity && !want && best.n.min < EXAM_MIN * LOW) {
+    if (!opts._probe && vm < Infinity && !want && best.n.min < EXAM * LOW) {
       const most = live.reduce((a, ex) => a + ex.hosts.length, 0);
       for (let v = vm + 1; v <= most && !vmNeed; v++) {
-        try { if (pick(allModules, Object.assign({}, opts, { seed, vmCount: v, _probe: true }), data).estMin >= EXAM_MIN * LOW) vmNeed = v; } catch (e) { /* 그 대수로는 조합 없음 */ }
+        try { if (pick(allModules, Object.assign({}, opts, { seed, vmCount: v, _probe: true }), data).estMin >= EXAM * LOW) vmNeed = v; } catch (e) { /* 그 대수로는 조합 없음 */ }
       }
     }
-    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(opts._probe ? { estMin: best.n.min } : {}), ...(vmNeed ? { vmLimit: vm, vmNeed } : {}), ...(opts.verifiedOnly ? { verifiedOnly: true } : {}), ...(skip.size ? { skipped: [...skip].sort() } : {}), ...(focus.size ? { focus: [...focus] } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
-      availableCats: [...new Set(live.flatMap(ex => [...ex.mods.keys()].map(id => catOf(ex, id))))].sort(), picks, estPointsEach: Math.round(G.TOTAL[sec] / picks.length * 100) / 100, total: G.TOTAL[sec] };
+    return { seed, section: sec, years: ys.slice().sort(), count: picks.length, spec: true, gw, ...(part < 1 ? { part } : {}), ...(opts._probe ? { estMin: best.n.min } : {}), ...(vmNeed ? { vmLimit: vm, vmNeed } : {}), ...(opts.verifiedOnly ? { verifiedOnly: true } : {}), ...(skip.size ? { skipped: [...skip].sort() } : {}), ...(focus.size ? { focus: [...focus] } : {}), poolSize: live.reduce((a, ex) => a + Object.keys(ex.spec.mods).length, 0),
+      availableCats: [...new Set(live.flatMap(ex => [...ex.mods.keys()].map(id => catOf(ex, id))))].sort(), picks, estPointsEach: Math.round(G.totalOf(sec, part) / picks.length * 100) / 100, total: G.totalOf(sec, part) };
   }
 
   // ── 본문 고치기: fix(문장 바꾸기) · cells(표 칸) · renum(번호 다시 매기기) · facts(※ 문장) ──
