@@ -2,7 +2,7 @@
 
 > **2026-12-14 SIT로 통합**: 이 폴더는 공개 저장소 **ITNSA**(https://github.com/jeonjunhyeok0903/ITNSA)의 `wsc/`다. 예전 저장소 `2027_WSC`는 읽기 전용(Archive). 기출 원본·그대로 옮긴 자료(`corpus/`·`data/`·`기출솔루션/`·`analysis/`·`tasks/`·`solutions/`·`기록/`·빌드된 생성기)는 비공개 저장소 **ITNSA-private**에 있고 ITNSA 루트에서 `npm run private -- setup`으로 같은 자리에 받는다(ITNSA README "비공개 자료"). 명령의 `tools/`는 `wsc/tools/`다.
 
-두 사람(과 각자의 AI)이 함께 고친다. 규칙은 짧게 두고, 확인은 명령으로 한다. 과제·채점 규칙 자체는 `CLAUDE.md`를 따른다.
+두 사람(과 각자의 AI)이 함께 고친다. 규칙은 짧게 두고, 확인은 명령으로 한다. 과제·채점 규칙 자체는 `CLAUDE.md`를 따른다(규칙만 짧게 — 왜 그렇게 했는지와 수치는 `tools/GENERATOR_NOTES.md`·`tools/vmlab/LAB_NOTES.md`에 적는다).
 
 ## 1. 흐름 — GitHub Flow
 ```

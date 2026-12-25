@@ -161,7 +161,7 @@ function LinRun($h, [string[]]$cmds, [int]$tmo, [string]$tag) {
   $v = Join-Path (Join-Path $root $h.name) "$($h.name).vmx"; $g = "/root/wsc-g$tag-$PID-$((++$script:runSeq))"
   # 다 끝난 뒤에 .out으로 이름을 바꾼다 — 도는 중에 반만 읽지 않게
   $sh = @('#!/bin/bash', "touch $g.run", "exec > $g.tmp 2>&1", 'export LANG=C.UTF-8 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
-  foreach ($c in $cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $tmo bash -c '$q' < /dev/null 2>&1"; $sh += 'echo' }
+  foreach ($c in $cmds) { $q = $c.Replace("'", "'\''"); $sh += "echo '`$ $q'"; $sh += "timeout $tmo bash -c '$q' < /dev/null 2>&1; [ `$? -eq 124 ] && echo '(timeout)'"; $sh += 'echo' }
   $sh += "mv $g.tmp $g.out"
   $f = Join-Path $Out "_g$tag.sh"; [IO.File]::WriteAllText($f, ($sh -join "`n") + "`n", $utf8)
   $o = Join-Path $Out "_g$tag.out"; Remove-Item -LiteralPath $o -ErrorAction Ignore
@@ -206,11 +206,14 @@ function RunPart($no, $pt, [int]$k) {
     if (-not $pt.tmo -and ($pt.cmds -match 'Get-WindowsFeature')) { $tmo = [Math]::Max($tmo, 120) }   # 역할이 많은 서버에서 처음 부르면 20초를 넘긴다
     if ($os -eq 'linux') {
       $f = Join-Path $Out "_g$($no)-$k.sh"; $o = LinRun $h $pt.cmds $tmo "$($no)-$k"
+      # 시간 초과로 끊기면 grep이 아직 못 쓴 글까지 사라진다(snmpwalk 한 번이 16초, PC가 바쁘면 20초를 넘김 — 2026-12-25 랩 603) → 안 맞을 때만 세 배로 한 번 더
+      $t1 = if (Test-Path $o) { (Get-Content -Encoding UTF8 $o | Where-Object { $_ -notmatch '^\$ ' }) -join "`n" } else { '' }
+      if ($t1 -match '(?m)^\(timeout\)' -and @(Get-WscMiss $pt.expect $t1).Count) { $tmo = [Math]::Max($tmo * 3, 60); $report.Add("(시간 초과 → ${tmo}초로 다시)"); $o = LinRun $h $pt.cmds $tmo "$($no)-$k" }
     } else {
       $f = Join-Path $Out "_g$($no)-$k.ps1"; $o = WinRun $h $vmn $pt.cmds $tmo "$($no)-$k"
       # 시간 초과 때문에 안 맞으면(PC가 바빠 VM이 느릴 때) 넉넉한 시간으로 한 번만 더
       $t1 = if (Test-Path $o) { (Get-Content -Encoding UTF8 $o | Where-Object { $_ -notmatch '^PS> ' }) -join "`n" } else { '' }
-      if ($t1 -match '(?m)^\(timeout\)' -and @($pt.expect | Where-Object { $t1 -notmatch "(?im)$_" }).Count) { $tmo = [Math]::Max($tmo * 3, 180); $report.Add("(시간 초과 → ${tmo}초로 다시)"); $o = WinRun $h $vmn $pt.cmds $tmo "$($no)-$k" }
+      if ($t1 -match '(?m)^\(timeout\)' -and @(Get-WscMiss $pt.expect $t1).Count) { $tmo = [Math]::Max($tmo * 3, 180); $report.Add("(시간 초과 → ${tmo}초로 다시)"); $o = WinRun $h $vmn $pt.cmds $tmo "$($no)-$k" }
     }
     $txt = ''
     if (Test-Path $o) { $txt = Get-Content -Raw -Encoding UTF8 $o; Get-Content -Encoding UTF8 $o | ForEach-Object { $report.Add($_) }; Remove-Item $o, $f -ErrorAction SilentlyContinue }
@@ -220,7 +223,7 @@ function RunPart($no, $pt, [int]$k) {
     Write-Host ("{0}번 ({1}) collected" -f $no, $dev)
   }
   if (-not $pt.expect.Count) { return @{ r = '-'; miss = @() } }
-  $miss = @($pt.expect | Where-Object { $body -notmatch "(?im)$_" }); $r = if ($miss.Count) { 'X' } else { 'O' }
+  $miss = @(Get-WscMiss $pt.expect $body); $r = if ($miss.Count) { 'X' } else { 'O' }
   $report.Add("[판정] $r" + $(if ($miss.Count) { '  (안 맞음: ' + ($miss -join ' / ') + ')' } else { '' }))
   return @{ r = $r; miss = @($miss | ForEach-Object { "${dev}: $_" }) }
 }

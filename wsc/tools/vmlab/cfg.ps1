@@ -20,6 +20,14 @@ function Get-WscConfig([string]$dir) {
   if (Test-Path -LiteralPath $lf) { Merge-WscObject $cfg (Get-Content -Raw -Encoding UTF8 $lf | ConvertFrom-Json) }
   return $cfg
 }
+# 기대 줄 가운데 출력에 없는 것. 같은 기대가 k번 적혀 있으면(라우터 세 대에 같은 확인) k번 나와야 맞다 — 전에는 한 대만 답해도 O였다(2026-12-25 랩 603)
+function Get-WscMiss([string[]]$expect, [string]$body) {
+  $n = New-Object 'Collections.Generic.Dictionary[string,int]'   # \s와 \S를 가려야 하므로 대소문자를 구분하는 표
+  foreach ($e in $expect) { $k = 0; [void]$n.TryGetValue($e, [ref]$k); $n[$e] = ++$k; if ([regex]::Matches($body, "(?im)$e").Count -lt $k) { $e } }
+}
+# vmrun은 로그온 없이 실행해 사용자 프로필이 없다 → 프로필이 있어야 되는 명령(사용자 인증서 저장소, 파일 히스토리 상태) 앞에서 게스트에 돌리는 글.
+# 같은 계정으로 프로필을 불러온 프로세스를 10분 띄워 둔다(사람이 로그온해서 하는 것과 같은 상태, 2026-12-25 랩 933·506)
+function Get-WscProfileScript([string]$pw) { "Start-Process powershell.exe -Credential (New-Object PSCredential((whoami), (ConvertTo-SecureString '$pw' -AsPlainText -Force))) -LoadUserProfile -WindowStyle Hidden -WorkingDirectory C:\Windows -ArgumentList '-NoProfile','-Command','Start-Sleep 600'; Start-Sleep 5" }
 # LAN 세그먼트 이름 → pvnID (lab.ps1이 만들 때와 grade.ps1이 망을 옮길 때 같은 값)
 function Hash([string]$s) { [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s)) }
 function PvnId([string]$name) { $x = (Hash ("WSC:" + $name)) | ForEach-Object { $_.ToString('x2') }; ($x[0..7] -join ' ') + '-' + ($x[8..15] -join ' ') }

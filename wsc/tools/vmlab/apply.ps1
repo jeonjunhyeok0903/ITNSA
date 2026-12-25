@@ -43,6 +43,8 @@ function G($h, [string[]]$a) {
   if ($us.Count -gt 1 -and $a[0] -eq 'runProgramInGuest') { $p = & $vmrun -T ws -gu $us[0][0] -gp $us[0][1] fileExistsInGuest $a[1] 'C:\Windows\System32\cmd.exe' 2>&1; if (($p -join "`n") -match 'Unknown error') { $us = @(,$us[1]) } }
   foreach ($u in $us) { for ($t = 0; $t -lt 4; $t++) { $r = & $vmrun -T ws -gu $u[0] -gp $u[1] @a 2>&1; if (($r -join "`n") -notmatch 'is not powered on') { break }; Start-Sleep 8 }; if (($r -join "`n") -notmatch '(?m)^Error: .*(user name|password|authenticat|logon|credential|parameters was invalid)' -and -not ($a[0] -ne 'runProgramInGuest' -and ($r -join "`n") -match '(?m)^Error: Unknown error')) { break } }
   return (($r | ForEach-Object { "$_" }) -join "`n") }
+# 도메인 승격 뒤 첫 재부팅에서 화면은 떴는데 로그인이 끝없이 멈출 때가 있다(2026-12-25, 20분을 기다려도 그대로 — 한 번 더 켜면 바로 풀림)
+function WaitBoot($h, $v) { $w = WaitGuest $h 900; if ($w -lt 0) { Say ("  … {0}: 로그인이 멈춰 한 번 더 켭니다" -f $h.name) 'Yellow'; ResetVm $v; Start-Sleep 45; $w = WaitGuest $h 900 }; return $w }
 function WaitGuest($h, [int]$timeout = 900) {
   $v = VmxOf $h; $t0 = Get-Date; $probe = if ($cfg.templates.($h.template).os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\System32\cmd.exe' }
   while (((Get-Date) - $t0).TotalSeconds -lt $timeout) { if ((G $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }; Start-Sleep 10 }
@@ -69,6 +71,13 @@ function GrowCpu($h, $v) {
   Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $q.cpu)
 }
 
+# 과제지 "다. 지급 재료"가 말하는 파일 가운데 '지급 재료' 폴더에 없는 것을 먼저 알린다(없으면 그 파일을 쓰는 단계가 통째로 틀린다 — 2026-12-25, 사용자 CSV)
+$sheet = Join-Path (Split-Path (Split-Path $Plan)) '과제지.md'
+if ((Test-Path -LiteralPath $sheet) -and (Get-Content -Raw -Encoding UTF8 -LiteralPath $sheet) -match '(?ms)^###\s*다\.\s*지급 재료(.*?)^###') {
+  $need = @([regex]::Matches(($Matches[1] -replace '\\_', '_'), '(?:User Table|[\w.-]+)\.(?:csv|msi|ps1|html|xlsx|zip|exe|txt|xml)\b') | ForEach-Object { $_.Value } | Select-Object -Unique)
+  $miss = @($need | Where-Object { $_ -notin $gives.Name })
+  if ($miss.Count) { Say ("⚠ 지급 재료 폴더에 없는 파일: {0} — {1} 에 넣고 다시 돌리세요(안 넣으면 그 파일을 쓰는 단계가 틀립니다)" -f ($miss -join ', '), $Give) 'Yellow' }
+}
 $manual = @(); $fail = 0; $promo = @{}; $n = 0; $lastSec = ''; $moved = @{}
 foreach ($s in $all) {
   $n++
@@ -136,12 +145,32 @@ foreach ($s in $all) {
       $f = Join-Path $tmp "$tag.ps1"
       $code = @($s.text -split "`n" | ForEach-Object { ($_ -replace '\s#.*$', '').Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
       if (-not $vmn -and $code.Count -and -not @($code | Where-Object { $_ -notmatch '^(Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)["'']?(\s+-Force)?|Set-TimeZone .*|tzutil .*|New-NetFirewallRule .*)$' }).Count -and ($code -join "`n") -match '(?m)^Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)' -and $Matches[2] -ieq $h.name) { $sameName[$h.name] = 1 } else { $sameName.Remove($h.name) }
+      # 사이의 라우터가 방금 재부팅했으면 아직 길이 없어 도메인 가입이 실패한다(도구는 몇 초 만에 다음 장비로 넘어감, 랩 506) → DC의 389 포트가 보일 때까지 최대 2분 기다린 뒤 가입
+      $stepText = if ($s.text -match '-Port 389') { $s.text } else { [regex]::Replace($s.text, '(?m)^([ \t]*)(Add-Computer\b[^\r\n]*?-DomainName\s+["'']?)([A-Za-z0-9.-]+)', '$1for ($$wscI = 0; $$wscI -lt 12 -and -not (Test-NetConnection $3 -Port 389 -InformationLevel Quiet -WarningAction Ignore); $$wscI++) { Start-Sleep 10 }' + "`r`n" + '$1$2$3') }
       $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
-      $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($s.text -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`nif (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
+      # 막 켜져 바쁜 Windows는 네트워크 모듈을 못 불러올 때가 있다("모듈을 로드할 수 없습니다", 랩 618의 student·RDS) → 이 명령이 든 단계는 불러올 수 있을 때까지 최대 1분 기다린 뒤 실행
+      $warm = if ($stepText -match 'DnsClient|-NetFirewall|-NetIP|-NetRoute|-NetAdapter') { "foreach (`$m in 'DnsClient','NetTCPIP','NetSecurity','NetAdapter') { for (`$w = 0; `$w -lt 12 -and -not (Import-Module `$m -PassThru -ErrorAction SilentlyContinue); `$w++) { Start-Sleep 5 } }`r`n" } else { '' }
+      # certreq는 -q가 없으면 파일이나 -user/-machine을 고르는 창을 띄우고, 보이지 않는 세션이라 끝없이 기다린다(2019-2, 랩 618에서 3시간 멈춤) → 3분 넘게 안 끝나는 certreq는 닫고 오류로 남긴다
+      $watch = ''; $hung = ''
+      if (-not $vmn -and $stepText -match '(?m)\bcertreq\b') {
+        $wd = 'do { Start-Sleep 10; Get-Process certreq -ErrorAction SilentlyContinue | Where-Object { ((Get-Date) - $_.StartTime).TotalMinutes -gt 3 } | ForEach-Object { $c = (Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)").CommandLine; Stop-Process -Id $_.Id -Force; Add-Content C:\Windows\Temp\wsc-hung.txt "certreq가 창을 띄운 채 멈춰 닫음: $c" -Encoding UTF8 } } while (Get-CimInstance Win32_Process | Where-Object { $_.Name -eq "powershell.exe" -and $_.CommandLine -match "wsc-step\.ps1" })'
+        $watch = "Remove-Item C:\Windows\Temp\wsc-hung.txt -Force -ErrorAction SilentlyContinue`r`nStart-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wd)))'`r`n"
+        $hung = "Get-Content C:\Windows\Temp\wsc-hung.txt -Encoding UTF8 -ErrorAction Ignore | ForEach-Object { Write-Error `$_ 2>`$null }`r`n"
+      }
+      $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n$warm$watch`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($stepText -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`n${hung}if (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
       $adds = -not $vmn -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)'; if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
       # 앞서 멈춘 적용이 게스트에서 계속 돌며 기록 파일을 잡고 있으면 이 단계가 실행되지 않고 옛 기록이 이 단계의 결과로 보인다(2026-12-23) → 위에서 먼저 끝냄
       # vmrun이 순간적으로 실패하면 단계가 실행되지 않은 채 넘어간다 → 표시가 없으면 다시 실행(실행된 것은 되풀이하지 않는다)
+      # 사용자 저장소(Cert:\CurrentUser)에 인증서를 받는 단계: vmrun은 로그온 없이 실행해 사용자 프로필이 없고 "개인 키를 만들 수 없습니다"로 실패한다(2022-2 BitLocker Network Unlock, 랩 933)
+      # → 프로필을 먼저 불러온다(cfg.ps1 Get-WscProfileScript)
+      if (-not $vmn -and $stepText -match 'Cert:\\CurrentUser') {
+        $pf = Join-Path $tmp 'profile.ps1'
+        [IO.File]::WriteAllText($pf, (Get-WscProfileScript $cfg.accounts.windows.password), (New-Object Text.UTF8Encoding $true))
+        G $g @('copyFileFromHostToGuest', $v, $pf, 'C:\Windows\Temp\wsc-profile.ps1') | Out-Null
+        G $g @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-profile.ps1') | Out-Null
+        Remove-Item -LiteralPath $pf -Force -ErrorAction SilentlyContinue
+      }
       for ($try = 1; $try -le 3; $try++) {
         G $g @('copyFileFromHostToGuest', $v, $f, 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
         if ($vmn) { NestedRun $g $v $vmn 'C:\Windows\Temp\wsc-step.ps1' 'C:\Windows\Temp\wsc-step.log' }
@@ -176,7 +205,7 @@ foreach ($s in $all) {
         continue
       }
       ResetVm $v; Start-Sleep 45
-      $w = WaitGuest $h 1200; ConnectNics $h
+      $w = WaitBoot $h $v; ConnectNics $h
       # DC 승격이 가끔 오류 8200으로 되돌려진다(결과 기록은 못 가져옴) → 정말 DC가 됐는지 보고 아니면 두 번까지 다시 승격
       for ($try = 1; $try -le 2 -and $w -ge 0 -and $promo[$h.name]; $try++) {
         $rf = Join-Path $tmp 'role.ps1'; $rt = Join-Path $tmp 'role.txt'; Remove-Item -LiteralPath $rt -Force -ErrorAction SilentlyContinue
@@ -189,7 +218,7 @@ foreach ($s in $all) {
         G $h @('copyFileFromHostToGuest', $v, $promo[$h.name], 'C:\Windows\Temp\wsc-step.ps1') | Out-Null
         G $h @('runProgramInGuest', $v, 'C:\Windows\System32\cmd.exe', '/c C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File C:\Windows\Temp\wsc-step.ps1') | Out-Null
         Start-Sleep 10; ResetVm $v; Start-Sleep 45
-        $w = WaitGuest $h 1200; ConnectNics $h
+        $w = WaitBoot $h $v; ConnectNics $h
       }
       if ($w -ge 0 -and $promo[$h.name]) {   # 승격 단계가 남긴 기록
         $lf = Join-Path $tmp "$tag.$($h.name).promo.log"; Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue; G $h @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.log', $lf) | Out-Null

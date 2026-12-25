@@ -76,6 +76,8 @@ function bodyRefs(id, secs, md) {
     s.body = s.body.split('\n').map(l => {
       if (/^\s*(```|~~~)/.test(l)) { f = !f; return l; }
       if (f || /^#/.test(l)) return l;
+      l = l.replace(/\*\*(\[\d+\][\s~·,]*)+\*\*:? ?/g, '');   // "- **[31]**: 확인" → "- 확인" (번호만 지우면 "****:"가 남는다)
+      if (/^\s*- *$/.test(l)) l = l.replace(/ *$/, ' 확인할 것');   // 번호만 있던 줄(아래에 딸린 항목이 있다)
       l = l.replace(/ *\[\d+\](\s*~\s*\[\d+\])?/g, '');
       return spec ? l : l.replace(/(?<![\d.-])(\d{1,2})장(?![가-힣]*\d)/g, (m, n) => name[n] ? `"${name[n]}" 절` : m);
     }).join('\n');

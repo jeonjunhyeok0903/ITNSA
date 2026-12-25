@@ -338,7 +338,7 @@ function WaitGuest($h, [int]$timeout) {
 }
 
 $tmp = Join-Path $planDir 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
-$rebootWait = @()
+$rebootWait = @(); $setupBad = @()
 # Win11은 절전을 끄기 전까지 15분 쉬면 꺼진다 → 클라이언트부터 설정 (VM이 많은 과제)
 foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts | Where-Object template -ne 'win-client'))) {
   $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { continue }
@@ -352,9 +352,15 @@ foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts |
   }
   if ($os -eq 'linux') {
     $f = Join-Path $tmp "$($h.name).sh"; [IO.File]::WriteAllText($f, (LinuxScript $h), $utf8)
-    GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-setup.sh') | Out-Null
-    GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-setup.sh') | Out-Null
-    GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-setup.log', (Join-Path $tmp "$($h.name).log")) | Out-Null
+    # 부팅 직후에는 파일 넣기가 한 번 실패하기도 한다 → 완료 글(WSC-DONE)을 볼 때까지 3번(2026-12-25, 라우터 하나가 이름·주소 없이 남아 채점이 모두 X였다)
+    $lg = Join-Path $tmp "$($h.name).log"; Remove-Item -LiteralPath $lg -Force -ErrorAction Ignore
+    for ($try = 1; $try -le 3; $try++) {
+      GuestOp $h @('copyFileFromHostToGuest', $v, $f, '/root/wsc-setup.sh') | Out-Null
+      GuestOp $h @('runProgramInGuest', $v, '/bin/bash', '/root/wsc-setup.sh') | Out-Null
+      GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-setup.log', $lg) | Out-Null
+      if ((Test-Path -LiteralPath $lg) -and ((Get-Content -Raw -LiteralPath $lg) -match 'WSC-DONE')) { break }
+      Start-Sleep 15
+    }
     if ($Level -ge 3) { $ap = Join-Path $planDir "apply\$($h.name).sh"; if (Test-Path $ap) { GuestOp $h @('copyFileFromHostToGuest', $v, $ap, '/root/wsc-apply.sh') | Out-Null; GuestOp $h @('runScriptInGuest', $v, '/bin/bash', 'bash /root/wsc-apply.sh > /root/wsc-apply.log 2>&1') | Out-Null; GuestOp $h @('copyFileFromGuestToHost', $v, '/root/wsc-apply.log', (Join-Path $tmp "$($h.name).apply.log")) | Out-Null; Log ("{0}: apply script done" -f $h.name) } }
   } else {
     $f = Join-Path $tmp "$($h.name).ps1"; [IO.File]::WriteAllText($f, (WinScript $h), (New-Object Text.UTF8Encoding $true))
@@ -374,8 +380,10 @@ foreach ($h in @(@($hosts | Where-Object template -eq 'win-client') + @($hosts |
     if ((Test-Path $lg) -and ((Get-Content -Raw $lg) -match 'WSC-REBOOT')) { $r = SoftReset $v; Log ("{0}: reboot for rename {1}" -f $h.name, $(if ($r) { $r } else { 'OK' })); $rebootWait += $h }
   }
   $ok = (Test-Path (Join-Path $tmp "$($h.name).log")) -and ((Get-Content -Raw (Join-Path $tmp "$($h.name).log")) -match 'WSC-DONE|IPAddress')
+  if (-not $ok) { $setupBad += $h.name }
   Log ("{0}: guest setup {1} (ready after {2}s)" -f $h.name, $(if ($ok) { 'OK' } else { 'CHECK guest\' + $h.name + '.log' }), $w)
 }
+if ($setupBad.Count) { Log ("⚠ 기본 설정(이름·주소)이 안 들어간 VM: {0} — 이대로 채점하면 답안과 상관없이 X가 된다. -Only 로 다시 돌릴 것" -f ($setupBad -join ', ')) }
 # Windows 재부팅(이름 변경) 끝날 때까지 기다린 뒤 스냅샷
 if ($rebootWait.Count) { Start-Sleep 60 }
 foreach ($h in $rebootWait) {

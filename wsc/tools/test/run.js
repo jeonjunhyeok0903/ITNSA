@@ -6,6 +6,7 @@
 //       (1b 조합 + 수정 전에 재현되던 1과제 seed 3·5(2021-1 ISP), 2과제 seed 107·165(2024-2 ISP))
 //   2) IP 대역 고정: VM 수 맞춤 없는 패키지의 구간이 고정 목록(사설 10.x·172.20+, 공인 211.100+, 연결 200.200.200.0/24) 안
 //   2b) 2018·2019 기출만 골라도 과제마다 패키지가 나오고, 요구사항마다 채점 명령·솔루션 절이 있고, 원본 암호가 남지 않음(4과제는 원본 유지), 화면 기본 연도는 2020~2025 그대로
+//   2b-1) 4과제를 한 해(2021~2025)만 골라도 패키지가 나오고, 원본 채점 번호가 모두 어느 요구사항엔가 붙어 있음(2023년만 고르면 뽑을 것이 없어 멈추던 버그 — 2026-12-25)
 //   2c) 연결표(data/spec) 방식 1과제: 요구사항 묶음마다 본문·모범답안 고치기가 맞물림, seed 1~20의 장비 수·예상 소요·충돌 0, 채점이 쓰는 주소·FQDN이 과제지에 있음, 빼고 다시
 //   2d) 모범답안 "작업 순서" 표(연결표의 order): 실린 절이 빠짐없이 한 번씩, 없는 절·소제목 없음 / 풀이 랩: 재시작 명령 나누기·순서 읽기·라우터 게이트웨이·자식 도메인 계정
 //   3) 학습용 실습: 모든 주제가 만들어지고, 채점 번호마다 명령·# 기대:가 있고, IOS 기본값(exec-timeout 10 0)을 요구하지 않음
@@ -128,6 +129,26 @@ if (HAS_DATA) {
   }
 }
 ok(/YEARS_DEFAULT = YEARS\.filter\(y => y >= 2020\)/.test(fs.readFileSync(path.join(ROOT, 'tools/generator/index.html'), 'utf8')), '[화면] 처음 고른 연도가 2020~2025가 아님(같은 seed의 결과가 CLI와 달라짐)');
+
+// 2b-1) 4과제 한 해만 고르기
+let oneCases = 0;
+if (HAS_DATA) {
+  const MG = rd('module_grading.json'), g4 = { ...data, grading: require(path.join(ROOT, 'tools/grading-merge.js'))(rd('grading.json')), links: MG.links, exact: MG.exact, addr: MG.addr, graders: MG.graders, ungradable: MG.ungradable, solutions: rd('solutions.json') };
+  for (const y of [2021, 2022, 2023, 2024, 2025]) {
+    oneCases++;
+    const tag = `[4과제 ${y}년만]`;
+    try {
+      const res = G.generate(mods, { section: 4, years: [y], seed: 1, skip: MG.ungradable });
+      const pk = quiet(() => P.buildPackage(res, g4, { fixedIp: true }));
+      ok(res.picks.length >= 6, `${tag}: 요구사항이 ${res.picks.length}개뿐`);
+      ok(!pk.flat.some(f => f.src.placeholder), `${tag}: 채점 항목 없는 요구사항`);
+      ok(!/찾지 못했/.test(pk.solutionMd), `${tag}: 솔루션 절 없는 요구사항`);
+      const used = new Set(Object.entries(MG.exact).filter(([id]) => id.startsWith(`${y}-4-`)).flatMap(([, v]) => v));
+      const left = g4.grading[`${y}-4`].items.map(i => i.no).filter(n => !used.has(n));
+      ok(!left.length, `${tag}: 요구사항에 안 붙은 채점 번호 ${left}`);
+    } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
+  }
+}
 
 // 2c) 연결표(data/spec) 방식 1과제 — 과제지만으로 풀 수 있고, 과제지에 없는 값은 채점하지 않고, 모범답안이 그 조합에 맞는지
 let specCases = 0;
@@ -376,6 +397,6 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   ok(!raw.length && /prefers-color-scheme:\s*dark/.test(css), `[화면] ${f}: 변수 아닌 색 ${raw.length}줄(${raw.map(x => x.trim().slice(0, 40)).join(' / ')}) 또는 어두운 화면 없음`);
   ok(/\.hidden\s*\{\s*display:\s*none\s*!important/.test(h), `[화면] ${f}: .hidden에 !important 없음 → 미리보기 닫기 버튼 줄이 남음`);
 }
-console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 2018·2019 ${oldCases}조합 · 실습 주제 ${topics}개 · 답안 검사 ${answerPk}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
+console.log(`VM 수 맞춤 ${vmCases}조합 · 기본 VM 수 맞춤 ${defCases}조합 · 경계 장비 ${edgeCases}조합 · IP 대역 ${ipCases}개 · 2018·2019 ${oldCases}조합 · 4과제 한 해 ${oneCases}조합 · 실습 주제 ${topics}개 · 답안 검사 ${answerPk}개 · 기준선 — 확인 ${pass}건 통과, 실패 ${fails.length}건`);
 if (fails.length) { fails.forEach(f => console.log('  ✗ ' + f)); process.exit(1); }
 console.log('모두 통과');

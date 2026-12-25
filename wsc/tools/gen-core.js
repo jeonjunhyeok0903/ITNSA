@@ -21,7 +21,7 @@
     ['DNS', /DNS/i],
     ['DHCP', /DHCP/i],
     ['NTP', /NTP|시간/i],
-    ['인증기관(PKI)', /인증 ?기관|인증기관|\bCA\b|PKI|CES|Certificate/i],
+    ['인증기관(PKI)', /인증 ?기관|인증기관|\bCA\b|PKI|\bCES\b|Certificate/i],
     ['디렉터리·인증', /LDAP|Active Directory|디렉터리|도메인 서비스|Kerberos|인증 서비스|AAA|Console Auth|NPS/i],
     ['메일', /메일|Mail|Email|Thunderbird|postfix/i],
     ['프록시', /프록시|Proxy|ARR/i],
