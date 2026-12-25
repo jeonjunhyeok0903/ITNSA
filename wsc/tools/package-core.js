@@ -1377,7 +1377,8 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       const per = flat.length ? G.TOTAL[sec] / flat.length : 0;
       const b = { estMin: Math.round(est), ratio: Math.round(est / 240 * 100) / 100, items: flat.length, perItem: Math.round(per * 100) / 100, avgPerItem: Math.round(avgPer * 100) / 100, warn: [] };
       if (sec === 4) return b; // 4과제는 경기시간이 과제마다 달라(1~4시간) 판정하지 않음
-      if (b.ratio < 0.8) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 4시간의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항이 적어 시간이 남음: 요구사항을 더 뽑거나 경기시간을 줄일 것`);
+      if (b.ratio < 0.8 && res.vmNeed) b.warn.push(`VM ${res.vmLimit}대 제한 때문에 예상 소요 ${b.estMin}분(경기시간의 ${Math.round(b.ratio * 100)}%)만 채움 — VM ${res.vmNeed}대 이상이면 80%를 넘음. VM 수를 늘리거나 다른 연도를 고를 것`);
+      else if (b.ratio < 0.8) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 4시간의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항이 적어 시간이 남음: 요구사항을 더 뽑거나 경기시간을 줄일 것`);
       if (b.ratio > 0.95) b.warn.push(`예상 소요 ${b.estMin}분 = 경기시간 4시간의 ${Math.round(b.ratio * 100)}% (기준 80~95%) — 요구사항을 줄일 것`);
       if (avgPer && per > avgPer * 2) b.warn.push(`채점 ${b.items}개에 총점 ${G.TOTAL[sec]}점을 나눠 항목당 ${b.perItem}점 — 기출 평균 ${b.avgPerItem}점의 2배 이상: 총점을 줄이거나 요구사항을 늘릴 것`);
       return b;

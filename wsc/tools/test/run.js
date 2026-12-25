@@ -202,6 +202,13 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
       const m = data.identity.passwords.filter(x => new RegExp(`(?<!_)${x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?!_)`).test(pk.taskMd + pk.gradeMd + pk.scriptTxt + pk.solutionMd)).length; ok(!m, `${tag}: 원본 암호 ${m}종이 남음`);
     } catch (e) { fails.push(`${tag}: 예외 ${e.message}`); }
   }
+  // VM이 모자라 분량이 빌 때: 몇 대부터 채워지는지 알려 주고, 그 대수면 정말 80%를 넘는다
+  try {
+    const o = { section: 1, years: [2024], seed: 1 }, small = P.pick(mods, { ...o, vmCount: 7 }, sd);
+    ok(small.vmNeed > 7, `[연결표] 2024 VM7: 필요한 대수 안내 없음(${small.vmNeed})`);
+    const big = P.pick(mods, { ...o, vmCount: small.vmNeed }, sd), r = quiet(() => P.buildPackage(big, sd, { vmCount: small.vmNeed, fixedIp: true })).balance.ratio;
+    ok(!big.vmNeed && r >= 0.8, `[연결표] 2024 VM${small.vmNeed}: 비율 ${r}`);
+  } catch (e) { fails.push(`[연결표] VM 안내: 예외 ${e.message}`); }
   // 빼고 다시(--skip): 뺀 요구사항과 그것을 필요로 하는 요구사항이 다시 나오지 않음
   try {
     const a = P.pick(mods, { ...opt, seed: 12 }, sd), id = a.picks[a.picks.length - 1].id, b = P.pick(mods, { ...opt, seed: 12, skipIds: [id], skip: [id] }, sd);
