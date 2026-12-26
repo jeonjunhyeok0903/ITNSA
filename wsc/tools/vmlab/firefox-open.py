@@ -37,6 +37,13 @@ try:
         r=until(lambda:find(q),40)
         if not r:print('NOFIND='+q);print(js(TEXT)[:300]);sys.exit(0)
         return r
+    F=[];last=[None]
+    def refill(): # 화면의 스크립트가 늦게 떠서 넣은 글을 지우는 일이 있다(2022-1 Cockpit, 랩 2026-12-26) → 비었으면 다시 넣고 True
+        n=False
+        for q,t in F:
+            i=find(q)
+            if i and js('const e=document.querySelector(%s);return e?e.value:null'%json.dumps(q))!=t:c('WebDriver:ElementClear',{'id':i});c('WebDriver:ElementSendKeys',{'id':i,'text':t});n=True
+        return n
     c('WebDriver:NewSession',{'capabilities':{'alwaysMatch':{'acceptInsecureCerts':False}}})
     e,_=c('WebDriver:Navigate',{'url':sys.argv[1]})
     if e:print('OPEN='+e['error'],e['message'][:160]);sys.exit(0)
@@ -44,11 +51,20 @@ try:
     if not a:print(js('return document.body.innerText')[:200])
     while a:
         w=a.pop(0)
-        if w=='fill':q=el(a.pop(0));c('WebDriver:ElementSendKeys',{'id':q,'text':a.pop(0)})
-        elif w=='click':c('WebDriver:ElementClick',{'id':el(a.pop(0))});time.sleep(1)
+        if w=='fill':q=a.pop(0);t=a.pop(0);c('WebDriver:ElementSendKeys',{'id':el(q),'text':t});F.append((q,t))
+        elif w=='click':
+            q=last[0]=a.pop(0);i=el(q)
+            if F:time.sleep(1);refill()
+            c('WebDriver:ElementClick',{'id':i});time.sleep(1)
         elif w=='gone':
             q=a.pop(0)
-            if not until(lambda:not find(q),40):print('STILL='+q);print(js(TEXT)[:300])
+            def out():
+                if not find(q):return True
+                if F and last[0] and refill():
+                    i=find(last[0])
+                    if i:c('WebDriver:ElementClick',{'id':i})
+            r=until(out,40);F.clear()
+            if not r:print('STILL='+q);print(js(TEXT)[:300])
         elif w=='open':c('WebDriver:Navigate',{'url':urljoin(c('WebDriver:GetCurrentURL')[1]['value'],a.pop(0))})
         elif w=='wait':q=a.pop(0);print('WAIT='+('OK ' if until(lambda:q in js(TEXT),60) else 'NO ')+q)
         elif w=='text':print(js(TEXT)[:1500])

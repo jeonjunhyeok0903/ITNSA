@@ -153,7 +153,7 @@ if (HAS_DATA) {
 }
 
 // 2c) 연결표(data/spec) 방식 1과제 — 과제지만으로 풀 수 있고, 과제지에 없는 값은 채점하지 않고, 모범답안이 그 조합에 맞는지
-let specCases = 0;
+let specCases = 0, dhcpCases = 0;
 if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
   const SP = require(path.join(ROOT, 'tools/spec-core.js')), C = require(path.join(ROOT, 'tools/conflict-core.js'));
   const MG = rd('module_grading.json'), { spec } = require(path.join(ROOT, 'tools/spec.js')).load(ROOT, mods);
@@ -207,11 +207,21 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
       // 답안 주소 표의 장비·주소가 이 과제의 구성표와 같은지
       const nt = sec === 2 ? Object.entries(require(path.join(ROOT, 'tools/vmlab/answer.js')).nicTable(md)).filter(([ip, x]) => x.host && !pk.topo.hosts.some(h => h.name === x.host && h.ifs.some(f => f.ip === ip)) && pk.topo.hosts.some(h => h.name === x.host && !h.dhcp)) : [];
       ok(!nt.length, `[주소 표] ${t} seed${seed}: 구성표에 없는 ${nt.map(([ip, x]) => x.host + ' ' + ip).join(', ')}`);
+      // DHCP 서버를 만드는 절 안에서 클라이언트가 주소를 다시 받는다 — 맨 끝에서만 받으면 그 사이의 클라이언트 단계가 주소 없이 실패한다(2024-1 PUBCLIENT)
+      const dc = sec === 1 ? pk.topo.hosts.filter(h => !h.l2 && h.ifs.some(f => f.ip === 'DHCP')).map(h => h.name) : [], ds = dc.length ? md.split(/^(?=#{2,3} )/m).filter(b => /^### /.test(b) && /kea-dhcp4-server|isc-dhcp-server/.test(b)) : [];
+      ok(ds.every(b => b.lastIndexOf('nmcli -w 20 device connect') > b.search(/kea-dhcp4-server|isc-dhcp-server/)), `[주소 다시 받기] ${t} seed${seed}: DHCP 서버 절 뒤에 없음(${dc.join(', ')})`);
+      if (ds.length) dhcpCases++;
       // 이름에 점이 있는 클라이언트(2022-1 ADM.KVM)는 짧은 이름도 /etc/hosts에 — 없으면 Firefox가 DNS 답을 40초 기다린다. 서버는 다른 장비와 겹칠 수 있어 넣지 않는다
       const nm = [...md.matchAll(/127\.0\.1\.1 ([\w.-]+)( [\w-]+)?\/" \/etc\/hosts/g)].map(m => [m[1], (m[2] || '').trim()]), noShort = nm.filter(([n, x]) => x !== (n.includes('.') ? n.split('.')[0] : ''));
       ok(!noShort.length && (t !== '2022-1' || nm.some(([n]) => n.includes('.'))), `[장비 이름] ${t} seed${seed}: 짧은 이름 ${JSON.stringify(noShort.length ? noShort : nm)}`);
     }
   }
+  // 기본 조합에 DHCP가 안 뽑히는 2024년은 전체를 만들어 본다(랩에서 문제가 났던 조합)
+  try {
+    const md = quiet(() => P.buildPackage(P.pick(mods, { section: 1, years: [2024], seed: 1, count: 40 }, sd), sd, { fixedIp: true, sameRoleOnly: true })).solutionMd, b = md.split(/^(?=#{2,3} )/m).filter(x => /^### /.test(x) && /kea-dhcp4-server|isc-dhcp-server/.test(x));
+    ok(b.length && b.every(x => /#### [^\n]*PUBCLIENT[^\n]*\n\n\*\*주소 다시 받기/.test(x)), `[주소 다시 받기] 2024-1 전체: DHCP 서버 절 ${b.length}개 뒤에 없음`);
+  } catch (e) { fails.push(`[주소 다시 받기] 2024-1 전체: 예외 ${e.message}`); }
+  ok(dhcpCases >= 6, `[주소 다시 받기] 본 답안이 ${dhcpCases}개뿐`);
   const plain = h => h.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\\(.)/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').toLowerCase();
   const opt = { section: 1, years: YEARS, vmCount: P.defaultVmTarget(data.hosts, 1) };
   for (let seed = 1; seed <= 20; seed++) {
@@ -436,6 +446,11 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   for (const c of ['ansible-playbook /opt/rollback.yml', 'systemctl stop nginx', "printf 'To: a\\r\\nSubject: b' | curl -T - smtp://x"]) ok(two(c) === 0, `[자가 채점] 순서가 중요한 번호를 자동으로 판정함: ${c}`);
   ok(two("Set-ADAccountPassword 'u1' -OldPassword $a -NewPassword $b; $?") === 1, '[자가 채점] 암호를 바꾸는 번호(두 번째부터 틀림)를 자동으로 판정함');
   ok(/\nsleep 3\r?\nfi/.test(SELF.build('# 1번 VPN\n# 장비: A\nnmcli con down v\n# 기대: x\n', 1, '시험').text) && !/\nsleep 3\r?\n/.test(SELF.build('# 1번 보기\n# 장비: A\nhost a\n# 기대: x\n', 1, '시험').text), '[자가 채점] VPN을 끊은 뒤 기다리지 않음(다음 번호가 VPN의 DNS를 씀)');
+  { // 자동으로 판정하는 번호의 "확인 방법" 줄은 틀렸다고 나올 때만 같이 보인다(2021-2 15번: 채점이 CA를 옮겨 놓아 두 번째 채점은 X가 나온다)
+    const n = "# 1번 가\n# 장비: A\n# 확인 방법: '가'로 옮긴 뒤 채점\necho hi\n# 기대: nope\n# 2번 나\n# 장비: A\necho hi\n# 기대: hi\n", b = SELF.build(n, 1, '시험').text, p = SELF.build(n, 2, '시험').text;
+    ok(b.includes("g 1 30 '가' '' ''\\''가'\\''로 옮긴 뒤 채점'") && /^g 2 30 '나'$/m.test(b), '[자가 채점] 리눅스: 채점할 때 주의가 빠지거나 엉뚱한 번호에 붙음');
+    ok(p.includes(" '' '''가''로 옮긴 뒤 채점' }") && /Test-WscItem 2 [^\n]*@\('hi'\) \}/.test(p), '[자가 채점] 윈도우: 채점할 때 주의가 빠지거나 엉뚱한 번호에 붙음');
+  }
   ok(two('showmount -e | grep /data') === 2, '[자가 채점] 보기만 하는 번호까지 사람에게 넘김');
   const bash = spawnSync('bash', ['--version']).status === 0, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-self-'));
   try {
