@@ -169,7 +169,16 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     for (let k = 0; k < 60; k++) { const s = new Set(); for (const i of ids) if (rng() < 0.35) for (const x of SP.closure(ex, i)) s.add(x); if (s.size) sets.push(s); }
     for (const s of sets) {
       specCases++;
-      try { SP.resolve({ section: +t.slice(5), picks: [...s].map(i => Object.assign({}, ex.mods.get(i))) }, sd); } catch (e) { bad.add(e.message); }
+      try {
+        const rs = SP.resolve({ section: +t.slice(5), picks: [...s].map(i => Object.assign({}, ex.mods.get(i))) }, sd), live = rs.explicit[t];
+        // 만들지 않는 장비라고 알린 것이 실제로는 구성표에 있으면 안 된다
+        for (const p of rs.picks) for (const m of p.text.matchAll(/^※ 이 과제에서는 ([A-Za-z0-9., -]+) 장비를 구성하지 않습니다/gm)) for (const n of m[1].split(', ')) if (live.includes(n)) bad.add(`${p.id} 있는 장비 ${n}을 없다고 적음`);
+      } catch (e) { bad.add(e.message); }
+      // 자동 채점 줄(&)만 남은 장비 칸은 볼 것이 없는 장비를 과제에 끌고 온다(2025-3 20번의 BR2-CLI)
+      const has = x => s.has(x), its = SP.itemsOf(ex, s);
+      for (const n of its) for (const p of SP.parseCheck(ex.spec.items[n].check, has)) if (p.dev && p.lines.every(x => x.k === 'auto')) bad.add(`채점 ${n}번 @${p.dev}: 자동 채점 줄만 있음`);
+      // 주소표가 DHCP뿐인 장비가 나오면 DHCP를 주는 요구사항도 있어야 한다
+      if (ex.spec.net && ![...s].some(i => /DHCP/i.test(ex.mods.get(i).text))) for (const n of SP.hostSet(ex, s, true)) { const a = (ex.spec.net.addrs || []).filter(x => x[0] === n && SP.cond(x[3], has)); if (a.length && a.every(x => [].concat(x[2]).every(v => /DHCP/.test(v)))) bad.add(`${n}: 주소를 주는 요구사항 없음(${[...s].join('+')})`); }
       const e2 = { ...ex, has: x => s.has(x), set: s };
       for (const x of secs) try { SP.solBody(e2, String(x.no), x.body); } catch (e) { bad.add(e.message); }
     }

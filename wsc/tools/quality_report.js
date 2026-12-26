@@ -124,7 +124,8 @@ function measure(sec, seed) {
   for (const x of CC.check(pk)) add('a', 'fail', '충돌 검사: ' + x.k, x.msg);
   const paths = new Set();
   for (const l0 of lines) {
-    const l = (/\b(awk|sed|e?grep)\b/.test(l0) ? l0.replace(/'[^']*'/g, "''") : l0).replace(/\b(?:https?|ftps?):\/\/\S+/gi, "").replace(/[\w.-]+:\d+\/\S*/g, ""); // awk·sed 프로그램 안의 /정규식/은 경로가 아님 + 주소(http://… , 127.0.0.1:9200/…/_count)는 URL 경로(측정 보정 2026-12-21)
+    const l = (/\b(awk|sed|e?grep)\b/.test(l0) ? l0.replace(/'[^']*'/g, "''") : l0).replace(/\b(?:https?|ftps?):\/\/\S+/gi, "").replace(/[\w.-]+:\d+\/\S*/g, "").replace(/'\/[\w./-]+\.php'/g, m => (/https?:\/\//i.test(l0) ? "''" : m)); // 웹 주소에 이어 붙이는 경로('/api_jsonrpc.php')는 파일이 아님(측정 보정 2026-12-26)
+    // awk·sed 프로그램 안의 /정규식/은 경로가 아님 + 주소(http://… , 127.0.0.1:9200/…/_count)는 URL 경로(측정 보정 2026-12-21)
     for (const m of l.matchAll(/(?<![\w.:/~$-])\/[A-Za-z_][\w.@+-]*(?:\/[\w.@+*-]*)*/g)) {
       const p = m[0].replace(/\*.*$/, '').replace(/[/.]+$/, '');
       if (/^\/dev\/(null|stdout|stderr|zero)$/.test(p)) continue; // 출력 버리기
@@ -161,7 +162,7 @@ function measure(sec, seed) {
   const present = new Set();
   for (const h of topo.hosts) { present.add(h.name.toLowerCase()); present.add(h.name.toLowerCase().split('.')[0]); }
   for (const hs of Object.values(data.hosts || {})) for (const h of hs) if ((h.alias || []).some(x => present.has(String(x).toLowerCase()))) present.add(h.name.toLowerCase()); // 측정 보정(2026-12-21): 과제지 본문의 다른 이름 — 연결표는 FW1·FW2로 장비를 두고 본문은 PUBLIC-FW(=FW1/FW2)라고 부름(hosts.manual alias)
-  const isPresent = n => { const l = n.toLowerCase(); return present.has(l) || present.has(l.split('.')[0]) || topo.hosts.some(h => /~/.test(h.name) && h.name.toLowerCase().replace(/-?\d+~\d+$/, '') === l); }; // VDI-1~3 ← "VDI"
+  const isPresent = n => { const l = n.toLowerCase(); return present.has(l) || present.has(l.split('.')[0]) || topo.hosts.some(h => h.name.toLowerCase().replace(/-?\d+~\d+$|-\d+$/, '') === l && h.name.toLowerCase() !== l); }; // VDI-1~3 ← "VDI"
   const allTopo = topo.hosts.map(h => h.name);
   for (const lf of leaves) {
     const task = lf.pick ? lf.pick.task : null;
@@ -187,7 +188,7 @@ function measure(sec, seed) {
       refs.add(t);
     }
     lf.refs = [...refs]; lf.all = ALL_REF.test(body);
-    const absent = r => new RegExp(`이 과제에서는 ${reEsc(r.split('.')[0])} (?:장비|디바이스)를 구성하지 않습니다`).test(body); // 주소만 알려 주고 만들지 않는 장비라고 과제지에 밝힌 것
+    const absent = r => new RegExp(`이 과제에서는 (?:[A-Za-z0-9-]+, )*${reEsc(r.split('.')[0])}(?:, [A-Za-z0-9-]+)* (?:장비|디바이스)를 구성하지 않습니다`).test(body); // 주소만 알려 주고 만들지 않는 장비라고 과제지에 밝힌 것
     // 측정 보정(2026-12-21): 이름이 DNS 레코드 값("ROAD-DC2.road.com")이나 제품 이름("Windows Defender")으로만 나오면 장비를 가리키는 것이 아님
     const onlyAsName = r => !word(r).test(body.replace(new RegExp(`(^|[^A-Za-z0-9_-])${reEsc(r)}(?=\\.[A-Za-z0-9-]+\\.[A-Za-z]{2,})`, 'g'), '$1').replace(/Windows\s+Defender/gi, ''));
     for (const r of lf.refs) if (!isPresent(r) && !absent(r) && !onlyAsName(r)) add('b', 'fail', '요구사항이 구성표에 없는 장비를 가리킴', r);
@@ -235,6 +236,17 @@ function measure(sec, seed) {
     const inner = [...nets].filter(n => { const [ip, len] = n.split('/'); return +len > +m[2] && ip2n(ip) >= base && ip2n(ip) < base + size; });
     if (inner.length >= 2) add('c', 'ind', '과제지 대역들을 묶는 축약 대역(요구사항에서 계산됨)', m[0]);
     else add('c', 'fail', '채점 대역이 과제지에 없음', m[0]);
+  }
+  // 측정 보정(2026-12-26): 3과제는 "show ip nat translations"처럼 명령에 값이 없고 기대 출력에 있다 → 기대 줄의 주소·도메인이 과제지에서 나오는 값인지 본다
+  if (!checked) for (const l of pk.scriptTxt.split('\n').filter(x => /^# 기대:/.test(x)).map(x => x.slice(5).replace(/\\\./g, '.'))) {
+    for (const m of l.matchAll(/(?<![\d.])(\d{1,3}(?:\.\d{1,3}){3})(?![\d.])/g)) {
+      if (m[1].split('.').some(x => +x > 255) || /^(?:0|255|127)\./.test(m[1])) continue; // 127.127.1.1 = 시스코 NTP 서버의 기본 표시값
+      checked++; if (TT.includes(m[1]) || [...nets].some(n => netKey(m[1], +n.split('/')[1]) === n)) continue;
+      // 과제지 대역의 앞 8·16비트만 남긴 값(6RD의 V4 Prefix 211.170.0.0)은 요구사항에서 계산되는 간접값
+      const up = [8, 16].some(b => m[1].split('.').slice(b / 8).every(x => x === '0') && [...nets].some(n => +n.split('/')[1] > b && netKey(n.split('/')[0], b) === netKey(m[1], b)));
+      add('c', up ? 'ind' : 'fail', up ? '과제지 대역들을 묶는 축약 대역(요구사항에서 계산됨)' : '채점 기대 출력의 주소가 과제지에 없음', m[1]);
+    }
+    for (const m of l.matchAll(/(?<![\w.@/-])(?:[A-Za-z0-9][A-Za-z0-9-]*\.)+(?:org|net|com|kr|local|lan)(?![\w-])/gi)) { checked++; if (!inTask(m[0]) && !inTask(m[0].split('.').slice(1).join('.'))) add('c', 'fail', '채점 기대 출력의 도메인이 과제지에 없음', m[0]); }
   }
   const noCmd = (pk.scriptTxt.match(/^# \(명령 없음/gm) || []).length;
   if (noCmd) add('c', 'unk', '채점 명령이 없는 항목이 있음(값 확인 불가)', noCmd + '개');
