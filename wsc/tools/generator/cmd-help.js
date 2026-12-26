@@ -116,8 +116,15 @@
     const seen = new Map(); for (const x of lines(md)) for (const h of find(x) || []) if (h[2] && !seen.has(h[1])) seen.set(h[1], h[2]);
     return [...seen];
   }
-  // 채점 정규식을 사람이 읽는 글로
-  const human = re => String(re).replace(/^\^|\$$/g, '').replace(/\(\?[:=!<]*/g, '(').replace(/\\s[*+]/g, ' ').replace(/\[1-9\]\\d\*|\\d[+*]|\\d(?:\{[\d,]+\})?|\[0-9\][+*]?/g, 'N').replace(/\\S[+*]|\.\*\??|\[\^[^\]]*\][+*]/g, '…').replace(/\\([^\w])/g, '$1').replace(/\\[bs]/g, ' ').replace(/ +/g, ' ').trim();
+  // 채점 정규식을 사람이 읽는 글로 (… = 아무 글, N = 숫자, "no:" = 나오면 안 되는 글)
+  const human = re => {
+    const no = [], s0 = String(re).replace(/\(\?<?!\\S\)|\(\?<?!\[\\s\\S\]\*?\)/g, '')
+      .replace(/\(\?!((?:[^()\\]|\\.|\((?:[^()\\]|\\.)*\))*)\)/g, (_, x) => { no.push(x); return ''; }).replace(/\(\?<!(?:[^()\\]|\\.)*\)/g, '').replace(/\(\?<?=((?:[^()\\]|\\.)*)\)/g, '$1');
+    const f = t => t.replace(/\\\\\?/g, '\\\\').replace(/\\s\*\$\\s\*\^\\s\*/g, ' / ').replace(/^\^/, '').replace(/([^\\]|^)\$$/, '$1').replace(/\(\?:/g, '(').replace(/\[\\s\\S\]\*\??|\[\\w[^\]]*\][*+]?|\[\^[^\]]*\][+*]?|\\S[+*]?|\\w[+*]?|\.[*+]\??/g, '…')
+      .replace(/\\s[+*]?|\\b/g, ' ').replace(/ [?*+]/g, ' ').replace(/\[1-9\]\\d\*|\\d(?:[+*?]|\{[\d,]+\})?|\[0-9\](?:[+*?]|\{[\d,]+\})?/g, 'N').replace(/\\([^\w])/g, '$1').replace(/\{(\d+)\}$/, ' ×$1').replace(/…+/g, '…').replace(/ +/g, ' ').trim();
+    const s = f(s0), n = no.map(f).map(x => x.replace(/^…|…$/g, '').trim()).filter(Boolean);
+    return (s || (n.length ? '' : String(re))) + (n.length ? (s ? ' ' : '') + '(no: ' + n.join(', ') + ')' : '');
+  };
   const code = s => (/`/.test(s) ? '`` ' + s + ' ``' : '`' + s + '`');
   // checks = [{ no, title, parts: [{ dev, cmds, expect }] }]
   function notes(md, checks) {

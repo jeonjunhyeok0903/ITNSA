@@ -212,6 +212,18 @@
     return { text: t, tables };
   }
 
+  // 본문이 이번 구성표에 없는 기출 장비를 가리키면(DNS 표의 FILE1, "ISP, CLIENT 디바이스는 가입하지 않습니다") 만들지 않는 장비라고 알린다
+  //   흔한 이름(DC·CLIENT·mail …)은 뒤에 "디바이스·장비"가 붙을 때만, FQDN(mail.example.org)은 이름일 뿐이라 뺀다
+  const COMMON_NAME = /^(?:mail|file|public|private|client\d*|server|www|ns\d*|proxy|web\d*|db|dns|dc|ca|vpn|isp|inet|router|switch|host|monitor)$/i;
+  //   DNS 표에 이름이 있으면 채점이 그 레코드를 보므로, 레코드는 만들어야 한다고 같이 적는다
+  const inDnsTable = (p, n) => [...String(p.text || '').matchAll(/\[\[표:(\d+)\]\]/g)].map(m => (p.tables || {})[m[1]]).filter(Boolean).some(x => x.rows.some(r => r.some(c => c && /^(?:RR Type|Record|레코드)$/i.test(String(c.t).trim()))) && x.rows.some(r => r.some(c => c && new RegExp(`(?:^|[^A-Za-z0-9_-])${n}(?![A-Za-z0-9_-])`, 'i').test(c.t))));
+  function absentHosts(p, names) {
+    const body = String(p.text || ''), shown = [...body.matchAll(/\[\[표:(\d+)\]\]/g)].map(m => (p.tables || {})[m[1]]).filter(Boolean); // 본문에 실제로 들어가는 표만
+    const t = [body, ...shown.flatMap(x => x.rows).flatMap(r => r.map(c => (c && c.t) || ''))].join('\n'), esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return names.filter(n => !new RegExp(`${esc(n)}(?:, [A-Za-z0-9-]+)* (?:장비|디바이스)를 구성하지 않습니다`).test(t)
+      && new RegExp(`(?:^|[^A-Za-z0-9_.-])${esc(n)}(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])` + (COMMON_NAME.test(n) ? '(?:\\s*,\\s*[A-Za-z0-9-]+)*\\s*(?:디바이스|장비)' : ''), 'm').test(t));
+  }
+
   // ── 출제 패키지용: 뽑은 요구사항 → 본문·채점 항목·장비 ──
   function resolve(res, data) {
     const tasks = [...new Set(res.picks.map(p => p.task))], S = {}, log = [], out = { hosts: {}, log, notes: [], give: [], files: [], env: [], answers: [], changed: [], explicit: {}, ctx: new Set() };
@@ -254,6 +266,11 @@
         const i = at(t, id); if (mapped[i].length) continue;
         (shared[i] = shared[i] || []).push({ pick: at(t, ownerOf(ex.spec.items[no], ex.has)), no });
       }
+    }
+    const live = new Set(tasks.flatMap(t => S[t].keep));
+    for (const p of picks) {
+      const gone = absentHosts(p, S[p.task].hosts.map(h => h.name).filter(n => !live.has(n))); if (!gone.length) continue;
+      const f = `이 과제에서는 ${gone.join(', ')} 장비를 구성하지 않습니다${gone.some(n => inDnsTable(p, n)) ? '(표에 적힌 DNS 레코드는 그대로 만듭니다)' : ''}.`; p.text += '\n※ ' + f; log.push([p, '보충 문장', '', f]);
     }
     return Object.assign(out, { picks, mapped, shared, S, ungraded: picks.filter((p, i) => !mapped[i].length && !shared[i] && !p.ctx) });
   }

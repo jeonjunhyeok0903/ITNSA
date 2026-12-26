@@ -169,7 +169,16 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     for (let k = 0; k < 60; k++) { const s = new Set(); for (const i of ids) if (rng() < 0.35) for (const x of SP.closure(ex, i)) s.add(x); if (s.size) sets.push(s); }
     for (const s of sets) {
       specCases++;
-      try { SP.resolve({ section: +t.slice(5), picks: [...s].map(i => Object.assign({}, ex.mods.get(i))) }, sd); } catch (e) { bad.add(e.message); }
+      try {
+        const rs = SP.resolve({ section: +t.slice(5), picks: [...s].map(i => Object.assign({}, ex.mods.get(i))) }, sd), live = rs.explicit[t];
+        // 만들지 않는 장비라고 알린 것이 실제로는 구성표에 있으면 안 된다
+        for (const p of rs.picks) for (const m of p.text.matchAll(/^※ 이 과제에서는 ([A-Za-z0-9., -]+) 장비를 구성하지 않습니다/gm)) for (const n of m[1].split(', ')) if (live.includes(n)) bad.add(`${p.id} 있는 장비 ${n}을 없다고 적음`);
+      } catch (e) { bad.add(e.message); }
+      // 자동 채점 줄(&)만 남은 장비 칸은 볼 것이 없는 장비를 과제에 끌고 온다(2025-3 20번의 BR2-CLI)
+      const has = x => s.has(x), its = SP.itemsOf(ex, s);
+      for (const n of its) for (const p of SP.parseCheck(ex.spec.items[n].check, has)) if (p.dev && p.lines.every(x => x.k === 'auto')) bad.add(`채점 ${n}번 @${p.dev}: 자동 채점 줄만 있음`);
+      // 주소표가 DHCP뿐인 장비가 나오면 DHCP를 주는 요구사항도 있어야 한다
+      if (ex.spec.net && ![...s].some(i => /DHCP/i.test(ex.mods.get(i).text))) for (const n of SP.hostSet(ex, s, true)) { const a = (ex.spec.net.addrs || []).filter(x => x[0] === n && SP.cond(x[3], has)); if (a.length && a.every(x => [].concat(x[2]).every(v => /DHCP/.test(v)))) bad.add(`${n}: 주소를 주는 요구사항 없음(${[...s].join('+')})`); }
       const e2 = { ...ex, has: x => s.has(x), set: s };
       for (const x of secs) try { SP.solBody(e2, String(x.no), x.body); } catch (e) { bad.add(e.message); }
     }
@@ -410,12 +419,28 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   ok(s1.items.map(x => x.devs.length).join() === '1,2,0,0,0' && s2.items.length === 5 && !SELF.build(scr, 3, '시험').text, '[자가 채점] 사람이 봐야 하는 번호(장비를 오감·자동·직접 입력)를 자동으로 판정함');
   const m = SELF.merge(s1.items, SELF.parse('=== 결과 ===\n1 A O\n2 A O\n3 A △\n[4번] 도구 : O\n5 X'));
   ok(m[1] === true && m[2] === null && m[3] === null && m[5] === false, `[자가 채점] 붙여 넣은 결과를 잘못 모음 ${JSON.stringify(m)}`);
+  ok(/^[a-z]+\.sh$/.test(s1.name) && /^[a-z]+\.ps1$/.test(s2.name), '[자가 채점] 파일 이름은 콘솔에서 칠 수 있게 영어로');
+  ok(SELF.build(scr.replace('1번 맞음', '1번 ‘WSC’ 공유'), 2, '시험').text.includes("'‘‘WSC’’ 공유'"), '[자가 채점] PowerShell이 둥근 따옴표를 따옴표로 읽음(두 번 적어야 함)');
+  for (const [r, w] of [['(?<!\\S)dn:\\s+ou=a,dc=b(?!\\S)', 'dn: ou=a,dc=b'], ['^S=(?!.*ldap:/).*ldaps:///', 'S=…ldaps:/// (no: ldap:/)'], ['^\\s*10\\.1\\.0\\.\\d+\\s*$', '10.1.0.N']]) ok(CH.human(r) === w, `[자가 채점] 정규식을 읽기 쉬운 글로 잘못 바꿈: ${r} → ${CH.human(r)}`);
+  // 앞 장비에서 상태를 바꾼 직후 다른 장비를 봐야 하는 번호는 장비마다 돌리면 틀린다(2026-12-26 VM: 웹 서버 지우기 → 다음 번호가 다시 설치) → 사람이 봄
+  const two = c => SELF.build(['# 1번 순서', '# 장비: A', c, '# 기대: x', '# 장비: B', 'ls /var/www', '# 기대: y'].join('\n'), 1, '시험').items[0].devs.length;
+  for (const c of ['ansible-playbook /opt/rollback.yml', 'systemctl stop nginx', "printf 'To: a\\r\\nSubject: b' | curl -T - smtp://x"]) ok(two(c) === 0, `[자가 채점] 순서가 중요한 번호를 자동으로 판정함: ${c}`);
+  ok(two("Set-ADAccountPassword 'u1' -OldPassword $a -NewPassword $b; $?") === 1, '[자가 채점] 암호를 바꾸는 번호(두 번째부터 틀림)를 자동으로 판정함');
+  ok(two('showmount -e | grep /data') === 2, '[자가 채점] 보기만 하는 번호까지 사람에게 넘김');
   const bash = spawnSync('bash', ['--version']).status === 0, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-self-'));
   try {
     if (bash) {
       fs.writeFileSync(path.join(tmp, 'a.sh'), s1.text.replace(/^\[ "\$\(id.*$/m, '').replace(/cd \/root 2>\/dev\/null/, ':'));
       const o = String(spawnSync('bash', ['a.sh', 'A'], { cwd: tmp, encoding: 'utf8' }).stdout), tail = o.split('===').pop().trim().replace(/\r/g, '').split('\n').join('|');
-      ok(tail === '1 A O|2 A X|3 A △|4 A △|5 A △', `[자가 채점] 장비에서 돌린 결과가 다름: ${tail}`);
+      ok(tail === '1 A O|2 A X|3 A △|4 A △|5 A △|--- O 1 / X 1 / ? 3', `[자가 채점] 장비에서 돌린 결과가 다름: ${tail}`);
+      // 리눅스 글자 콘솔은 한글을 못 그린다 → 거기서는 영어만, 결과 줄은 그대로 읽혀야 함
+      const c = String(spawnSync('bash', ['a.sh', 'A'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, TERM: 'linux' } }).stdout);
+      ok(!/[^\x00-\x7f]/.test(c), `[자가 채점] 콘솔에서 영어가 아닌 글: ${(/[^\x00-\x7f].*/.exec(c) || [''])[0]}`);
+      ok(JSON.stringify(SELF.merge(s1.items, SELF.parse(c))) === JSON.stringify(SELF.merge(s1.items, SELF.parse(o))), '[자가 채점] 콘솔 결과와 한글 결과가 다르게 읽힘');
+      // 장비 이름 고르기: 점이 든 이름, 짧은 이름이 겹치는 장비(2020년 방화벽 두 대가 모두 "fw")
+      fs.writeFileSync(path.join(tmp, 'n.sh'), SELF.build(['fw.a.net', 'fw.b.org', 'SERVER.KVM', 'SERVER', 'file'].map((d, i) => `# ${i + 1}번 이름\n# 장비: ${d}\necho x\n# 기대: x\n`).join('\n'), 1, '시험').text.replace(/^\[ "\$\(id.*$/m, '').replace(/cd \/root 2>\/dev\/null/, ':'));
+      const nm = String(spawnSync('bash', ['-c', 'for n in fw.b.org server.kvm server file.a.net fw web; do bash n.sh $n | grep -oE "^(자가 채점: 시험 / .*|.*여럿|.*없습니다)"; done'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, TERM: 'xterm' } }).stdout).replace(/자가 채점: 시험 \/ /g, '').trim().split(/\r?\n/).join('|');
+      ok(/^fw\.b\.org\|SERVER\.KVM\|SERVER\|file\|fw: .*여럿\|web.*없습니다$/.test(nm), '[자가 채점] 장비 이름을 잘못 고름: ' + nm);
     }
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   // 실습·블록·복합 답안: 쓴 명령이 모두 사전에 있고, 확인·명령 설명이 절마다 있음
