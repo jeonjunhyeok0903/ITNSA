@@ -419,6 +419,8 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   ok(s1.items.map(x => x.devs.length).join() === '1,2,0,0,0' && s2.items.length === 5 && !SELF.build(scr, 3, '시험').text, '[자가 채점] 사람이 봐야 하는 번호(장비를 오감·자동·직접 입력)를 자동으로 판정함');
   const m = SELF.merge(s1.items, SELF.parse('=== 결과 ===\n1 A O\n2 A O\n3 A △\n[4번] 도구 : O\n5 X'));
   ok(m[1] === true && m[2] === null && m[3] === null && m[5] === false, `[자가 채점] 붙여 넣은 결과를 잘못 모음 ${JSON.stringify(m)}`);
+  const again = SELF.merge(s1.items, SELF.parse('1 A X\n1 A O\n3 X\n3 O\n2 A O\n2 B X\n2 B O'));
+  ok(again[1] === true && again[3] === true && again[2] === true, `[자가 채점] 다시 돌려 이어 붙인 결과가 앞의 X에 묻힘 ${JSON.stringify(again)}`);
   ok(/^[a-z]+\.sh$/.test(s1.name) && /^[a-z]+\.ps1$/.test(s2.name), '[자가 채점] 파일 이름은 콘솔에서 칠 수 있게 영어로');
   ok(SELF.build(scr.replace('1번 맞음', '1번 ‘WSC’ 공유'), 2, '시험').text.includes("'‘‘WSC’’ 공유'"), '[자가 채점] PowerShell이 둥근 따옴표를 따옴표로 읽음(두 번 적어야 함)');
   for (const [r, w] of [['(?<!\\S)dn:\\s+ou=a,dc=b(?!\\S)', 'dn: ou=a,dc=b'], ['^S=(?!.*ldap:/).*ldaps:///', 'S=…ldaps:/// (no: ldap:/)'], ['^\\s*10\\.1\\.0\\.\\d+\\s*$', '10.1.0.N']]) ok(CH.human(r) === w, `[자가 채점] 정규식을 읽기 쉬운 글로 잘못 바꿈: ${r} → ${CH.human(r)}`);
@@ -426,6 +428,7 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   const two = c => SELF.build(['# 1번 순서', '# 장비: A', c, '# 기대: x', '# 장비: B', 'ls /var/www', '# 기대: y'].join('\n'), 1, '시험').items[0].devs.length;
   for (const c of ['ansible-playbook /opt/rollback.yml', 'systemctl stop nginx', "printf 'To: a\\r\\nSubject: b' | curl -T - smtp://x"]) ok(two(c) === 0, `[자가 채점] 순서가 중요한 번호를 자동으로 판정함: ${c}`);
   ok(two("Set-ADAccountPassword 'u1' -OldPassword $a -NewPassword $b; $?") === 1, '[자가 채점] 암호를 바꾸는 번호(두 번째부터 틀림)를 자동으로 판정함');
+  ok(/\nsleep 3\r?\nfi/.test(SELF.build('# 1번 VPN\n# 장비: A\nnmcli con down v\n# 기대: x\n', 1, '시험').text) && !/\nsleep 3\r?\n/.test(SELF.build('# 1번 보기\n# 장비: A\nhost a\n# 기대: x\n', 1, '시험').text), '[자가 채점] VPN을 끊은 뒤 기다리지 않음(다음 번호가 VPN의 DNS를 씀)');
   ok(two('showmount -e | grep /data') === 2, '[자가 채점] 보기만 하는 번호까지 사람에게 넘김');
   const bash = spawnSync('bash', ['--version']).status === 0, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-self-'));
   try {
