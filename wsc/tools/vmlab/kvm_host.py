@@ -169,6 +169,7 @@ def cmd_base():
         time.sleep(1)
     else: die('정상 종료 안 됨')
     run('qemu-img', 'convert', '-O', 'qcow2', '-c', disk, BASE + '.new'); os.replace(BASE + '.new', BASE)
+    with open(BASE + '.pkgs', 'w') as f: f.write('\n'.join(sorted(JOB['packages'])) + '\n')
     remove_vm(dom); shutil.rmtree(tmp)
     say('✓ %s (%d MB)' % (BASE, os.path.getsize(BASE) >> 20))
     result({'info': info})
@@ -218,8 +219,59 @@ BLANK_NAME_SH = r'''hostnamectl set-hostname debian; sed -i 's/^127\.0\.1\.1.*/1
 '''
 
 
+# 지급 재료: 파일 묶음 ISO와 데비안 DVD(서버의 <dir> 안, 만드는 법 LAB_NOTES.md). 파일은 /root에 복사하고 뺀다, DVD는 꽂아 둔 채 debian.iso로 보이게 한다
+MAT_ISO, IMG_ISO, DVD_ISO = 'wsc-mat22.iso', 'wsc-materials.iso', 'debian-13.2-dvd1.iso'
+
+
+def plug(d, iso, dev, serial):
+    path = os.path.join(DIR, iso)
+    if not os.path.exists(path): say('  ⚠ 지급 재료가 서버에 없음: %s' % path); return None
+    x = "<disk type='file' device='disk'><driver name='qemu' type='raw'/><source file='%s'/><target dev='%s' bus='virtio'/><readonly/><serial>%s</serial></disk>" % (path, dev, serial)
+    d.attachDeviceFlags(x, libvirt.VIR_DOMAIN_AFFECT_LIVE | libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+    return x
+
+
+# QEMU는 블록 장치를 파일 자리에 둘 수 없다("regular file 아님") → PC 랩(lab.ps1)처럼 qemu-storage-daemon으로 장치를 파일로 내보낸다
+ISO_SH = r'''set -e
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y -qq qemu-utils >/dev/null
+I=/var/lib/libvirt/images/debian.iso; mkdir -p ${I%/*}; rm -f $I
+printf '%s\n' '[Unit]' 'Before=libvirtd.service' '[Service]' "ExecStartPre=/bin/sh -c 'rm -f $I; touch $I'" "ExecStart=/usr/bin/qemu-storage-daemon --blockdev driver=host_device,node-name=d,filename=/dev/disk/by-id/virtio-wscdvd,read-only=on --export type=fuse,id=e,node-name=d,mountpoint=$I,allow-other=on" 'Restart=on-failure' '[Install]' 'WantedBy=multi-user.target' > /etc/systemd/system/wsc-iso.service
+systemctl daemon-reload; systemctl enable -q --now wsc-iso
+for i in $(seq 30); do [ "$(stat -c %s $I)" -gt 1000000000 ] && exit 0; sleep 1; done; exit 1
+'''
+
+
+def give(d, h, m):
+    wait_dev = 'for i in $(seq 30); do [ -e /dev/disk/by-id/virtio-%s ] && break; sleep 1; done; '
+    bad = 0
+    img = [f for f in m['files'] if f in ('gitea.docker', 'golang.docker')]  # ISO 안에는 <이름>.tar
+    for iso, tag, dev, copies in ((MAT_ISO, 'wscmat', 'vdy', ['$M/%s /root/' % f for f in m['files'] if f not in img]),
+                                  (IMG_ISO, 'wscimg', 'vdx', ['$M/%s.tar /root/%s' % (f[:-7], f) for f in img])):
+        if not copies: continue
+        x = plug(d, iso, dev, tag)
+        if not x: return 1
+        c, o = sh(d, 'set -e\n' + wait_dev % tag + 'M=/mnt/%s; mkdir -p $M; mount -o ro /dev/disk/by-id/virtio-%s $M; %s; umount $M; rmdir $M' % (tag, tag, '; '.join('cp ' + c for c in copies)), 600)
+        if c: say('  ✗ %s: 지급 파일 복사 실패 %s' % (h, o.strip()[-200:])); bad = 1
+        d.detachDeviceFlags(x, libvirt.VIR_DOMAIN_AFFECT_LIVE | libvirt.VIR_DOMAIN_AFFECT_CONFIG)
+        for _ in range(30):  # 빼는 것은 비동기 — 스냅샷에 남지 않게 기다린다
+            if iso not in d.XMLDesc(): break
+            time.sleep(1)
+    if m['dvd']:
+        if not plug(d, DVD_ISO, 'vdz', 'wscdvd'): return 1
+        c, o = sh(d, wait_dev % 'wscdvd' + ISO_SH, 300)
+        if c: say('  ✗ %s: DVD를 못 꽂음 %s' % (h, o.strip()[-200:])); bad = 1
+    if not bad: say('  ✓ %s: 지급 재료 %s' % (h, ' '.join(m['files'] + (['debian.iso'] if m['dvd'] else []))))
+    return bad
+
+
 def cmd_up():
     if not os.path.exists(BASE): die('랩 이미지 없음 — 먼저: node tools/vmlab/kvm.js base')
+    try:
+        with open(BASE + '.pkgs') as f: built = set(f.read().split())
+    except OSError: built = None
+    more = sorted(set(JOB.get('packages') or []) - built) if built is not None else []
+    if built is None or more: say('⚠ 랩 이미지가 지금 패키지 목록보다 옛것일 수 있음%s → 설치가 실패하면: node tools/vmlab/kvm.js base --force (랩을 모두 지운 뒤)' % (': ' + ' '.join(more) if more else ''))
     hs = JOB['hosts']; new = [h for h in hs if not look(h['name'])]
     with open('/proc/meminfo') as f: avail = int(re.search(r'MemAvailable:\s+(\d+)', f.read()).group(1)) >> 10
     want = sum(h['mem'] for h in new)
@@ -246,6 +298,9 @@ def cmd_up():
         c, o = sh(d, setup_sh(h), 90)
         say('  %s %s: %s' % ('✗' if c else '✓', h['name'], o.strip()[-400:] if c else ', '.join(a for n in h['nics'] for a in (n.get('ip4') or ['DHCP']))))
         bad += bool(c); done += not c
+    for h in new:
+        m = JOB.get('materials', {}).get(h['name'])
+        if m: bad += give(look(h['name']), h['name'], m)
     if bad: die('%d대 실패' % bad)
     if JOB.get('blank'):
         # 방금 만든 VM만 — 이미 있던 VM(풀던 것)은 지우지 않는다. GUI 장비의 NIC는 NetworkManager 몫이라 이름만

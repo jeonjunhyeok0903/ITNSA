@@ -1249,7 +1249,14 @@
     // 확인 필요
     // DHCP 클라이언트는 서버를 만들기 전에 켜져 주소 요청에 실패한 뒤 다시 묻지 않는다 → 마지막에 다시 받는다
     const leases = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && h.ifs.some(f => f.ip === 'DHCP')).map(h => h.name) : [];
-    if (leases.length && /kea-dhcp4-server|isc-dhcp-server/.test(L.join('\n'))) L.push('## 마무리 — DHCP 클라이언트 주소 다시 받기', '', `#### ${leases.join(', ')}`, '', '**연결 다시 하기** — DHCP 서버를 만든 뒤에 클라이언트에서 합니다', '```bash', 'if command -v nmcli >/dev/null; then nmcli device connect ens33; else ifdown ens33; ifup ens33; fi', '```', '');
+    // 끝에서만 다시 받으면 그 전에 클라이언트에서 하는 단계(CA 인증서 받기 등)가 주소 없이 실패한다 → DHCP 절 바로 뒤에도 넣는다(랩 2026-12-26)
+    const reach = (head, why, tail = '') => [head, '', `#### ${leases.join(', ')}`, '', why, '```bash', 'if command -v nmcli >/dev/null; then nmcli device connect ens33; else ifdown ens33; ifup ens33; fi' + tail, '```', ''];
+    const dhcpAt = L.findIndex(x => /kea-dhcp4-server|isc-dhcp-server/.test(x));
+    if (leases.length && dhcpAt >= 0) {
+      const next = L.findIndex((x, i) => i > dhcpAt && /^## /.test(x));
+      L.splice(next < 0 ? L.length : next, 0, ...reach('### 클라이언트 주소 받기', '**주소 받기** — DHCP 서버를 만든 직후에 클라이언트에서 합니다. 뒤의 단계가 네트워크를 씁니다', ' || echo "아직 주소를 못 받음 — DHCP 서버가 VPN 너머에 있으면 VPN을 만든 뒤에 받습니다"'));
+      L.push(...reach('## 마무리 — DHCP 클라이언트 주소 다시 받기', '**연결 다시 하기** — 뒤에서 DHCP 설정을 바꿨으면 새로 받아야 반영됩니다'));
+    }
     // 서버도 자기 이름이 /etc/hosts에 끝내 없으면 첫 조회가 10초 걸린다(웹 로그인 요청이 끊김, 랩 2026-12-24). 앞 절이 이름을 넣었으면 건드리지 않는다
     const servers = named.filter(n => !clients.has(n));
     if (servers.length) L.push('## 마무리 — 서버 이름 등록', '', `#### ${servers.join(', ')}`, '', '**자기 이름 등록** — 설치할 때 이름(`127.0.1.1`)이 남아 있으면 자기 이름을 DNS에 묻다가 로그인·LDAP이 10초씩 늦어집니다', '```bash', 'grep -qiw "$(hostname)" /etc/hosts || sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 $(hostname)/" /etc/hosts', '```', '');

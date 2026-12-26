@@ -280,11 +280,29 @@
   //   spec.sol['2']: [[조건, '소제목']] = 그 소제목부터 같은 단계 다음 제목 앞까지 뺌 · [[조건, 글, 바꿀 글]] = 글 바꾸기. spec.base: ['1', [조건, '2']] = "0. 기본 구성"에 넣는 절
   //   조건의 "@장비"는 그 장비가 시스템 구성표에 있는지를 본다(예: '!@SITE1SRV')
   const solHosts = ex => new Set(ex.keep || hostSet(ex, ex.set));
+  // {twin:'SITE1SRV', as:[[글, 바꿀 글]]} = "#### SITE1SRV …" 소제목의 설정(확인 앞까지)을 값만 바꿔 그 소제목 뒤에 한 벌 더 적는다(두 장비에 같은 것을 하는데 원본이 "13장에서 배포"로 넘긴 곳)
+  function twin(t, rule, where) {
+    const L = t.split('\n'), is = new RegExp('^#### ' + rule.twin + '(?![\\w,])');
+    let fence = false, from = -1, stop = -1, end = L.length;
+    for (let i = 0; i < L.length; i++) {
+      if (/^\s*```/.test(L[i])) fence = !fence;
+      else if (fence) continue;
+      else if (from < 0) { if (is.test(L[i])) from = i; }
+      else if (/^(#{2,6} |---)/.test(L[i])) { end = i; break; }
+      else if (stop < 0 && L[i].startsWith('**확인**')) stop = i;
+    }
+    if (from < 0) throw new Error(`${where}: 없는 소제목 "${rule.twin}"`);
+    const copy = L.slice(from, stop < 0 ? end : stop).map(l => rule.as.reduce((x, [a, b]) => x.split(a).join(b), l));
+    while (copy.length && !copy[copy.length - 1].trim()) copy.pop();
+    L.splice(end, 0, ...copy, '');
+    return L.join('\n');
+  }
   function solBody(ex, no, body) {
     let t = String(body), hs = null;
     const on = n => (hs = hs || solHosts(ex)).has(n), has = x => x[0] === '@' ? on(x.slice(1)) : ex.has(x);
     for (const f of (ex.spec.sol || {})[no] || []) {
       if (!cond(f[0], has)) continue;
+      if (f[1].twin) { t = twin(t, f[1], `${ex.task} 연결표 sol §${no}`); continue; }
       if (f.length > 2) { if (!t.includes(f[1])) throw new Error(`${ex.task} 연결표 sol §${no}: 없는 글 "${f[1].slice(0, 50)}"`); t = t.split(f[1]).join(f[2]); continue; }
       const L = t.split('\n'), out = []; let cut = 0, fence = false, hit = false;
       for (const l of L) {
