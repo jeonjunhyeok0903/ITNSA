@@ -99,7 +99,19 @@ function steps(md, hosts, secs) {
   return list.flatMap(({ s, x: step }) => splitReboot(step).map(x =>
     ['sh', 'file', 'reboot', 'manual'].includes(x.type) ? { ...x, ...(x.type === 'sh' ? { text: labSh(x.text) } : {}), title: s.title } : { host: x.host, type: 'manual', title: s.title, text: `${x.type} 단계는 이 랩에서 못 함 (${x.host})` }));
 }
-module.exports = { parseGrade, judge, total, steps, findHost, labSh, splitReboot };
+// 답안이 "지급 재료"를 쓰는 자리 → up·practice가 그 장비에 미리 넣는다(경기장에서 받는 것과 같게). 파일은 서버의 지급 재료 ISO 안의 것
+function materials(list) {
+  const M = {};
+  for (const s of list) {
+    if (!s.host || !s.text) continue;
+    const m = M[s.host] || { files: new Set(), dvd: false };
+    for (const f of s.text.matchAll(/\/root\/((?:(?:nginx|gitea|golang)\.docker|(?:zabbix|grafana)[\w{},*.+-]*\.deb))/g)) m.files.add(f[1]);
+    if (s.text.includes('/var/lib/libvirt/images/debian.iso')) m.dvd = true;
+    if (m.files.size || m.dvd) M[s.host] = m;
+  }
+  return Object.fromEntries(Object.entries(M).map(([h, m]) => [h, { files: [...m.files], dvd: m.dvd }]));
+}
+module.exports = { parseGrade, judge, total, steps, findHost, labSh, splitReboot, materials };
 if (require.main === module) main().catch(e => die(e.message));
 
 // ── 명령줄 ──
@@ -169,7 +181,8 @@ async function main() {
   if (odd.length) die('데비안이 아닌 장비: ' + odd.map(h => `${h.name}(${h.template})`).join(', ') + ' — 계획.json에서 skip으로 바꾸거나 PC 랩을 쓰세요');
   const loose = hosts.filter(h => h.nics.some(n => !n.segment));
   if (loose.length) die('구간을 모르는 장비: ' + loose.map(h => h.name).join(', ') + ' — 계획.json의 segment를 채우세요');
-  const job = { cmd, task: P.task, segments: P.segments.map(s => s.name), hosts: hosts.map(h => ({ name: h.name, gui: h.template === 'debian-gui', nics: h.nics, mem: +(opt('mem') || h.memMB || K.memMB), disks: h.disks || 0, diskGB: h.diskGB || 1 })) };
+  const job = { cmd, task: P.task, segments: P.segments.map(s => s.name), hosts: hosts.map(h => ({ name: h.name, gui: h.template === 'debian-gui', nics: h.nics, mem: Math.max(+(opt('mem') || h.memMB || K.memMB), h.vhv && !h.memMB ? 2048 : 0), // 안에서 VM을 만드는 장비(1GB VM)는 2GB 아래로 주지 않는다
+    disks: h.disks || 0, diskGB: h.diskGB || 1 })) };
   const read = (re, what) => { const f = fs.readdirSync(dir).find(x => re.test(x)); return f ? fs.readFileSync(path.join(dir, f), 'utf8') : die(what + ' 없음: ' + dir); };
 
   if (cmd === 'exec') {
@@ -197,13 +210,20 @@ async function main() {
     if (r.fail.length) process.exitCode = 1;
     return;
   }
+  if (cmd === 'up' || cmd === 'practice') {
+    const ans = fs.readdirSync(dir).find(x => /^모범답안.*\.md$/.test(x));
+    job.materials = ans ? materials(steps(fs.readFileSync(path.join(dir, ans), 'utf8'), P.hosts.map(h => h.name))) : {};
+    job.packages = K.packages; // 랩 이미지가 지금 패키지 목록보다 옛것이면 알린다
+  }
   if (cmd === 'practice') {
     await remote({ ...job, cmd: 'up', blank: true });
+    const given = Object.entries(job.materials).map(([h, m]) => `${h}: ${[...m.files.map(f => '/root/' + f), ...(m.dvd ? ['/var/lib/libvirt/images/debian.iso'] : [])].join(' ')}`);
     const at = `node tools/vmlab/kvm.js`, d = `"${dirArg}"`, gui = hosts.filter(h => h.template === 'debian-gui').map(h => h.name);
     console.log([`\n✓ 풀이 준비 끝 — 과제지: ${path.join(dirArg, '과제지.md')}`,
       `  접속    ${at} console ${d} <장비>      장비: ${hosts.map(h => h.name).join(', ')}`,
       `  채점    ${at} grade ${d} --attempt`,
       `  처음부터 ${at} revert ${d}      끝나면  ${at} down ${d}`,
+      ...(given.length ? [`  지급 재료(미리 넣어 둠) — ${given.join(' · ')}`] : []),
       ...(gui.length ? [`  GUI 장비(${gui.join(', ')})는 화면 없이 콘솔만 됩니다 — 브라우저·메일 앱 항목은 채점에서 직접 확인으로 남습니다.`] : [])].join('\n'));
     return;
   }

@@ -419,6 +419,13 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   ok(s1.items.map(x => x.devs.length).join() === '1,2,0,0,0' && s2.items.length === 5 && !SELF.build(scr, 3, '시험').text, '[자가 채점] 사람이 봐야 하는 번호(장비를 오감·자동·직접 입력)를 자동으로 판정함');
   const m = SELF.merge(s1.items, SELF.parse('=== 결과 ===\n1 A O\n2 A O\n3 A △\n[4번] 도구 : O\n5 X'));
   ok(m[1] === true && m[2] === null && m[3] === null && m[5] === false, `[자가 채점] 붙여 넣은 결과를 잘못 모음 ${JSON.stringify(m)}`);
+  const KM = require('../vmlab/kvm.js').materials([{ host: 'C', text: 'docker load -i /root/nginx.docker\napt install -y /root/zabbix-{get,server-mysql}_*.deb' }, { host: 'H', text: '--location /var/lib/libvirt/images/debian.iso,kernel=x' }, { host: 'X', text: 'cat /root/ap.sh; ls /root/a.deb' }, { host: 'C', text: 'ls' }, { host: 'D', text: 'docker load -i /root/gitea.docker ; docker load -i /root/golang.docker' }]);
+  ok(JSON.stringify(KM) === JSON.stringify({ C: { files: ['nginx.docker', 'zabbix-{get,server-mysql}_*.deb'], dvd: false }, H: { files: [], dvd: true }, D: { files: ['gitea.docker', 'golang.docker'], dvd: false } }), '[학교 서버 랩] 지급 재료를 잘못 찾음 ' + JSON.stringify(KM));
+  {
+    const SC = require('../spec-core.js'), ex = { task: 't', has: () => false, keep: ['SITE1SRV', 'SITE2SRV'], hosts: [{ name: 'SITE1SRV' }, { name: 'SITE2SRV' }], spec: { sol: { 1: [['!m11', { twin: 'SITE1SRV', as: [['site1', 'site2'], ['SITE1', 'SITE2']] }]] } } };
+    const tw = SC.solBody(ex, '1', ['#### SITE1SRV — 웹', '```bash', 'echo site1', '```', '**확인** — PUBCLIENT', 'curl site1', '## 다음'].join('\n'));
+    ok(tw.indexOf('#### SITE2SRV — 웹\n```bash\necho site2') > tw.indexOf('curl site1') && tw.indexOf('## 다음') > tw.indexOf('echo site2') && !tw.includes('curl site2'), '[모범답안] 두 번째 장비의 절을 잘못 만듦\n' + tw);
+  }
   const again = SELF.merge(s1.items, SELF.parse('1 A X\n1 A O\n3 X\n3 O\n2 A O\n2 B X\n2 B O'));
   ok(again[1] === true && again[3] === true && again[2] === true, `[자가 채점] 다시 돌려 이어 붙인 결과가 앞의 X에 묻힘 ${JSON.stringify(again)}`);
   ok(/^[a-z]+\.sh$/.test(s1.name) && /^[a-z]+\.ps1$/.test(s2.name), '[자가 채점] 파일 이름은 콘솔에서 칠 수 있게 영어로');
