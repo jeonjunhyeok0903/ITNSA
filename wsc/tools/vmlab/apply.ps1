@@ -183,7 +183,17 @@ foreach ($s in $all) {
         if (-not (Test-Path $lf)) { Start-Sleep 15; WaitGuest $g 300 | Out-Null }
         G $g @('copyFileFromGuestToHost', $v, 'C:\Windows\Temp\wsc-step.id', $idf) | Out-Null
         $ran = if (Test-Path $idf) { (Get-Content -Raw $idf).Trim() -eq $id } else { Test-Path $lf }
-        if ($ran) { break }
+        if ($ran) {
+          # 짧은 로그온을 되풀이하다 도메인 관리자의 임시 프로필이 꼬이면 네트워크(CIM) 명령이 모두 "삭제 표시가 된 레지스트리 키"로 실패한다(2019-2 RA, 2026-12-26 — 다시 켤 때까지 풀리지 않는다)
+          # → 그 단계의 오류가 모두 이것이면 VM을 다시 켜고 한 번 더 넣는다
+          $lt = if (Test-Path $lf) { Get-Content -Raw -Encoding UTF8 $lf } else { '' }
+          $el = @(if ($lt -match '(?s)WSC-ERRORS \d+\r?\n(.*)$') { $Matches[1] -split '\r?\n' | Where-Object { $_ -match '^\s{2}\S' } })
+          if ($try -eq 1 -and $el.Count -and -not @($el | Where-Object { $_ -notmatch '삭제 표시가 된 레지스트리 키|marked for deletion' }).Count) {
+            Say ("  … {0}: 사용자 프로필이 꼬여 명령이 안 먹음 → 다시 켜고 이 단계를 한 번 더" -f $h.name) 'Yellow'
+            ResetVm $v; Start-Sleep 45; WaitBoot $h $v | Out-Null; ConnectNics $h; continue
+          }
+          break
+        }
         Remove-Item -LiteralPath $lf -Force -ErrorAction SilentlyContinue   # 앞 단계의 기록일 수 있다
         Say ("  … {0}: 단계가 실행되지 않아 다시 시도 ({1})" -f $h.name, $try) 'Yellow'
       }
