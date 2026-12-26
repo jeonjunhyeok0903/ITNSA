@@ -222,7 +222,7 @@
       </div>
       <iframe id="pView" class="hidden"></iframe>
       <details class="rec" id="pRec"></details>
-      <details class="help"><summary>PDF 저장 방법 · 구성도 · 명령줄</summary><div>PDF 버튼 → 인쇄 창에서 대상 "PDF로 저장"을 고르세요(여백 기본값, 머리글/바닥글 끄기). 1~3과제 구성도는 섞은 기출의 장비·구간을 새 IP 대역으로 다시 그린 것이고, 4과제는 기준 기출의 원본 구성도입니다. 모범답안은 기출솔루션의 해당 절을 새 이름·도메인·암호·IP로 바꿔 모은 것입니다. VM에서 확인한 답안인지는 위 안내 줄에 나옵니다. 자가 채점 파일은 장비마다 복사해 돌립니다(1과제 <code>bash 자가채점.sh</code>, 2과제 <code>powershell -ExecutionPolicy Bypass -File .\자가채점.ps1</code> — 이번 한 번만 스크립트 실행을 허용). 명령줄: <code>node tools/random_task.js --section N --seed S --package</code></div></details>
+      <details class="help"><summary>PDF 저장 방법 · 구성도 · 명령줄</summary><div>PDF 버튼 → 인쇄 창에서 대상 "PDF로 저장"을 고르세요(여백 기본값, 머리글/바닥글 끄기). 1~3과제 구성도는 섞은 기출의 장비·구간을 새 IP 대역으로 다시 그린 것이고, 4과제는 기준 기출의 원본 구성도입니다. 모범답안은 기출솔루션의 해당 절을 새 이름·도메인·암호·IP로 바꿔 모은 것입니다. VM에서 확인한 답안인지는 위 안내 줄에 나옵니다. 자가 채점 파일은 장비마다 복사해 돌립니다(1과제 <code>bash check.sh</code>, 2과제 <code>powershell -ExecutionPolicy Bypass -File .\check.ps1</code> — 이번 한 번만 스크립트 실행을 허용). VMware VM에 넣기: PC의 PowerShell에서 <code>&amp; "C:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe" -T ws -gu root -gp 암호 CopyFileFromHostToGuest "VM.vmx 경로" check.sh /root/check.sh</code>(VM에 VMware Tools가 있어야 함. <code>-gu</code>·<code>-gp</code> = VM 안의 계정과 암호). 명령줄: <code>node tools/random_task.js --section N --seed S --package</code></div></details>
     </div>
     <div class="panel hidden" id="result">
       <h3 class="ttl">뽑힌 기출 요구사항 (레시피)</h3>
@@ -556,7 +556,7 @@
   $('vSol').onclick = () => pk && view('sol');
   $('pSol').onclick = () => pk && printDoc(solHtml());
   $('mSol').onclick = () => pk && download(fname('모범답안', 'md'), pk.solutionMd, 'text/markdown;charset=utf-8');
-  const selfSave = (s, tag) => s && s.text && (download(s.name.replace('.', `_${tag}.`), s.text, 'text/plain;charset=utf-8'), toast('장비마다 복사해 돌리고, 마지막 결과 줄을 아래 "채점 기록"에 붙여 넣으세요'));
+  const selfSave = (s, tag) => s && s.text && (download(s.name, s.text, 'text/plain;charset=utf-8'), toast('장비마다 복사해 돌리고, 마지막 결과 줄을 아래 "채점 기록"에 붙여 넣으세요'));
   $('pSelf').onclick = () => selfSave(self, st.res.section + '과제_' + String(st.res.seed).replace('*', 'm'));
   // VM 수를 정하면 뽑기 단계에서 그 대수 안의 장비만 가리키는 요구사항을 고른다(gen-core fitVm + package-core moduleRefs)
   function gen(seed) {
@@ -611,7 +611,7 @@
       const its = cur.items, done = its.filter(i => ok[i.no] === true || ok[i.no] === false), all = its.reduce((a, i) => a + i.pts, 0), got = its.reduce((a, i) => a + (ok[i.no] === true ? i.pts : 0), 0);
       const hist = recAll().filter(r => r.sec === cur.sec), weak = weakOf(cur.sec).slice(0, 5);
       el.innerHTML = '<summary>채점 기록 <span class="hint">번호마다 O/X를 남기면 약한 분류를 알려 줍니다</span></summary>'
-        + '<p class="hint">' + (cur.hasFile ? '자가 채점 파일을 장비마다 돌리고, 끝에 나온 "번호 장비 O/X" 줄을 붙여 넣으세요(여러 장비 것을 이어 붙여도 됩니다). △는 채점기준표를 보고 아래에서 직접 누릅니다.' : '채점기준표를 보며 아래 번호를 눌러 O/X를 고르세요. "3 O"처럼 적어 붙여 넣어도 됩니다.') + '</p>'
+        + '<p class="hint">' + (cur.hasFile ? '자가 채점 파일을 장비마다 돌리고, 끝에 나온 "번호 장비 O/X" 줄을 붙여 넣으세요(여러 장비 것을 이어 붙여도 됩니다). △(콘솔에서는 ?)는 채점기준표를 보고 아래에서 직접 누릅니다.' : '채점기준표를 보며 아래 번호를 눌러 O/X를 고르세요. "3 O"처럼 적어 붙여 넣어도 됩니다.') + '</p>'
         + '<textarea data-r="in" aria-label="채점 결과 붙여 넣기" placeholder="' + (cur.hasFile ? '1 PUB-R O&#10;2 PUB-R X' : '1 O&#10;2 X') + '"></textarea><button type="button" class="btn ghost small" data-r="read">붙여 넣은 결과 읽기</button>'
         + '<div class="ox">' + its.map(i => { const v = ok[i.no]; return '<button type="button" class="oxb ' + (v === true ? 'o' : v === false ? 'x' : '') + '" data-no="' + i.no + '" aria-label="' + esc(i.no + '번 ' + i.title + ' ' + (v === true ? 'O' : v === false ? 'X' : '안 정함')) + '"><span class="v">' + (v === true ? 'O' : v === false ? 'X' : '·') + '</span><span>' + i.no + '번 ' + esc(i.title) + '</span><span class="p">' + num(i.pts) + '점</span></button>'; }).join('') + '</div>'
         + '<div class="actions"><button type="button" class="btn small" data-r="save"' + (done.length ? '' : ' disabled') + '>기록 저장</button><span class="hint">' + done.length + '/' + its.length + '개 채점 · ' + num(got) + ' / ' + num(all) + '점</span></div>'

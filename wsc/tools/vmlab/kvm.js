@@ -66,7 +66,7 @@ function labSh(text) {
     .replace(/^localectl set-locale LANG=(\S+)\s*$/gm, 'localectl set-locale LANG=$1 || { sed -i "s/^# *\\($1 UTF-8\\)/\\1/" /etc/locale.gen; locale-gen; echo LANG=$1 > /etc/default/locale; }') // 랩 이미지에는 로케일이 안 만들어져 있음(redis가 못 뜸)
     .replace(/^localectl set-keymap (\S+)\s*$/gm, 'localectl set-keymap $1 || { touch /etc/default/keyboard; sed -i "/^XKBLAYOUT=/d" /etc/default/keyboard; echo XKBLAYOUT=\\"$1\\" >> /etc/default/keyboard; }')
     .replace(/^(.*(?:\/etc\/gdm3\/|reconfigure gdm3).*)$/gm, '[ ! -e /etc/gdm3 ] || { $1; }'); // 랩의 GUI 클라이언트는 화면 없음
-  if (/>\s*\/etc\/network\/interfaces(\s|$)/.test(t)) t = 'rm -f /etc/network/interfaces.d/wsc\n' + t;
+  if (/>\s*\/etc\/network\/interfaces(\s|$)/.test(t)) t = 'rm -f /etc/network/interfaces.d/wsc\n' + t.replace(/^ifup (\S+)[ \t]*$/gm, 'ip addr flush dev $1 scope global 2>/dev/null; ifup $1'); // 구역 연결 인터페이스: 랩이 넣은 같은 주소가 남아 "Address already assigned"(2026-12-26)
   // 답안이 설정 파일을 먼저 쓰고 패키지를 설치하면 dpkg가 '내 설정 유지?'를 물음 — 사람이 Enter(유지)를 누르는 것과 같게
   t = t.replace(/\bapt(?:-get)? install /g, '$&-o Dpkg::Options::=--force-confold ');
   // 'dpkg-reconfigure slapd' 대화 창에 사람이 넣는 값(주석)을 debconf에 미리 넣음 — 그대로 두면 관리자 암호가 아무 값이나 됨
