@@ -43,7 +43,7 @@
   table { width:100%; border-collapse:collapse; }
   th, td { border-bottom:1px solid var(--line); padding:8px 8px; text-align:left; vertical-align:top; }
   th { font-size:12px; color:var(--muted); font-weight:500; }
-  .tag { display:inline-block; font-size:11px; padding:2px 8px; border-radius:999px; background:var(--card-2); color:var(--muted); white-space:nowrap; }
+  .tag { display:inline-block; font-size:11px; padding:2px 8px; border-radius:10px; background:var(--card-2); color:var(--muted); max-width:100%; overflow-wrap:anywhere; }
   .yr { font-variant-numeric:tabular-nums; font-weight:bold; }
   details pre { white-space:pre-wrap; background:var(--card-2); border:1px solid var(--line); border-radius:10px; padding:12px 14px; font-family:ui-monospace,'Cascadia Code',Consolas,monospace; font-size:12px; margin:6px 0 0; max-height:320px; overflow:auto; }
   .meta { color:var(--muted); font-size:13px; margin:6px 0 10px; line-height:1.55; }
@@ -98,6 +98,7 @@
   .vbar .vt { font-weight:600; margin-right:auto; }
   .alerts { display:flex; flex-direction:column; gap:6px; margin:8px 0; }
   .alerts:empty { display:none; }
+  .alerts .redo { align-self:flex-start; }
   .alert { padding:10px 14px; border-radius:12px; font-size:13px; line-height:1.55; }
   .alert.warn { background:var(--warn-soft); color:var(--warn); }
   .alert.info { background:var(--card-2); color:var(--muted); }
@@ -147,6 +148,10 @@
   main > section:not(.hidden), .panel.pkg:not(.hidden), #result:not(.hidden), .alert, details[open] > :not(summary), .pkg iframe:not(.hidden) { animation:rise .28s ease backwards; }
   .toast { translate:0 8px; transition:opacity .2s, translate .2s; }
   .toast.show { translate:0 0; }
+  /* 휴대폰: 뽑힌 요구사항 표는 5열이면 본문이 몇 글자 폭이 된다 → 한 항목을 두 줄로(위 = 번호·분류·출처·버튼, 아래 = 본문 전체 폭). 접기 제목은 누르기 쉽게 */
+  @media (max-width:640px) { summary { padding-block:6px; } #result table, #result tbody { display:block; } #result thead { display:none; }
+    #result tr { display:grid; grid-template-columns:auto auto 1fr auto; gap:4px 8px; align-items:center; padding:10px 0; border-bottom:1px solid var(--line); }
+    #result td { display:block; border:0; padding:0; min-width:0; } #result td:nth-child(4) { grid-area:2 / 1 / 3 / -1; } #result td:nth-child(5) { grid-area:1 / 4; justify-self:end; } }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; } }
 </style>
 </head>
@@ -526,6 +531,12 @@
     if (st.ver && !vy) $('pkgMeta').innerHTML += ' <span class="warn">· "실제 VM에서 확인된 답안만"은 1~3과제에만 적용됩니다(4과제는 Packet Tracer)</span>';
     const todo = ((pk.solutionMd || '').match(/작성 필요/g) || []).length;
     liftWarn($('pkgMeta'), $('pkgAlerts'), [vy && !vn.length ? ['ok', '모범답안의 요구사항을 모두 실제 VM에서 적용·채점해 봤습니다(주소·조합은 이 과제에 맞게 자동으로 바꾼 것)'] : !vy && !todo ? ['info', '모범답안은 ' + esc(pk.baseTask) + ' 기출솔루션의 해당 절을 옮긴 것입니다. 이 조합을 Packet Tracer에서 채점해 보지는 않았습니다'] : null, todo ? ['warn', '모범답안에 직접 채워야 하는 "작성 필요" 자리가 ' + todo + '곳 있습니다'] : null].filter(Boolean));
+    // VM이 모자라 분량이 비었으면(spec-core vmNeed) 그 대수를 바로 넣어 같은 seed로 다시 뽑는다
+    if (st.res.vmNeed) {
+      const b = document.createElement('button'), n = st.res.vmNeed; b.type = 'button'; b.className = 'btn ghost small redo'; b.textContent = `VM ${n}대로 다시 뽑기`;
+      b.onclick = () => { $('vms').value = n; if (gen(st.res.seed)) toast(`VM ${n}대로 다시 뽑았습니다`); };
+      $('pkgAlerts').firstElementChild.after(b);
+    }
     self = window.WSCSelf.build(pk.scriptTxt, st.res.section, pk.title || $('pkgTitle').textContent);
     $('pSelf').classList.toggle('hidden', !self.text); pv.refresh(); pr.refresh();
   }
@@ -611,7 +622,7 @@
       const its = cur.items, done = its.filter(i => ok[i.no] === true || ok[i.no] === false), all = its.reduce((a, i) => a + i.pts, 0), got = its.reduce((a, i) => a + (ok[i.no] === true ? i.pts : 0), 0);
       const hist = recAll().filter(r => r.sec === cur.sec), weak = weakOf(cur.sec).slice(0, 5);
       el.innerHTML = '<summary>채점 기록 <span class="hint">번호마다 O/X를 남기면 약한 분류를 알려 줍니다</span></summary>'
-        + '<p class="hint">' + (cur.hasFile ? '자가 채점 파일을 장비마다 돌리고, 끝에 나온 "번호 장비 O/X" 줄을 붙여 넣으세요(여러 장비 것을 이어 붙여도 됩니다). △(콘솔에서는 ?)는 채점기준표를 보고 아래에서 직접 누릅니다.' : '채점기준표를 보며 아래 번호를 눌러 O/X를 고르세요. "3 O"처럼 적어 붙여 넣어도 됩니다.') + '</p>'
+        + '<p class="hint">' + (cur.hasFile ? '자가 채점 파일을 장비마다 돌리고, 끝에 나온 "번호 장비 O/X" 줄을 붙여 넣으세요(여러 장비 것을 이어 붙여도 됩니다. 같은 장비를 다시 돌렸으면 뒤에 붙인 결과를 씁니다). △(콘솔에서는 ?)는 채점기준표를 보고 아래에서 직접 누릅니다.' : '채점기준표를 보며 아래 번호를 눌러 O/X를 고르세요. "3 O"처럼 적어 붙여 넣어도 됩니다.') + '</p>'
         + '<textarea data-r="in" aria-label="채점 결과 붙여 넣기" placeholder="' + (cur.hasFile ? '1 PUB-R O&#10;2 PUB-R X' : '1 O&#10;2 X') + '"></textarea><button type="button" class="btn ghost small" data-r="read">붙여 넣은 결과 읽기</button>'
         + '<div class="ox">' + its.map(i => { const v = ok[i.no]; return '<button type="button" class="oxb ' + (v === true ? 'o' : v === false ? 'x' : '') + '" data-no="' + i.no + '" aria-label="' + esc(i.no + '번 ' + i.title + ' ' + (v === true ? 'O' : v === false ? 'X' : '안 정함')) + '"><span class="v">' + (v === true ? 'O' : v === false ? 'X' : '·') + '</span><span>' + i.no + '번 ' + esc(i.title) + '</span><span class="p">' + num(i.pts) + '점</span></button>'; }).join('') + '</div>'
         + '<div class="actions"><button type="button" class="btn small" data-r="save"' + (done.length ? '' : ' disabled') + '>기록 저장</button><span class="hint">' + done.length + '/' + its.length + '개 채점 · ' + num(got) + ' / ' + num(all) + '점</span></div>'

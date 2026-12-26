@@ -34,6 +34,9 @@
   - 패키지 데이터: `data/grading.json`(`node tools/grading.js` 뒤 꼭 `node tools/grading_fill.js` — 빈 명령을 기록 폴더 기출PDF 채점스크립트로 채우고, `data/grading_links.json`의 수동 연결(원본 채점지가 여러 요구사항을 한 항목으로 묶은 경우 → 패키지에서 "원본 N번 일부")·추가 작성 항목(원본 채점지에 없는 요구사항, extra:true, no 101~, 제목 "(추가 작성)" — exam_fill.js는 무시)을 넣음. 원본 채점지가 화면 확인뿐인 항목은 채점스크립트에 "# 수동 확인" 줄), `data/hosts.json`(`node tools/hosts.js`, 수동 보정 `data/hosts.manual.json` — IP 없는 L2 스위치는 `uplink`(매달린 장비)·`mgmt`(관리 주소), 끝 장비는 `via`(붙는 스위치)를 적어야 구성도·구성표에 나온다), `data/topo/*.jpg`(`tools/topo_images.ps1`, 4과제 원본 구성도), `data/solutions.json`(`node tools/solutions.js` — 기출솔루션 `## N. 제목 [채점번호]` 절 분리. 기출솔루션을 고치면 다시 실행 후 `--build`). PDF 페이지 → PNG 확인은 `tools/pdfpage.ps1`
   - **기출 표 구조·양식**: `node tools/doctables.js`(무인자 = 카탈로그 전체) → `corpus/<경로>.mod.txt`(표 자리 `[[표:k]]`) + `.tables.json`(셀 rowspan/colspan/정렬). hwp/hwpx/docx 레코드 파싱, PDF는 pdfjs-dist(tools/node_modules) 선 격자. `modules.js`가 이걸 우선 읽어 모듈에 `tables`를 붙이고, package-core가 기출 양식(굴림체·표지 표·들여쓰기·회색 머리 행 표·"- N -")으로 출력. 부록 구성도는 기출풍(색 구역 상자·아이콘·노란 번호), 시스템 구성표는 Device/IP Address/Services/Note. **PDF 양식은 기출 한글/기출PDF 느낌을 따른다 — 임의 디자인 금지**
   - Edge 헤드리스 PDF 인쇄는 Bash 도구 샌드박스에서 실패한다 → PDF 만드는 명령은 PowerShell에서 실행
+  - **VM이 모자란 안내** (2026-12-26): VM 수 때문에 예상 소요가 경기시간(가볍게면 2시간)의 80%에 못 미치면 `spec-core`의 `vmNeed`가 채울 수 있는 최소 대수를 찾고, 화면에 "VM N대로 다시 뽑기" 버튼이 같은 seed로 다시 뽑는다. 핵심 요구사항(DNS·CA·DC)이 서로 물려 있는 기출(2021~2024 1과제)은 11~13대가 필요하다
+  - **휴대폰 화면** (2026-12-26, 390px): 뽑힌 요구사항 표는 640px 아래에서 한 항목을 두 줄(번호·분류·출처·버튼 / 본문 전체 폭)로 바꾼다 — 5열 그대로면 본문이 몇 글자 폭이 됐다. 요약 탭의 긴 꼬리표는 줄바꿈(페이지가 557px로 넓어지던 것)
+  - **자가 채점: VPN 대기와 다시 돌린 결과** (2026-12-26): `check.sh`는 `nmcli con up/down` 뒤 3초 기다린다(끊은 직후엔 resolv.conf가 VPN DNS라 다음 번호가 X). `merge`는 같은 번호·같은 장비의 마지막 줄을 쓴다("앞 장비에서 먼저" 안내대로 다시 돌려 이어 붙인 O가 앞의 X에 묻혔음)
 
 ## 2. 모범답안 연결 · 충돌 검사
 

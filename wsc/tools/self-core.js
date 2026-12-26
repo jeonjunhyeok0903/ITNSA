@@ -10,6 +10,7 @@
   const CHANGE = /\bansible-playbook\b|\bsystemctl\s+(?:stop|start|restart|reload)\b|\bnsupdate\b|\b(?:m?put|mkdir|rmdir|ifup|ifdown|reboot|poweroff)\s|\brm\s+-|Subject:|\b(?:swaks|sendmail)\b|\b(?:Stop|Restart|Move|Rename|Remove|Send)-(?!CimSession|PSSession|Item\b.*\$env:TEMP)[A-Z]\w+/;
   const LIVE = /\bGet-NetNatSession\b|\bconntrack\s+-L\b/; // 앞 장비가 방금 만든 연결을 보는 명령(곧 사라진다)
   const ONCE = /\bSet-ADAccountPassword\b[^|;]*-OldPassword\b/; // 암호를 실제로 바꿔서 두 번째부터는 옛 암호가 안 맞는 명령
+  const SETTLE = /\bnmcli\s+(?:con|connection)\s+(?:up|down)\b/; // VPN을 끄고 곧바로 다음 번호를 보면 DNS 설정이 아직 VPN 것이다(약 1초, 2026-12-26 VM에서 봄)
   function read(txt) {
     const items = []; let it = null, pt = null;
     for (const l of String(txt || '').replace(/\r/g, '').split('\n')) {
@@ -69,6 +70,7 @@
       if (p.expect.length && p.cmds.length) L.push(`cat > "$T/c" <<'${end}'`, ...p.cmds, end, `cat > "$T/e" <<'${end}'`, ...p.expect.map(r => r + '\t' + CH.human(r)), end, `g ${it.no} ${Math.max(30, p.tmo || 0)} ${say(it.title)}${before(it, k) ? ' ' + say(before(it, k)) : ''}`);
       else if (p.cmds.length) L.push(`cat > "$T/c" <<'${end}'`, ...p.cmds, end, `timeout -k 5 ${Math.max(30, p.tmo || 0)} bash "$T/c" < /dev/null 2>&1 | head -20 | sed "s/^/      /"`, ...(p.man.length ? [`m ${say(`[${it.no}번] 준비 — ${p.man.join(' / ')}`)} '[${it.no}] prepare by hand (see the grading sheet)'`] : []));
       else L.push(`h ${it.no} ${say(it.title)} ${say(p.man.join(' / '))}${p.en ? ' ' + say(p.en) : ''}`);
+      if (p.cmds.some(c => SETTLE.test(c))) L.push('sleep 3');
       L.push('fi');
     });
     L.push('', 'echo; m "=== 결과 (여기부터 복사해서 화면의 채점 기록에 붙여 넣기) ===" "=== RESULT ==="; printf "$RES" | awk \'{k=$1" "$2; if(!(k in v)){o[++n]=k; v[k]=$3} else if($3=="X"||(v[k]=="O"&&$3!="O")) v[k]=$3} END{for(i=1;i<=n;i++) {print o[i], v[o[i]]; c[v[o[i]]]++} print "--- O " c["O"]+0 " / X " c["X"]+0 " / ? " n-c["O"]-c["X"]}\'', '');
@@ -120,7 +122,8 @@
   function merge(items, rows) {
     const R = {};
     for (const it of items) {
-      const mine = rows.filter(r => r.no === it.no); if (!mine.length) continue;
+      // 같은 장비를 다시 돌려 이어 붙이면 마지막 줄을 쓴다("앞 장비에서 먼저 돌린 뒤 다시" 안내대로 한 결과가 앞의 X에 묻히지 않게)
+      const mine = [...new Map(rows.filter(r => r.no === it.no).map(r => [r.dev.toLowerCase(), r])).values()]; if (!mine.length) continue;
       if (mine.some(r => r.ok === false)) { R[it.no] = false; continue; }
       if (mine.some(r => !r.dev && r.ok === true)) { R[it.no] = true; continue; }
       const okDevs = new Set(mine.filter(r => r.ok === true).map(r => r.dev.toLowerCase()));
