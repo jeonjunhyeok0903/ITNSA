@@ -19,6 +19,7 @@ $all = @((Get-Content -Raw -Encoding UTF8 $Steps | ConvertFrom-Json) | ForEach-O
 $vmrun = $cfg.vmrun; $root = Join-Path $cfg.vmRoot $P.task
 $utf8 = New-Object Text.UTF8Encoding $false
 $sameName = @{}
+$noDc = @{}   # VPN을 걸어야 DC가 보이는 장비 — 도메인 계정으로는 접속할 수 없다(2020-2 REMCLIENT) → 로컬 계정만 쓴다. 가입 뒤 첫 부팅은 DC를 찾느라 로그온 한 번에 70초씩 걸려 응답까지 15분쯤 걸린다(사람은 로그인 화면까지 2~3분)
 $tmp = Join-Path (Split-Path $Plan) 'guest'; New-Item -ItemType Directory -Force $tmp | Out-Null
 if (-not $Give) { $Give = Join-Path (Split-Path (Split-Path $Plan)) '지급 재료' }
 $gives = @(if (Test-Path -LiteralPath $Give) { Get-ChildItem -LiteralPath $Give -File }); $given = @{}
@@ -36,7 +37,7 @@ function Acct($h) { $t = $cfg.templates.($h.template); $k = if ($t.account) { $t
 function G($h, [string[]]$a) {
   $ac = Acct $h
   # AD 도메인 과제: 도메인 Administrator 먼저(도메인 가입 후 DFS·인증서 등 도메인 권한 작업, 그룹 정책으로 로컬 Administrator가 꺼진 클라이언트) → 인증 실패면 로컬 계정
-  $us = @(); $ad = Get-WscAdAdmin $P $h; if ($ad -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@($ad, $cfg.accounts.windows.password) }
+  $us = @(); $ad = if (-not $noDc[$h.name]) { Get-WscAdAdmin $P $h }; if ($ad -and $cfg.templates.($h.template).os -eq 'windows') { $us += ,@($ad, $cfg.accounts.windows.password) }
   $us += ,@($ac.user, $ac.password)
   # vmrun이 켜져 있는 VM에 가끔 'not powered on'을 돌려준다(다른 랩이 vmrun을 동시에 쓸 때) → 몇 번 다시
   # 컴퓨터 계정이 DC에 아직 복제되지 않았으면 도메인 계정이 'Unknown error'로 실패한다 → 이 계정으로 파일 확인도 안 되면 로컬 계정으로(명령을 두 번 실행하지 않게 확인부터)
@@ -147,6 +148,24 @@ foreach ($s in $all) {
       if (-not $vmn -and $code.Count -and -not @($code | Where-Object { $_ -notmatch '^(Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)["'']?(\s+-Force)?|Set-TimeZone .*|tzutil .*|New-NetFirewallRule .*)$' }).Count -and ($code -join "`n") -match '(?m)^Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)' -and $Matches[2] -ieq $h.name) { $sameName[$h.name] = 1 } else { $sameName.Remove($h.name) }
       # 사이의 라우터가 방금 재부팅했으면 아직 길이 없어 도메인 가입이 실패한다(도구는 몇 초 만에 다음 장비로 넘어감, 랩 506) → DC의 389 포트가 보일 때까지 최대 2분 기다린 뒤 가입
       $stepText = if ($s.text -match '-Port 389') { $s.text } else { [regex]::Replace($s.text, '(?m)^([ \t]*)(Add-Computer\b[^\r\n]*?-DomainName\s+["'']?)([A-Za-z0-9.-]+)', '$1for ($$wscI = 0; $$wscI -lt 12 -and -not (Test-NetConnection $3 -Port 389 -InformationLevel Quiet -WarningAction Ignore); $$wscI++) { Start-Sleep 10 }' + "`r`n" + '$1$2$3') }
+      # "# 먼저 VPN 연결: <연결 이름> (<도메인\사용자>)" 줄이 있는 단계(2020-2 REMCLIENT 가입): 사람은 설정 화면에서 연결하지만 rasdial은 EAP 암호를 받지 못한다(오류 703)
+      # → 같은 서버로 가는 임시 연결(vpn-eap.ps1의 wsc-auto)을 걸고 단계를 넣은 뒤 지운다. 서버 주소는 그 장비의 앞 단계에 있는 Add-VpnConnection에서 읽는다
+      $vpnOn = ''; $vpnOff = ''
+      if (-not $vmn -and $s.text -match '(?m)^# 먼저 VPN 연결: (\S+) \((\S+\\\S+)\)') {
+        $vn = $Matches[1]; $vu = $Matches[2]
+        $sv = @($all | Where-Object { $_.host -eq $s.host -and $_.text -match ('Add-VpnConnection\b[^\r\n]*-Name ["'']?' + [regex]::Escape($vn) + '["'']?\s[^\r\n]*-ServerAddress ["'']?([\w.-]+)') } | ForEach-Object { $Matches[1] } | Select-Object -First 1)
+        if ($sv.Count) {
+          G $g @('copyFileFromHostToGuest', $v, (Join-Path $here 'vpn-eap.ps1'), 'C:\Windows\Temp\wsc-vpn.ps1') | Out-Null
+          # 첫 연결이 오류 31("시스템에 부착된 장치가 작동하지 않습니다")로 끝날 때가 있다(다시 켠 뒤에는 바로 붙음, 2026-12-26) → 붙을 때까지 네 번, 사이에 RasMan을 다시 시작
+          $vpnOn = "for (`$wscV = 0; `$wscV -lt 4; `$wscV++) { `$wscO = & C:\Windows\Temp\wsc-vpn.ps1 '$($sv[0])' '$vu' '$($cfg.accounts.windows.password)'; `$wscO; if (`$wscO -match '^VPN=\S+ Connected') { break }; Restart-Service RasMan -Force -ErrorAction SilentlyContinue; Start-Sleep 10 }`r`nClear-DnsClientCache`r`n"
+          # 막 붙은 직후에는 DC를 못 찾아 가입·인증서가 실패한다(2026-12-26) → DC가 보일 때까지 1분까지 기다린다
+          $dn = @($all | Where-Object { $_.host -eq $s.host -and $_.text -match '(?m)^\s*Add-Computer\b[^\r\n]*-DomainName\s+["'']?([\w.-]+)' } | ForEach-Object { $Matches[1] } | Select-Object -First 1)
+          if ($dn.Count) { $vpnOn += "for (`$wscV = 0; `$wscV -lt 12; `$wscV++) { nltest /dsgetdc:$($dn[0]) /force 2>&1 | Out-Null; if (`$LASTEXITCODE -eq 0) { break }; Start-Sleep 5 }`r`n" }
+          $vpnOn += "`$Error.Clear()`r`n"
+          $noDc[$h.name] = 1
+          $vpnOff = "`r`nrasdial wsc-auto /disconnect | Out-Null; Remove-VpnConnection wsc-auto -AllUserConnection -Force -ErrorAction Ignore"
+        }
+      }
       $id = [guid]::NewGuid().ToString('N')   # 이 단계가 게스트에서 정말 실행됐는지 가리는 표시
       # 막 켜져 바쁜 Windows는 네트워크 모듈을 못 불러올 때가 있다("모듈을 로드할 수 없습니다", 랩 618의 student·RDS) → 이 명령이 든 단계는 불러올 수 있을 때까지 최대 1분 기다린 뒤 실행
       $warm = if ($stepText -match 'DnsClient|-NetFirewall|-NetIP|-NetRoute|-NetAdapter') { "foreach (`$m in 'DnsClient','NetTCPIP','NetSecurity','NetAdapter') { for (`$w = 0; `$w -lt 12 -and -not (Import-Module `$m -PassThru -ErrorAction SilentlyContinue); `$w++) { Start-Sleep 5 } }`r`n" } else { '' }
@@ -157,7 +176,7 @@ foreach ($s in $all) {
         $watch = "Remove-Item C:\Windows\Temp\wsc-hung.txt -Force -ErrorAction SilentlyContinue`r`nStart-Process powershell.exe -WindowStyle Hidden -ArgumentList '-NoProfile -EncodedCommand $([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wd)))'`r`n"
         $hung = "Get-Content C:\Windows\Temp\wsc-hung.txt -Encoding UTF8 -ErrorAction Ignore | ForEach-Object { Write-Error `$_ 2>`$null }`r`n"
       }
-      $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n$warm$watch`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n" + (($stepText -replace "`r", '') -replace "`n", "`r`n") + "`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`n${hung}if (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
+      $body = "Set-Content C:\Windows\Temp\wsc-step.id '$id'`r`nRemove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue`r`nif (Test-Path C:\Windows\Temp\wsc-step.log) { Get-CimInstance Win32_Process | Where-Object { `$_.CommandLine -match 'wsc-step\.ps1' -and `$_.Name -eq 'powershell.exe' -and `$_.ProcessId -ne `$PID } | ForEach-Object { Stop-Process -Id `$_.ProcessId -Force }; Start-Sleep 2; Remove-Item C:\Windows\Temp\wsc-step.log -Force -ErrorAction SilentlyContinue }`r`n$warm$watch`$Error.Clear()`r`n`$ErrorActionPreference = 'Continue'`r`n`$ProgressPreference = 'SilentlyContinue'`r`n& {`r`n$vpnOn" + (($stepText -replace "`r", '') -replace "`n", "`r`n") + "$vpnOff`r`n} *>&1 | Out-File -Encoding utf8 C:\Windows\Temp\wsc-step.log`r`n${hung}if (`$Error.Count) { ('WSC-ERRORS ' + `$Error.Count) | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log; `$Error | ForEach-Object { '  ' + `$_ } | Out-File -Append -Encoding utf8 C:\Windows\Temp\wsc-step.log }`r`n"
       [IO.File]::WriteAllText($f, $body, (New-Object Text.UTF8Encoding $true))
       $adds = -not $vmn -and $s.text -match 'Install-ADDS(Forest|Domain|DomainController)'; if ($s.text -match 'Install-ADDS(Forest|Domain|DomainController)') { $promo[$h.name] = $f }
       # 앞서 멈춘 적용이 게스트에서 계속 돌며 기록 파일을 잡고 있으면 이 단계가 실행되지 않고 옛 기록이 이 단계의 결과로 보인다(2026-12-23) → 위에서 먼저 끝냄

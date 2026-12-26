@@ -1212,6 +1212,10 @@
         for (const h of b.hosts) L.push(`#### ${h}`, '', `**기본 게이트웨이 ${b.ip}**`, '```bash', `printf '#!/bin/sh\\nip route replace default via ${b.ip} 2>/dev/null || true\\n' > /etc/network/if-up.d/zz-gateway`, 'chmod +x /etc/network/if-up.d/zz-gateway', `ip route replace default via ${b.ip}`, '```', '');
       }
     }
+    // DHCP 클라이언트는 서버를 만들기 전에 켜져 주소 요청에 실패한 뒤 한동안 다시 묻지 않는다 → 서버를 만든 바로 뒤에, 그리고 맨 끝(중계·VPN까지 된 뒤)에 다시 받는다
+    // 바로 뒤에 안 하면 그 사이의 클라이언트 단계(인증서 받기 등)가 주소 없이 실패한다(2024-1 PUBCLIENT, 랩 2026-12-26)
+    const leases = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && h.ifs.some(f => f.ip === 'DHCP')).map(h => h.name) : [];
+    const isDhcp = t => /kea-dhcp4-server|isc-dhcp-server/.test(t);
     // 1~N. 요구사항별
     const owner = new Map();
     picks.forEach((p, i) => {
@@ -1237,6 +1241,7 @@
         if (c.spec && !txt.replace(/^#.*$/gm, '').trim()) continue; // 이 조합에서는 내용이 모두 빠진 절(위 안내로 대신함)
         shown[`${p.task}|${s.no}`] = txt;
         L.push(`### ${head(p.task)(s.title + ' ' + s.tags.map(n => `[${n}]`).join(' '))}  (출처 ${p.task} §${s.no})`, '', shiftHeads(txt, 1, head(p.task)), '');
+        if (leases.length && isDhcp(txt)) L.push(`#### ${leases.join(', ')}`, '', '**주소 다시 받기** — 클라이언트는 DHCP 서버가 생기기 전에 켜져 주소가 없습니다. 지금 다시 받아야 뒤의 클라이언트 단계가 됩니다(중계·VPN 뒤에 있는 클라이언트는 맨 끝에서 받습니다)', '```bash', 'if command -v nmcli >/dev/null; then nmcli -w 20 device connect ens33; else ifdown ens33; ifup ens33; fi || echo "아직 주소를 못 받음 — DHCP 서버가 VPN 너머에 있으면 VPN을 만든 뒤에 받습니다"', '```', '');
         const extra = s.tags.filter(n => !newNo[`${p.task}|${n}`] && new RegExp(`\\[${n}\\]`).test(txt));
         if (pr.cut && !c.spec) L.push(`> 이 패키지에 없는 장비·채점 항목만 다루는 소제목 ${pr.cut}개는 뺐습니다.`, '');
         if (extra.length && !c.spec) L.push(`> ⚠ 이 절에는 이 패키지에 없는 원본 채점 항목(${p.task} ${extra.map(n => `[${n}]`).join(' ')})의 설정도 들어 있습니다 → 해당 부분은 빼도 됩니다.`, '');
@@ -1247,16 +1252,7 @@
       : vn ? `실제 장비에서 아직 채점해 보지 못한 답안: ${vn.map(v => `${v.task} ${v.title}`).join(', ')}` : `실제 장비(${sec === 3 ? 'CML' : sec === 4 ? 'Packet Tracer' : 'VMware'})에서 채점해 보기 전입니다.`);
     if (c.spec) L.splice(orderAt, 0, ...workOrder(c, tasks, SOL, shown, placed, !!(topo && topo.backbone)));
     // 확인 필요
-    // DHCP 클라이언트는 서버를 만들기 전에 켜져 주소 요청에 실패한 뒤 다시 묻지 않는다 → 마지막에 다시 받는다
-    const leases = sec === 1 && topo ? topo.hosts.filter(h => !h.l2 && h.ifs.some(f => f.ip === 'DHCP')).map(h => h.name) : [];
-    // 끝에서만 다시 받으면 그 전에 클라이언트에서 하는 단계(CA 인증서 받기 등)가 주소 없이 실패한다 → DHCP 절 바로 뒤에도 넣는다(랩 2026-12-26)
-    const reach = (head, why, tail = '') => [head, '', `#### ${leases.join(', ')}`, '', why, '```bash', 'if command -v nmcli >/dev/null; then nmcli device connect ens33; else ifdown ens33; ifup ens33; fi' + tail, '```', ''];
-    const dhcpAt = L.findIndex(x => /kea-dhcp4-server|isc-dhcp-server/.test(x));
-    if (leases.length && dhcpAt >= 0) {
-      const next = L.findIndex((x, i) => i > dhcpAt && /^## /.test(x));
-      L.splice(next < 0 ? L.length : next, 0, ...reach('### 클라이언트 주소 받기', '**주소 받기** — DHCP 서버를 만든 직후에 클라이언트에서 합니다. 뒤의 단계가 네트워크를 씁니다', ' || echo "아직 주소를 못 받음 — DHCP 서버가 VPN 너머에 있으면 VPN을 만든 뒤에 받습니다"'));
-      L.push(...reach('## 마무리 — DHCP 클라이언트 주소 다시 받기', '**연결 다시 하기** — 뒤에서 DHCP 설정을 바꿨으면 새로 받아야 반영됩니다'));
-    }
+    if (leases.length && isDhcp(L.join('\n'))) L.push('## 마무리 — DHCP 클라이언트 주소 다시 받기', '', `#### ${leases.join(', ')}`, '', '**연결 다시 하기** — 뒤에서 DHCP 설정을 바꿨으면 새로 받아야 반영됩니다', '```bash', 'if command -v nmcli >/dev/null; then nmcli device connect ens33; else ifdown ens33; ifup ens33; fi', '```', '');
     // 서버도 자기 이름이 /etc/hosts에 끝내 없으면 첫 조회가 10초 걸린다(웹 로그인 요청이 끊김, 랩 2026-12-24). 앞 절이 이름을 넣었으면 건드리지 않는다
     const servers = named.filter(n => !clients.has(n));
     if (servers.length) L.push('## 마무리 — 서버 이름 등록', '', `#### ${servers.join(', ')}`, '', '**자기 이름 등록** — 설치할 때 이름(`127.0.1.1`)이 남아 있으면 자기 이름을 DNS에 묻다가 로그인·LDAP이 10초씩 늦어집니다', '```bash', 'grep -qiw "$(hostname)" /etc/hosts || sed -i "s/^127\\.0\\.1\\.1.*/127.0.1.1 $(hostname)/" /etc/hosts', '```', '');
