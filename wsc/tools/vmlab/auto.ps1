@@ -69,7 +69,7 @@ function AutoBootKey($h) {
 function AutoRunning($h) { $l = (& $vmrun -T ws list 2>&1 | Out-String); return $l -match [regex]::Escape((AutoVmx $h).Replace('/', '\')) }
 # 게스트가 명령을 받을 때까지 (Server Core에는 explorer.exe가 없으므로 어디에나 있는 cmd.exe로 본다)
 function AutoWait($h, [int]$sec = 600) {
-  $t0 = Get-Date; while (((Get-Date) - $t0).TotalSeconds -lt $sec) { if ((GuestOp $h @('fileExistsInGuest', (AutoVmx $h), 'C:\Windows\System32\cmd.exe')) -match 'file exists') { return $true }; Start-Sleep 5 }
+  $t0 = Get-Date; $any = if ($cfg.templates.($h.template).os -eq 'linux') { '/bin/sh' } else { 'C:\Windows\System32\cmd.exe' }; while (((Get-Date) - $t0).TotalSeconds -lt $sec) { if ((GuestOp $h @('fileExistsInGuest', (AutoVmx $h), $any)) -match 'file exists') { return $true }; Start-Sleep 5 }
   return $false
 }
 # 관리자 스크립트 글을 그대로 실행(시간 제한·메아리 없음) → 출력
@@ -103,7 +103,7 @@ function AutoPower($h, [string]$vmn, [bool]$on) {
   }
   if ($on) {
     if (-not (AutoRunning $h)) { & $vmrun -T ws start $v nogui 2>&1 | Out-Null; Start-Sleep 15 }
-    AutoNics $h; if (-not (AutoWait $h)) { return $false }; AutoSvcWait $h; return $true
+    AutoNics $h; if (-not (AutoWait $h)) { return $false }; if ($cfg.templates.($h.template).os -eq 'linux') { LinRun $h @('timeout 150 systemctl is-system-running --wait') 160 'boot' | Out-Null; Remove-Item (Join-Path $Out '_gboot.*') -ErrorAction Ignore } else { AutoSvcWait $h }; return $true
   }
   if ((AutoRunning $h) -and $cfg.templates.($h.template).os -ne 'linux') { AutoSvcKeep $h (AutoRaw $h $autoSvcAsk) }
   if (AutoRunning $h) { & $vmrun -T ws stop $v soft 2>&1 | Out-Null; for ($i = 0; $i -lt 60 -and (AutoRunning $h); $i++) { Start-Sleep 5 }; if (AutoRunning $h) { & $vmrun -T ws stop $v hard 2>&1 | Out-Null; Start-Sleep 5 } }
@@ -195,7 +195,7 @@ function RunAuto($no, [string[]]$lines) {
     param($b, $judge)
     $x = AutoHost $b.dev; if (-not $x) { return (& $fail "$($b.dev) VM 없음") }
     $h = $x.h; $what = "$($b.dev)" + $(if ($b.arg) { " $($b.arg)" })
-    if (($x.lin -or $x.cml) -and $b.op -ne 'run') { return (& $fail "$what 은(는) '장비' 줄만 자동으로 함") }
+    if (($x.cml -and $b.op -ne 'run') -or ($x.lin -and $b.op -notin 'run', 'off', 'on')) { return (& $fail "$what 은(는) '장비'$(if ($x.lin) { '·끄기·켜기' }) 줄만 자동으로 함") }
     # 도우미 복사 — VM이 바쁘면 실패하므로(2026-12-24: 복사가 안 된 채 채점해 X) 오류가 없어질 때까지 다시 한다
     $put = { param($h, $src, $dst) for ($k = 0; $k -lt 6; $k++) { $r = GuestOp $h @('copyFileFromHostToGuest', (AutoVmx $h), (Join-Path $here $src), $dst); if ($r -notmatch '(?m)^Error: ') { return }; Start-Sleep 10 }; AutoSay "도우미 $src 복사 실패: $((($r -split '\n')[0]).Trim())" }
     if ($b.cmds -match 'wsc-ff\.py') { & $put $h 'firefox-open.py' '/root/wsc-ff.py' }   # Firefox로 열어 인증서 경고를 보는 도구

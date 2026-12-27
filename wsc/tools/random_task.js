@@ -29,6 +29,18 @@ function pkgData() {
   return { grading: mergeGrading(rd('grading.json')), links: rd('module_grading.json').links, ungradable: rd('module_grading.json').ungradable, exact: rd('module_grading.json').exact, addr: rd('module_grading.json').addr, graders: rd('module_grading.json').graders, backbone: rd('backbone.json'), hosts: rd('hosts.json'), identity: rd('identity.json'), solutions: fs.existsSync(path.join(ROOT, 'data/solutions.json')) ? rd('solutions.json') : null, topoImages, ...require('./spec').load(ROOT, modules) };
 }
 
+// 자가 채점 파일이 같이 쓰는 랩 도우미: tools/vmlab 원본 → self-core.js가 읽는 한 파일(self-help.js). 원본을 고치면 --build로 다시 만든다
+function selfHelp() {
+  const F = { 'wsc-ff.py': 'firefox-open.py', 'wsc-chat.py': 'xmpp-chat.py', 'wsc-web.ps1': 'web-login.ps1', 'wsc-ui.ps1': 'ui-run.ps1', 'wsc-vpn.ps1': 'vpn-eap.ps1', 'wsc-pxe.ps1': 'pxe-boot.ps1' };
+  const rd = f => fs.readFileSync(path.join(__dirname, 'vmlab', f), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+  return `// 만든 파일 — 고치지 말 것. 자가 채점 파일(self-core.js)에 넣는 랩 도우미로, tools/vmlab 원본을 그대로 옮긴 것이다.
+//   다시 만들기: node tools/random_task.js --build
+(function (root, F) { if (typeof module === 'object' && module.exports) module.exports = F; else root.WSCSelfHelp = F; })(typeof self !== 'undefined' ? self : this, {
+${Object.entries(F).map(([k, f]) => '  // tools/vmlab/' + f + '\n  ' + JSON.stringify(k) + ': ' + JSON.stringify(rd(f))).join(',\n')}
+});
+`;
+}
+
 if (has('build')) {
   const services = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/services.json'), 'utf8'));
   const cat = JSON.parse(fs.readFileSync(path.join(ROOT, 'data/catalog.json'), 'utf8'));
@@ -57,6 +69,9 @@ if (has('build')) {
   copy('cmd-help.js', 'generator/cmd-help.js');
   copy('practice-core.js', 'generator/practice-core.js');
   copy('conflict-core.js', 'generator/conflict-core.js');
+  // 자가 채점 파일에 넣을 랩 도우미(vmlab) → self-help.js
+  fs.writeFileSync(T('self-help.js'), selfHelp(), 'utf8');
+  copy('self-help.js', 'generator/self-help.js');
   copy('self-core.js', 'generator/self-core.js');
   // 서비스 블록 탭: blocks-core.js + tools/blocks/*.js 묶음(blocks.js)
   copy('blocks-core.js', 'generator/blocks-core.js');
@@ -77,6 +92,7 @@ if (has('build')) {
     .replace('<script src="cmd-help.js"></script>', () => '<script>' + src(T('cmd-help.js')) + '</script>')
     .replace('<script src="practice-core.js"></script>', () => '<script>' + src(T('practice-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="conflict-core.js"></script>', () => '<script>' + src(T('conflict-core.js')) + '</script>')
+    .replace('<script src="self-help.js"></script>', () => '<script>' + src(T('self-help.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="self-core.js"></script>', () => '<script>' + src(T('self-core.js')) + '</script>')
     .replace('<script src="blocks-core.js"></script>', () => '<script>' + src(T('blocks-core.js')).replace(/<\/script/gi, '<\\/script') + '</script>')
     .replace('<script src="blocks.js"></script>', () => '<script>' + blockBundle.replace(/<\/script/gi, '<\\/script') + '</script>')
@@ -152,7 +168,7 @@ if (has('package')) {
   const dir = outDir();
   fs.mkdirSync(dir, { recursive: true });
   const w = (n, c) => fs.writeFileSync(path.join(dir, n), c, 'utf8');
-  w('레시피.md', md); w('과제지.md', pk.taskMd); w('채점기준표.md', pk.gradeMd); w('채점스크립트.txt', pk.scriptTxt); { const sf = require('./self-core').build(pk.scriptTxt, section, pk.title); if (sf.text) w(sf.name, sf.text); } w('출처.md', pk.sourceMd);
+  w('레시피.md', md); w('과제지.md', pk.taskMd); w('채점기준표.md', pk.gradeMd); w('채점스크립트.txt', pk.scriptTxt); { const sf = require('./self-core').build(pk.scriptTxt, section, pk.title); if (sf.text) w(sf.name, sf.text); if (sf.more) w(sf.more.name, sf.more.text); } w('출처.md', pk.sourceMd);
   if (pk.solutionMd) w('모범답안.md', pk.solutionMd);
   if (pk.svg) w('토폴로지.svg', pk.svg);
   if (pk.yaml) w('토폴로지.yaml', pk.yaml);
