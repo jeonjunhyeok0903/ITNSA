@@ -2,6 +2,7 @@
 //   node tools/vmlab/kvm.js status                    서버 여유·랩 VM 보기
 //   node tools/vmlab/kvm.js base [--force]            랩 이미지 만들기(처음 한 번 — 클라우드 이미지를 netinst에 가깝게 + 로컬 패키지 저장소)
 //   node tools/vmlab/kvm.js up <과제 폴더> [--mem MB] [--only A,B]     VM 만들기 → '풀이 시작' 스냅샷 (vmlab/계획.json이 없으면 plan.js로 만듦)
+//     --mem = 모든 장비를 그 크기로. 안 주면 장비당 1GB이고, 서버 여유가 모자라면 알아서 줄인다(practice도 같음)
 //   node tools/vmlab/kvm.js practice <과제 폴더> [--mem MB]     직접 풀기: up 뒤에 이름·주소를 지워 설치 직후 상태로
 //   node tools/vmlab/kvm.js console <과제 폴더> <장비>          장비의 콘솔에 접속(root / 과제 암호, 나가기 Ctrl+])
 //   node tools/vmlab/kvm.js apply <과제 폴더> [--sec 가,나] [--answer 풀이.md]   모범답안(또는 같은 형식의 내 풀이) 적용
@@ -111,7 +112,23 @@ function materials(list) {
   }
   return Object.fromEntries(Object.entries(M).map(([h, m]) => [h, { files: [...m.files], dvd: m.dvd }]));
 }
-module.exports = { parseGrade, judge, total, steps, findHost, labSh, splitReboot, materials };
+// 서버 여유에 맞춰 VM 메모리 나누기. 다 들어가면 원하는 값 그대로, 모자라면 모두를 '원하는 값'과 '최소' 사이에서 같은 비율로 줄인다
+// 최소 = 랩에서 실제로 풀려 본 크기(2026-12-26·27): 가벼운 장비 256 · 무거운 서비스(도메인·DB·컨테이너) 832 · 안에서 VM을 만드는 장비 1536
+const HEAVY = /samba-tool domain (provision|join)|gitea|jenkins|docker|kubeadm|k3s|clamav|mariadb|mysql/i;
+// hosts [{name, mem, vhv, fixed}] · list = 답안 적용 단계 → [{want, floor}]. fixed(계획.json의 memMB)는 줄이지 않는다
+function memNeeds(hosts, list) {
+  const heavy = new Set(list.filter(s => HEAVY.test(s.text || '')).map(s => s.host));
+  return hosts.map(h => ({ want: h.mem, floor: h.fixed ? h.mem : Math.min(h.mem, h.vhv ? 1536 : heavy.has(h.name) ? 832 : 256) }));
+}
+// → [MB] · 최소로도 max에 안 들어가면 null. budget = 여유를 두고 채우고 싶은 크기(최소치의 합이 이보다 크면 최소치 그대로)
+function fitMem(needs, budget, max = budget) {
+  const sum = k => needs.reduce((a, v) => a + v[k], 0), want = sum('want'), floor = sum('floor');
+  if (want <= budget) return needs.map(v => v.want);
+  if (floor > max) return null;
+  const r = Math.max(0, budget - floor) / (want - floor);
+  return needs.map(v => Math.max(v.floor, Math.floor((v.floor + (v.want - v.floor) * r) / 16) * 16));
+}
+module.exports = { parseGrade, judge, total, steps, findHost, labSh, splitReboot, materials, memNeeds, fitMem };
 if (require.main === module) main().catch(e => die(e.message));
 
 // ── 명령줄 ──
@@ -212,8 +229,22 @@ async function main() {
   }
   if (cmd === 'up' || cmd === 'practice') {
     const ans = fs.readdirSync(dir).find(x => /^모범답안.*\.md$/.test(x));
-    job.materials = ans ? materials(steps(fs.readFileSync(path.join(dir, ans), 'utf8'), P.hosts.map(h => h.name))) : {};
+    const S = ans ? steps(fs.readFileSync(path.join(dir, ans), 'utf8'), P.hosts.map(h => h.name)) : [];
+    job.materials = materials(S);
     job.packages = K.packages; // 랩 이미지가 지금 패키지 목록보다 옛것이면 알린다
+    if (!opt('mem')) { // --mem을 직접 주면 그대로
+      const s = await remote({ ...job, cmd: 'mem' });
+      const news = job.hosts.filter(h => !s.have.includes(h.name)); // 이미 만든 VM의 크기는 그대로
+      const of = n => hosts.find(h => h.name === n);
+      const needs = memNeeds(news.map(h => ({ name: h.name, mem: h.mem, vhv: of(h.name).vhv, fixed: of(h.name).memMB })), S);
+      // QEMU는 VM마다 정한 크기보다 100~200MB를 더 쓴다(12대를 꽉 채우면 여유가 0.5GB까지 내려감) → 그 몫을 빼고 나눈다.
+      // 그래도 최소치로 들어가면 최소치로 만든다(한도 = 서버 몫 512MB(kvm_host.py) + 그사이 오르내리는 몫을 뺀 것)
+      const fit = fitMem(needs, s.avail - 512 - 128 * news.length, s.avail - 640);
+      if (!fit) die(`메모리 부족: 새 VM ${news.length}대는 가장 작게 잡아도 ${needs.reduce((a, v) => a + v.floor, 0)}MB 필요, 서버 여유 ${s.avail}MB — 다른 랩을 down 하거나 --only로 장비를 줄이세요`);
+      const cut = news.map((h, i) => [h, fit[i]]).filter(([h, m]) => m < h.mem);
+      cut.forEach(([h, m]) => { h.mem = m; });
+      if (cut.length) console.log(`서버 여유 ${s.avail}MB에 맞춰 메모리를 줄임 (합 ${fit.reduce((a, m) => a + m, 0)}MB): ${cut.map(([h, m]) => h.name + ' ' + m).join(' · ')}`);
+    }
   }
   if (cmd === 'practice') {
     await remote({ ...job, cmd: 'up', blank: true });
