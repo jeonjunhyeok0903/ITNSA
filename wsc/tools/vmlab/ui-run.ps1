@@ -30,29 +30,33 @@ function Wins {   # 화면에 떠 있는 창 { 번호, 종류, 제목, 글 }
   }
 }
 # 새로 뜬 창을 12초까지 기다려 읽고 닫는다. 정책이 막으면 글만 있는 작은 창(#32770)에 "제한"이나 "관리자"가 나온다
-function Look([string]$tag, [int[]]$had, [string]$proc) {
-  $r = "$tag=창이 뜨지 않음"
+#   $mine = 우리가 띄운 창인지 가리는 식. 그 사이 우연히 뜬 다른 창(시작 프로그램·예약 작업)은 세지도 닫지도 않는다(2026-12-27: 남의 터미널 창을 실행 창으로 보고 닫아 버림)
+#   $any = 가려지지 않는 새 창도 끝까지 막힘 창이 없으면 실행된 것으로 본다(제목으로는 알 수 없는 프로그램)
+function Look([string]$tag, [int[]]$had, [string]$proc, [scriptblock]$mine, [switch]$any) {
+  $r = "$tag=창이 뜨지 않음"; $shut = @()
   for ($i = 0; $i -lt 12; $i++) {
     Start-Sleep 1; $new = @(Wins | Where-Object { $had -notcontains $_.h -and $_.c -notmatch '^(Shell_|tooltips|Xaml_Windowed|Windows\.UI\.Core)' })
     $d = $new | Where-Object { $_.c -eq '#32770' -and ($_.n + $_.t) -match '제한|관리자' } | Select-Object -First 1
-    if ($d) { $r = "$tag=막힘 [$($d.n)] $($d.t)"; break }
-    if ($new.Count) { $w = $new[0]; $r = "$tag=실행됨 [$($w.n)] $($w.c) $($w.p)"; break }
+    if ($d) { $r = "$tag=막힘 [$($d.n)] $($d.t)"; $shut = @($d); break }
+    $w = @($new | Where-Object $mine)[0]; if (-not $w -and $any -and $i -eq 11) { $w = $new[0] }
+    if ($w) { $r = "$tag=실행됨 [$($w.n)] $($w.c) $($w.p)"; $shut = @($w); break }
     if ($proc -and (Get-Process $proc -ErrorAction Ignore | Where-Object { $_.Id -ne $PID -and $_.StartTime -gt $script:t0 })) { $r = "$tag=실행됨 $proc" }
   }
-  $r; foreach ($w in @(Wins | Where-Object { $had -notcontains $_.h -and $_.c -notmatch '^(Shell_|tooltips|Xaml_Windowed|Windows\.UI\.Core)' })) { [void][Wsc.Ui]::PostMessage([IntPtr]$w.h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; Start-Sleep 1
+  $r; foreach ($w in $shut) { [void][Wsc.Ui]::PostMessage([IntPtr]$w.h, 0x10, [IntPtr]::Zero, [IntPtr]::Zero) }; Start-Sleep 1
 }
 foreach ($e in @($Run | ForEach-Object { $_ -split ',' } | Where-Object { $_ })) {
   $f = (Get-Command $e -CommandType Application -ErrorAction Ignore | Select-Object -First 1).Source; if (-not $f) { "RUN $e=없음"; continue }
   $had = @(Wins | ForEach-Object h); $script:t0 = Get-Date
-  Start-Process explorer.exe "`"$f`""; Look "RUN $e" $had ([IO.Path]::GetFileNameWithoutExtension($e))
+  Start-Process explorer.exe "`"$f`""; $n = [IO.Path]::GetFileNameWithoutExtension($e)
+  Look "RUN $e" $had $n { $_.p -eq $n -or ($_.c -match 'CASCADIA|ConsoleWindow' -and $_.n -match [regex]::Escape($n)) } -any
 }
 function Keys([byte]$k) { foreach ($x in @(0x5B, 0), @($k, 0), @($k, 2), @(0x5B, 2)) { [Wsc.Ui]::keybd_event($x[0], 0, $x[1], [UIntPtr]::Zero); Start-Sleep -Milliseconds 80 } }
 if ($WinR) {
   for ($try = 1; $try -le 3; $try++) {   # 처음 로그온해 화면이 덜 떴으면 키 입력이 안 먹는다(2026-12-25 랩 506) → "알 수 없음"이면 15초 뒤 다시
-  $had = @(Wins | ForEach-Object h); $script:t0 = Get-Date; Keys 0x52; $o = Look 'WINR' $had ''
+  $had = @(Wins | ForEach-Object h); $script:t0 = Get-Date; Keys 0x52; $o = Look 'WINR' $had '' { $_.c -eq '#32770' -and $_.p -eq 'explorer' }
   if ($o -match '뜨지 않음') {   # 정책(시작 메뉴에서 실행 메뉴 제거)이 있으면 탐색기가 Win + R을 아예 받지 않는다 → 키 입력 자체는 되는지 Win + E로 본다
     $had = @(Wins | ForEach-Object h); Keys 0x45
-    $o = if ((Look 'WINE' $had '') -match '실행됨') { 'WINR=막힘 (눌러도 실행 창이 안 뜸, Win + E는 열림)' } else { 'WINR=알 수 없음 (키 입력이 안 됨)' }
+    $o = if ((Look 'WINE' $had '' { $_.c -eq 'CabinetWClass' }) -match '실행됨') { 'WINR=막힘 (눌러도 실행 창이 안 뜸, Win + E는 열림)' } else { 'WINR=알 수 없음 (키 입력이 안 됨)' }
   }
   if ($o -notmatch '알 수 없음') { break }; Start-Sleep 15 }
   $o

@@ -426,9 +426,10 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   // 자가 채점: 파일 읽기 → 판정 → 붙여 넣은 결과 모으기
   const scr = ["# 1번 맞음", "# 배점: 1", "# 장비: A", "echo 'x 10.1.1.1'", "# 기대: ^x\\s+10\\.1", "", "# 2번 두 번 나와야 함", "# 배점: 2", "# 장비: A", "echo same", "# 기대: same", "# 기대: same", "# 장비: B", "echo 1", "# 기대: 1", "", "# 3번 장비를 오감", "# 장비: A", "echo 1", "# 기대: 1", "# 장비: B", "echo 1", "# 기대: 1", "# 장비: A", "echo 1", "# 기대: 1", "", "# 4번 도구가 하는 일", "# 자동: 로그온 kim", "# 장비: A", "whoami", "# 기대: kim", "", "# 5번 사람이 침", "# 장비: A", "# 직접 입력: vi /x", "echo 1", "# 기대: 1"].join('\n');
   const s1 = SELF.build(scr, 1, '시험'), s2 = SELF.build(scr, 2, '시험');
-  ok(s1.items.map(x => x.devs.length).join() === '1,2,0,0,0' && s2.items.length === 5 && !SELF.build(scr, 3, '시험').text, '[자가 채점] 사람이 봐야 하는 번호(장비를 오감·자동·직접 입력)를 자동으로 판정함');
+  const shape = s => s.items.map(x => x.devs.length + '/' + x.steps.map(q => q.k + q.dev).join('') + (x.hand ? '직접' : '')).join();
+  ok(shape(s1) === '1/,2/,0/1A2B3A,0/직접,0/직접' && s2.items.length === 5 && !SELF.build(scr, 3, '시험').text, `[자가 채점] 번호를 한 번에·단계로·직접으로 잘못 나눔: ${shape(s1)}`);
   const m = SELF.merge(s1.items, SELF.parse('=== 결과 ===\n1 A O\n2 A O\n3 A △\n[4번] 도구 : O\n5 X'));
-  ok(m[1] === true && m[2] === null && m[3] === null && m[5] === false, `[자가 채점] 붙여 넣은 결과를 잘못 모음 ${JSON.stringify(m)}`);
+  ok(m[1] === true && m[2] === null && m[3] === null && m[5] === false && SELF.left(s1.items, SELF.parse('2 A O\n3-1 A O\n3-2 B △')).join() === '2 B,3-2 B,3-3 A', `[자가 채점] 붙여 넣은 결과를 잘못 모음 ${JSON.stringify(m)}`);
   const KM = require('../vmlab/kvm.js').materials([{ host: 'C', text: 'docker load -i /root/nginx.docker\napt install -y /root/zabbix-{get,server-mysql}_*.deb' }, { host: 'H', text: '--location /var/lib/libvirt/images/debian.iso,kernel=x' }, { host: 'X', text: 'cat /root/ap.sh; ls /root/a.deb' }, { host: 'C', text: 'ls' }, { host: 'D', text: 'docker load -i /root/gitea.docker ; docker load -i /root/golang.docker' }]);
   ok(JSON.stringify(KM) === JSON.stringify({ C: { files: ['nginx.docker', 'zabbix-{get,server-mysql}_*.deb'], dvd: false }, H: { files: [], dvd: true }, D: { files: ['gitea.docker', 'golang.docker'], dvd: false } }), '[학교 서버 랩] 지급 재료를 잘못 찾음 ' + JSON.stringify(KM));
   {
@@ -449,25 +450,52 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   const again = SELF.merge(s1.items, SELF.parse('1 A X\n1 A O\n3 X\n3 O\n2 A O\n2 B X\n2 B O'));
   ok(again[1] === true && again[3] === true && again[2] === true, `[자가 채점] 다시 돌려 이어 붙인 결과가 앞의 X에 묻힘 ${JSON.stringify(again)}`);
   ok(/^[a-z]+\.sh$/.test(s1.name) && /^[a-z]+\.ps1$/.test(s2.name), '[자가 채점] 파일 이름은 콘솔에서 칠 수 있게 영어로');
+  { // 2과제에 리눅스 장비가 끼면(2025-2 Ansible-SRV) 그 장비는 check.ps1을 못 돌린다 → check.sh를 따로 만들고, 단계 안내에도 장비마다 맞는 명령을 적는다
+    const x = SELF.build(['# 1번 자동화', '# 장비: ANS', 'cd /opt/ansible && ansible-playbook a.yaml', '# 기대: ok', '# 장비: DC1', 'Get-ADGroup x', '# 기대: x', '# 2번 창', '# 장비: DC1', 'hostname', '# 기대: DC1'].join('\n'), 2, '시험'), sh = (x.more || {}).text || '';
+    ok(x.name === 'check.ps1' && (x.more || {}).name === 'check.sh' && /^DEVS="ANS"$/m.test(sh) && !/Get-ADGroup/.test(sh) && /\$devs = 'DC1'\r/.test(x.text) && !/ansible/.test(x.text)
+      && [sh, x.text].every(t => t.includes('ANS에서 bash check.sh 1-1') && t.includes('DC1에서 check.ps1 1-2')) && !s2.more && !SELF.build(scr, 1, '시험').more, '[자가 채점] 2과제에 낀 리눅스 장비의 check.sh가 없거나 섞임');
+  }
   ok(SELF.build(scr.replace('1번 맞음', '1번 ‘WSC’ 공유'), 2, '시험').text.includes("'‘‘WSC’’ 공유'"), '[자가 채점] PowerShell이 둥근 따옴표를 따옴표로 읽음(두 번 적어야 함)');
   for (const [r, w] of [['(?<!\\S)dn:\\s+ou=a,dc=b(?!\\S)', 'dn: ou=a,dc=b'], ['^S=(?!.*ldap:/).*ldaps:///', 'S=…ldaps:/// (no: ldap:/)'], ['^\\s*10\\.1\\.0\\.\\d+\\s*$', '10.1.0.N']]) ok(CH.human(r) === w, `[자가 채점] 정규식을 읽기 쉬운 글로 잘못 바꿈: ${r} → ${CH.human(r)}`);
-  // 앞 장비에서 상태를 바꾼 직후 다른 장비를 봐야 하는 번호는 장비마다 돌리면 틀린다(2026-12-26 VM: 웹 서버 지우기 → 다음 번호가 다시 설치) → 사람이 봄
-  const two = c => SELF.build(['# 1번 순서', '# 장비: A', c, '# 기대: x', '# 장비: B', 'ls /var/www', '# 기대: y'].join('\n'), 1, '시험').items[0].devs.length;
-  for (const c of ['ansible-playbook /opt/rollback.yml', 'systemctl stop nginx', "printf 'To: a\\r\\nSubject: b' | curl -T - smtp://x"]) ok(two(c) === 0, `[자가 채점] 순서가 중요한 번호를 자동으로 판정함: ${c}`);
-  ok(two("Set-ADAccountPassword 'u1' -OldPassword $a -NewPassword $b; $?") === 1, '[자가 채점] 암호를 바꾸는 번호(두 번째부터 틀림)를 자동으로 판정함');
+  // 앞 장비에서 상태를 바꾼 직후 다른 장비를 봐야 하는 번호는 장비마다 돌리면 틀린다(2026-12-26 VM: 웹 서버 지우기 → 다음 번호가 다시 설치) → 단계로
+  const kind = c => { const x = SELF.build(['# 1번 순서', '# 장비: A', c, '# 기대: x', '# 장비: B', 'ls /var/www', '# 기대: y'].join('\n'), 1, '시험').items[0]; return x.devs.join('') + '/' + x.steps.map(q => q.k + q.dev).join(''); };
+  for (const c of ['touch /etc/ssl/sync_test; sleep 3', 'date > /var/www/html/sync.txt', 'ansible-playbook /opt/rollback.yml', 'systemctl stop nginx', "printf 'To: a\\r\\nSubject: b' | curl -T - smtp://x"]) ok(kind(c) === '/1A2B', `[자가 채점] 순서가 중요한 번호를 단계로 나누지 않음: ${c} → ${kind(c)}`);
+  ok(kind("Set-ADAccountPassword 'u1' -OldPassword $a -NewPassword $b; $?") === 'B/1A', '[자가 채점] 암호를 바꾸는 번호(두 번째부터 틀림)는 한 번만 돌리게 단계로 빼야 함');
   ok(/\nsleep 3\r?\nfi/.test(SELF.build('# 1번 VPN\n# 장비: A\nnmcli con down v\n# 기대: x\n', 1, '시험').text) && !/\nsleep 3\r?\n/.test(SELF.build('# 1번 보기\n# 장비: A\nhost a\n# 기대: x\n', 1, '시험').text), '[자가 채점] VPN을 끊은 뒤 기다리지 않음(다음 번호가 VPN의 DNS를 씀)');
   { // 자동으로 판정하는 번호의 "확인 방법" 줄은 틀렸다고 나올 때만 같이 보인다(2021-2 15번: 채점이 CA를 옮겨 놓아 두 번째 채점은 X가 나온다)
     const n = "# 1번 가\n# 장비: A\n# 확인 방법: '가'로 옮긴 뒤 채점\necho hi\n# 기대: nope\n# 2번 나\n# 장비: A\necho hi\n# 기대: hi\n", b = SELF.build(n, 1, '시험').text, p = SELF.build(n, 2, '시험').text;
     ok(b.includes("g 1 30 '가' '' ''\\''가'\\''로 옮긴 뒤 채점'") && /^g 2 30 '나'$/m.test(b), '[자가 채점] 리눅스: 채점할 때 주의가 빠지거나 엉뚱한 번호에 붙음');
-    ok(p.includes(" '' '''가''로 옮긴 뒤 채점' }") && /Test-WscItem 2 [^\n]*@\('hi'\) \}/.test(p), '[자가 채점] 윈도우: 채점할 때 주의가 빠지거나 엉뚱한 번호에 붙음');
+    ok(p.includes(" '' '''가''로 옮긴 뒤 채점' }") && /Test-WscItem '2' [^\n]*@\('hi'\) \}/.test(p), '[자가 채점] 윈도우: 채점할 때 주의가 빠지거나 엉뚱한 번호에 붙음');
   }
-  ok(two('showmount -e | grep /data') === 2, '[자가 채점] 보기만 하는 번호까지 사람에게 넘김');
+  ok(kind('showmount -e | grep /data') === 'AB/', '[자가 채점] 보기만 하는 번호까지 단계로 나눔');
+  { // 랩 도구가 하던 일(# 자동: 줄)을 사람이 순서대로 돌리는 단계로: 로그온·끄기·망은 안내하고, 판정은 파일이
+    const A = SELF.read(['# 1번 끄고 보기', '# 장비: DC', "'x'", '# 기대: x', '# 자동: 끄기 S1', '# 자동: 장비 S2', '# 자동: 다시 300', "# 자동: $ 'N=' + 1", '# 자동: ~ ^N=1', '# 자동: !~ ^N=2', '# 자동: 로그온 C1 CORP\\User{난수 101-200}', '# 자동: $ whoami', '# 자동: ~ ^corp\\\\User{난수 101-200}', '# 자동: 뒤', '# 자동: 장비 S2', "# 자동: $ 'R=1'", '# 자동: ~ ^R=1', '# 2번 한 장비에서 명령만', '# 장비: C1', '# 자동: 장비 C1', "# 자동: $ C:\\Windows\\Temp\\wsc-vpn.ps1 vpn.a.net A\\u1 {암호}", '# 자동: ~ ^VPN=Ikev2 Connected', '# 자동: 뒤', '# 자동: 장비 C1', '# 자동: $ rasdial /disconnect', '# 3번 못 하는 줄', '# 장비: C1', '# 자동: 입력 5', '# 4번 PowerShell이 막힌 사용자', '# 장비: C1', '# 직접 입력: cmd 실행', '# 자동: 로그온 C1 A\\hr1', '# 자동: $ & C:\\ProgramData\\wsc-ui.ps1 -Run cmd.exe,powershell.exe', '# 자동: ~ 막힘'].join('\n'));
+    ok(A[0].steps.map(s => [s.id, s.dev, s.how, s.who, s.pre.map(p => p[0]).join(), s.judged ? 'O' : '-'].join('|')).join(' ') === '1-1|S2|run||S1 끄기|O 1-2|C1|logon|CORP\\User{난수 101-200}||O 1-3|S2|run||S1 다시 켜기|-', '[자가 채점] 자동 줄을 단계로 잘못 옮김 ' + JSON.stringify(A[0].steps.map(s => [s.id, s.dev, s.pre])));
+    ok(A[1].steps.length === 0 && A[1].parts.length === 1 && A[1].parts[0].cmds[0].endsWith("A\\u1 Skill39**") && A[1].parts[0].after[0] === 'rasdial /disconnect', '[자가 채점] 한 장비에서 되는 자동 줄이 한 번에 돌릴 때 빠짐 ' + JSON.stringify(A[1]));
+    ok(A[2].steps.length === 0 && A[2].parts.every(p => !p.cmds.length && p.man[0]), '[자가 채점] 파일이 못 하는 번호를 단계로 만듦');
+    ok(A[3].steps.map(s => s.id + s.how + s.judged).join() === '4-1runfalse,4-2runtrue' && /-UserId 'A\\hr1'/.test(A[3].steps[0].groups[0].cmds.join()) && A[3].steps[1].groups[0].after.length === 2, '[자가 채점] PowerShell이 막힌 사용자 번호를 예약 작업으로 돌리지 않음 ' + JSON.stringify(A[3].steps));
+    ok(/catch \{ "\$_"; \$_\.Exception\.GetType\(\)\.Name \}/.test(SELF.build('# 1번 가\n# 장비: A\nhostname\n# 기대: x\n', 2, '시험').text), '[자가 채점] 윈도우: 명령이 멈추는 오류일 때 오류 이름이 안 남음(2025-2 4번이 맞아도 X)');
+    { // 2025-2(2026-12-27 VM): 7번의 예약 작업이 로그온할 때마다 다시 돌면서, 그 순간 우연히 뜬 터미널 창을 "실행" 창으로 보고 X를 내고 닫아 버렸다
+      const q = u => SELF.build(['# 1번 가', '# 장비: C1', '# 자동: 로그온 C1 A\\hr1', '# 자동: $ C:\\ProgramData\\wsc-ui.ps1 -Run ' + u + ' -WinR', '# 자동: ~ ^WINR=막힘', '# 2번 나', '# 장비: C1', '# 자동: 로그온 C1 A\\hr1', '# 자동: $ whoami', '# 자동: ~ hr1'].join('\n'), 2, '시험').text, b = q('cmd.exe,powershell.exe'), ui = fs.readFileSync(path.join(ROOT, 'tools/vmlab/ui-run.ps1'), 'utf8');
+      ok(/if \(Test-Path C:\\ProgramData\\wsc-self\\1\.txt\) \{ exit \}/.test(b), '[자가 채점] 예약 작업이 로그온할 때마다 다시 돎');
+      ok((b.match(/터미널을 엽니다/g) || []).length === 1 && !/터미널을 엽니다/.test(q('regedit.exe')), '[자가 채점] PowerShell이 막힌 과제에만 터미널로 열라는 안내가 있어야 함');
+      ok(/Look 'WINR' \$had '' \{[^}]*#32770[^}]*explorer[^}]*\}/.test(ui) && !/foreach \(\$w in @\(Wins/.test(ui), '[랩 도구] Win + R 확인이 다른 창을 세거나 닫음');
+    }
+    const p = SELF.build(['# 1번 가', '# 장비: C1', '# 자동: 로그온 C1 CORP\\User{난수 101-200}', "# 자동: $ C:\\ProgramData\\wsc-web.ps1 https://a.net", '# 자동: ~ ^WEB=200 User{난수 101-200}'].join('\n'), 2, '시험').text, HELP = require(path.join(ROOT, 'tools/self-help.js'));
+    ok(p.includes("Confirm-WscStep '1-1' 'C1' '^CORP\\\\User(?<n>\\d{3})$' '{N101-200}'") && p.includes("'^WEB=200 User{N101-200}'") && p.includes("Put-wsc_web_ps1; Test-WscItem '1-1'") && !p.includes('Put-wsc_ui_ps1') && !/난수/.test(p), '[자가 채점] 윈도우 단계: 사용자 확인·번호·도우미가 빠짐');
+    ok(p.split('\r\n').filter(l => /^'@/.test(l)).length === 1, "[자가 채점] 도우미 안의 '@ 줄이 여기 문자열을 끝냄");
+    for (const [k, v] of Object.entries({ 'wsc-ff.py': 'firefox-open.py', 'wsc-chat.py': 'xmpp-chat.py', 'wsc-web.ps1': 'web-login.ps1', 'wsc-ui.ps1': 'ui-run.ps1', 'wsc-vpn.ps1': 'vpn-eap.ps1', 'wsc-pxe.ps1': 'pxe-boot.ps1' })) ok(HELP[k] === fs.readFileSync(path.join(ROOT, 'tools/vmlab', v), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n'), `[자가 채점] self-help.js가 vmlab/${v}와 다름 — node tools/random_task.js --build`);
+  }
   const bash = spawnSync('bash', ['--version']).status === 0, tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'wsc-self-'));
   try {
     if (bash) {
       fs.writeFileSync(path.join(tmp, 'a.sh'), s1.text.replace(/^\[ "\$\(id.*$/m, '').replace(/cd \/root 2>\/dev\/null/, ':'));
       const o = String(spawnSync('bash', ['a.sh', 'A'], { cwd: tmp, encoding: 'utf8' }).stdout), tail = o.split('===').pop().trim().replace(/\r/g, '').split('\n').join('|');
-      ok(tail === '1 A O|2 A X|3 A △|4 A △|5 A △|--- O 1 / X 1 / ? 3', `[자가 채점] 장비에서 돌린 결과가 다름: ${tail}`);
+      ok(tail === '1 A O|2 A X|3-1 A △|3-3 A △|4 A △|5 A △|--- O 1 / X 1 / ? 4', `[자가 채점] 장비에서 돌린 결과가 다름: ${tail}`);
+      // 단계: 맞는 장비에서만 돌고, 다음 할 일을 알려 주고, 모두 O일 때만 그 번호가 O
+      const st = a => String(spawnSync('bash', ['a.sh', ...a], { cwd: tmp, encoding: 'utf8', env: { ...process.env, TERM: 'xterm' } }).stdout).replace(/\r/g, ''), r1 = st(['3-1', 'A']), r2 = st(['B', '3-2']), r3 = st(['3-3', 'A']);
+      ok(/^다음: B에서 bash check\.sh 3-2$/m.test(r1) && /^3-1 A O$/m.test(r1) && !/^\d+ A/m.test(r1) && /3-1 단계는 A에서/.test(st(['3-1', 'B'])), '[자가 채점] 단계 하나만 돌리지 못함\n' + r1);
+      ok(SELF.merge(s1.items, SELF.parse(r1 + r2))[3] === null && SELF.merge(s1.items, SELF.parse(r1 + r2 + r3 + o))[3] === true, '[자가 채점] 단계 결과를 잘못 모음\n' + r2 + r3);
       // 리눅스 글자 콘솔은 한글을 못 그린다 → 거기서는 영어만, 결과 줄은 그대로 읽혀야 함
       const c = String(spawnSync('bash', ['a.sh', 'A'], { cwd: tmp, encoding: 'utf8', env: { ...process.env, TERM: 'linux' } }).stdout);
       ok(!/[^\x00-\x7f]/.test(c), `[자가 채점] 콘솔에서 영어가 아닌 글: ${(/[^\x00-\x7f].*/.exec(c) || [''])[0]}`);

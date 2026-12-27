@@ -25,7 +25,7 @@ if (-not $Give) { $Give = Join-Path (Split-Path (Split-Path $Plan)) '지급 재�
 $gives = @(if (Test-Path -LiteralPath $Give) { Get-ChildItem -LiteralPath $Give -File }); $given = @{}
 if (-not $Log) { $Log = Join-Path (Split-Path $Plan) 'apply.log' }
 
-function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c; Add-Content -LiteralPath $Log -Value ("[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m) -Encoding UTF8 }
+function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c; $x = "[{0}] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m; for ($n = 0; $n -lt 10; $n++) { try { Add-Content -LiteralPath $Log -Value $x -Encoding UTF8 -ErrorAction Stop; break } catch { Start-Sleep -Milliseconds 200 } } }   # 다른 창이 apply.log를 열어 보고 있으면 잠깐 못 쓴다 → 2초까지 다시 써 본다
 function VR { param([string[]]$a) $r = & $vmrun -T ws @a 2>&1; return (($r | ForEach-Object { "$_" }) -join "`n") }
 # 재부팅: 게스트가 "다시 시작하는 중"에서 멈추면 vmrun도 끝없이 기다린다(2026-12-23 Win11) → 6분 안에 안 끝나면 강제로
 function ResetVm([string]$v) {
@@ -147,7 +147,7 @@ foreach ($s in $all) {
       $code = @($s.text -split "`n" | ForEach-Object { ($_ -replace '\s#.*$', '').Trim() } | Where-Object { $_ -and $_ -notmatch '^#' })
       if (-not $vmn -and $code.Count -and -not @($code | Where-Object { $_ -notmatch '^(Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)["'']?(\s+-Force)?|Set-TimeZone .*|tzutil .*|New-NetFirewallRule .*)$' }).Count -and ($code -join "`n") -match '(?m)^Rename-Computer(\s+-NewName)?\s+["'']?([\w-]+)' -and $Matches[2] -ieq $h.name) { $sameName[$h.name] = 1 } else { $sameName.Remove($h.name) }
       # 사이의 라우터가 방금 재부팅했으면 아직 길이 없어 도메인 가입이 실패한다(도구는 몇 초 만에 다음 장비로 넘어감, 랩 506) → DC의 389 포트가 보일 때까지 최대 2분 기다린 뒤 가입
-      $stepText = if ($s.text -match '-Port 389') { $s.text } else { [regex]::Replace($s.text, '(?m)^([ \t]*)(Add-Computer\b[^\r\n]*?-DomainName\s+["'']?)([A-Za-z0-9.-]+)', '$1for ($$wscI = 0; $$wscI -lt 12 -and -not (Test-NetConnection $3 -Port 389 -InformationLevel Quiet -WarningAction Ignore); $$wscI++) { Start-Sleep 10 }' + "`r`n" + '$1$2$3') }
+      $stepText = if ($s.text -match '-Port 389') { $s.text } else { [regex]::Replace($s.text, '(?m)^([ \t]*)(Add-Computer\b[^\r\n]*?-DomainName\s+["'']?)([A-Za-z0-9.-]+)', '$1for ($$wscI = 0; $$wscI -lt 12 -and -not (Test-NetConnection $3 -Port 389 -InformationLevel Quiet -WarningAction SilentlyContinue); $$wscI++) { Start-Sleep 10 }' + "`r`n" + '$1$2$3') }
       # "# 먼저 VPN 연결: <연결 이름> (<도메인\사용자>)" 줄이 있는 단계(2020-2 REMCLIENT 가입): 사람은 설정 화면에서 연결하지만 rasdial은 EAP 암호를 받지 못한다(오류 703)
       # → 같은 서버로 가는 임시 연결(vpn-eap.ps1의 wsc-auto)을 걸고 단계를 넣은 뒤 지운다. 서버 주소는 그 장비의 앞 단계에 있는 Add-VpnConnection에서 읽는다
       $vpnOn = ''; $vpnOff = ''
