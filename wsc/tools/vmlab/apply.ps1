@@ -66,7 +66,7 @@ function GrowCpu($h, $v) {
   $q = if ($h.hv) { $h.hv } else { $h.vhv }
   if (-not $q -or [IO.File]::ReadAllText($v) -notmatch '(?m)^numvcpus = "1"') { return }
   if ((G $h @('fileExistsInGuest', $v, 'C:\Windows\System32\vmms.exe')) -notmatch 'exists') { return }
-  VR @('stop', $v, 'soft') | Out-Null; Start-Sleep 5
+  if (Stop-WscVm $vmrun $v) { Say ("  ! {0}: 끄기에 답이 없어 강제로 끔" -f $h.name) 'Yellow' }; Start-Sleep 5
   $t = [IO.File]::ReadAllText($v, $utf8) -replace '(?m)^(numvcpus|cpuid\.coresPerSocket) = "\d+"', ('$1 = "' + [int]$q.cpu + '"'); [IO.File]::WriteAllText($v, $t, $utf8)
   VR @('start', $v, $(if ($NoGui) { 'nogui' } else { 'gui' })) | Out-Null; Start-Sleep 30; WaitGuest $h 900 | Out-Null; ConnectNics $h
   Say ("  ⚙ {0}: Hyper-V 설치됨 → CPU {1}개" -f $h.name, $q.cpu)

@@ -127,7 +127,7 @@ if ($Reconnect) { foreach ($h in $hosts) { ConnectNics $h }; exit 0 }
 if ($Stop -or $Destroy) {
   foreach ($h in $hosts) {
     $v = VmxOf $h; if (-not (Test-Path -LiteralPath $v)) { continue }
-    Log ("{0}: stop" -f $h.name); VR @('stop', $v, $(if ($Destroy) { 'hard' } else { 'soft' })) | Out-Null
+    Log ("{0}: stop" -f $h.name); if ($Destroy) { VR @('stop', $v, 'hard') | Out-Null } elseif (Stop-WscVm $vmrun $v) { Log ("{0}: no answer, hard stop" -f $h.name) }
     if ($Destroy) {
       $r = VR @('deleteVM', $v); Log ("{0}: deleteVM {1}" -f $h.name, $r)
       if (-not (Test-Path -LiteralPath $v)) { Remove-Item -LiteralPath (Split-Path $v) -Recurse -Force -ErrorAction SilentlyContinue }  # unattend 등 남은 파일

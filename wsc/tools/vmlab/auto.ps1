@@ -106,7 +106,7 @@ function AutoPower($h, [string]$vmn, [bool]$on) {
     AutoNics $h; if (-not (AutoWait $h)) { return $false }; if ($cfg.templates.($h.template).os -eq 'linux') { LinRun $h @('timeout 150 systemctl is-system-running --wait') 160 'boot' | Out-Null; Remove-Item (Join-Path $Out '_gboot.*') -ErrorAction Ignore } else { AutoSvcWait $h }; return $true
   }
   if ((AutoRunning $h) -and $cfg.templates.($h.template).os -ne 'linux') { AutoSvcKeep $h (AutoRaw $h $autoSvcAsk) }
-  if (AutoRunning $h) { & $vmrun -T ws stop $v soft 2>&1 | Out-Null; for ($i = 0; $i -lt 60 -and (AutoRunning $h); $i++) { Start-Sleep 5 }; if (AutoRunning $h) { & $vmrun -T ws stop $v hard 2>&1 | Out-Null; Start-Sleep 5 } }
+  if (AutoRunning $h) { Stop-WscVm $vmrun $v | Out-Null; for ($i = 0; $i -lt 60 -and (AutoRunning $h); $i++) { Start-Sleep 5 }; if (AutoRunning $h) { & $vmrun -T ws stop $v hard 2>&1 | Out-Null; Start-Sleep 5 } }
   return -not (AutoRunning $h)
 }
 # 켤 때 LAN 세그먼트 연결이 빠지는 일이 있다(lab.ps1 ConnectNics와 같은 까닭)
