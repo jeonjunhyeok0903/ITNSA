@@ -31,3 +31,11 @@ function Get-WscProfileScript([string]$pw) { "Start-Process powershell.exe -Cred
 # LAN 세그먼트 이름 → pvnID (lab.ps1이 만들 때와 grade.ps1이 망을 옮길 때 같은 값)
 function Hash([string]$s) { [Security.Cryptography.MD5]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($s)) }
 function PvnId([string]$name) { $x = (Hash ("WSC:" + $name)) | ForEach-Object { $_.ToString('x2') }; ($x[0..7] -join ' ') + '-' + ($x[8..15] -join ' ') }
+
+# 부드럽게 끄기. 게스트가 답하지 않으면 vmrun이 끝나지 않고 계속 기다린다(2026-12-28 새벽, 랩 두 개가 여기서 8시간 멈춤)
+# → $sec초 뒤 그 vmrun만 멈추고 강제로 끈다. 안에 VM이 있는 Hyper-V 장비는 정상일 때도 2분쯤 걸려 넉넉히 10분. 강제로 껐으면 $true
+function Stop-WscVm([string]$vmrun, [string]$v, [int]$sec = 600) {
+  $p = Start-Process -FilePath $vmrun -ArgumentList ('-T ws stop "{0}" soft' -f $v) -PassThru -WindowStyle Hidden
+  if ($p.WaitForExit($sec * 1000)) { return $false }
+  try { $p.Kill() } catch {}; & $vmrun -T ws stop $v hard 2>&1 | Out-Null; return $true
+}

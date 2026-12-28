@@ -467,6 +467,10 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
     ok(b.includes("g 1 30 '가' '' ''\\''가'\\''로 옮긴 뒤 채점'") && /^g 2 30 '나'$/m.test(b), '[자가 채점] 리눅스: 채점할 때 주의가 빠지거나 엉뚱한 번호에 붙음');
     ok(p.includes(" '' '''가''로 옮긴 뒤 채점' }") && /Test-WscItem '2' [^\n]*@\('hi'\) \}/.test(p), '[자가 채점] 윈도우: 채점할 때 주의가 빠지거나 엉뚱한 번호에 붙음');
   }
+  { // 앞 장비가 방금 남긴 기록을 뒤 장비에서 보는 번호(2024-1 17·21번): 장비마다 따로 돌리면 보는 시간(--since -2min)을 벗어난다 → 단계로. 첫 장비에서만 보면 그대로
+    const two = (a, b) => { const x = SELF.build(['# 1번 기록', '# 장비: A', a, '# 기대: x', '# 장비: B', b, '# 기대: y'].join('\n'), 1, '시험').items[0]; return x.devs.join('') + '/' + x.steps.map(q => q.k + q.dev).join(''); };
+    ok(two('host a', 'journalctl --since -2min | grep a') === '/1A2B' && two('journalctl --since -2min', 'host a') === 'AB/' && two('host a', 'journalctl -u named') === 'AB/', '[자가 채점] 앞 장비의 최근 기록을 보는 번호를 단계로 나누지 않음');
+  }
   ok(kind('showmount -e | grep /data') === 'AB/', '[자가 채점] 보기만 하는 번호까지 단계로 나눔');
   { // 랩 도구가 하던 일(# 자동: 줄)을 사람이 순서대로 돌리는 단계로: 로그온·끄기·망은 안내하고, 판정은 파일이
     const A = SELF.read(['# 1번 끄고 보기', '# 장비: DC', "'x'", '# 기대: x', '# 자동: 끄기 S1', '# 자동: 장비 S2', '# 자동: 다시 300', "# 자동: $ 'N=' + 1", '# 자동: ~ ^N=1', '# 자동: !~ ^N=2', '# 자동: 로그온 C1 CORP\\User{난수 101-200}', '# 자동: $ whoami', '# 자동: ~ ^corp\\\\User{난수 101-200}', '# 자동: 뒤', '# 자동: 장비 S2', "# 자동: $ 'R=1'", '# 자동: ~ ^R=1', '# 2번 한 장비에서 명령만', '# 장비: C1', '# 자동: 장비 C1', "# 자동: $ C:\\Windows\\Temp\\wsc-vpn.ps1 vpn.a.net A\\u1 {암호}", '# 자동: ~ ^VPN=Ikev2 Connected', '# 자동: 뒤', '# 자동: 장비 C1', '# 자동: $ rasdial /disconnect', '# 3번 못 하는 줄', '# 장비: C1', '# 자동: 입력 5', '# 4번 PowerShell이 막힌 사용자', '# 장비: C1', '# 직접 입력: cmd 실행', '# 자동: 로그온 C1 A\\hr1', '# 자동: $ & C:\\ProgramData\\wsc-ui.ps1 -Run cmd.exe,powershell.exe', '# 자동: ~ 막힘'].join('\n'));

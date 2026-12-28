@@ -11,7 +11,7 @@
   'use strict';
   // 다른 장비의 상태를 바꾸는 명령(배포·삭제, 메일 보내기, 파일 올리기, 서비스 다시 켜기 …)
   const CHANGE = /\bansible-playbook\b|\bsystemctl\s+(?:stop|start|restart|reload)\b|\bnsupdate\b|\b(?:m?put|mkdir|rmdir|ifup|ifdown|reboot|poweroff)\s|\brm\s+-|\btouch\s+\/|\bdate\s*>\s*\/(?!dev|tmp)|Subject:|\b(?:swaks|sendmail)\b|\b(?:Stop|Restart|Move|Rename|Remove|Send)-(?!CimSession|PSSession|Item\b.*\$env:TEMP)[A-Z]\w+/;
-  const LIVE = /\bGet-NetNatSession\b|\bconntrack\s+-L\b/; // 앞 장비가 방금 만든 연결을 보는 명령(곧 사라진다)
+  const LIVE = /\bGet-NetNatSession\b|\bconntrack\s+-L\b|--since -[1-9]min\b/; // 앞 장비가 방금 만든 연결이나 방금 남긴 기록을 보는 명령(곧 사라지거나 보는 시간을 벗어난다)
   const ONCE = /\bSet-ADAccountPassword\b[^|;]*-OldPassword\b/; // 암호를 실제로 바꿔서 두 번째부터는 옛 암호가 안 맞는 명령
   const SETTLE = /\bnmcli\s+(?:con|connection)\s+(?:up|down)\b/; // VPN을 끄고 곧바로 다음 번호를 보면 DNS 설정이 아직 VPN 것이다(약 1초, 2026-12-26 VM에서 봄)
   const NIX = /(?:^|[\s'"=])\/(?:etc|opt|var|root|home|usr|srv|tmp)\//; // 2과제에 낀 리눅스 장비(2025-2 Ansible-SRV)는 check.ps1을 못 돌린다 → 명령에 리눅스 경로가 있는 장비는 check.sh를 따로 만든다
