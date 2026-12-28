@@ -251,6 +251,22 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     const big = P.pick(mods, { ...o, vmCount: small.vmNeed }, sd), r = quiet(() => P.buildPackage(big, sd, { vmCount: small.vmNeed, fixedIp: true })).balance.ratio;
     ok(!big.vmNeed && r >= 0.8, `[연결표] 2024 VM${small.vmNeed}: 비율 ${r}`);
   } catch (e) { fails.push(`[연결표] VM 안내: 예외 ${e.message}`); }
+  // 섞은 과제: 다른 해의 DNS 요구사항이 있는데 "DNS 서버 구성이 없습니다"라고 적으면 안 된다(702 = 2024-1 + 2020-1, 703 = 2021-1 + 2025-1)
+  for (const seed of [702, 703]) try {
+    const vm = P.defaultVmTarget(data.hosts, 1), res = P.pick(mods, { section: 1, years: [2020, 2021, 2022, 2023, 2024, 2025], seed, vmCount: vm }, sd);
+    const pk = quiet(() => P.buildPackage(res, sd, { vmCount: vm, fixedIp: true, sameRoleOnly: true })), dns = res.picks.some(p => p.cat === 'DNS');
+    ok(!dns || !/DNS 서버 구성이 없습니다/.test(pk.taskMd), `[연결표] 섞은 1과제 seed${seed}: DNS 요구사항이 있는데 없다고 적음`);
+    // 과제지가 /etc/hosts에 등록하라고 한 이름은 모범답안에도 적는 줄이 있어야 한다(703의 mail.alpha.com이 빠져 19번이 틀렸다)
+    const left = [...pk.taskMd.matchAll(/DNS 표에 없는 이름\(([^)]+)\)/g)].flatMap(m => m[1].split(', ')).filter(n => !pk.solutionMd.split('\n').some(l => /\d+\.\d+\.\d+\.\d+\s/.test(l) && !/127\.0\.1\.1/.test(l) && l.split(/[\s"']+/).includes(n)));
+    ok(!left.length, `[연결표] 섞은 1과제 seed${seed}: 답안에 /etc/hosts 줄이 없는 이름 ${left.join(', ')}`);
+  } catch (e) { fails.push(`[연결표] 섞은 1과제 seed${seed}: 예외 ${e.message}`); }
+  // 섞은 2과제: 같은 이름이라 DC가 DC2가 되면 전체 이름·iSCSI 초기자 이름도 DC2여야 한다(710 = 2023-2 + 2022-2, 18·21번이 틀렸다). 도메인 ISP.NET은 그대로
+  try {
+    const vm = P.defaultVmTarget(data.hosts, 2), res = P.pick(mods, { section: 2, years: [2020, 2021, 2022, 2023, 2024, 2025], seed: 710, vmCount: vm }, sd);
+    const pk = quiet(() => P.buildPackage(res, sd, { vmCount: vm, fixedIp: true, sameRoleOnly: true })), all = [pk.taskMd, pk.gradeMd, pk.scriptTxt, pk.solutionMd].join('\n');
+    ok(/\| 2022-2 \| DC \| DC2 \|/.test(Object.values(pk).filter(x => typeof x === 'string').join('\n')), '[연결표] 섞은 2과제 seed710: DC가 DC2로 바뀌는 조합이 아님(검사할 seed를 다시 고를 것)');
+    ok(!/(?<![\w.-])DC\.VDI\.LOCAL|microsoft:dc(?![\w-])/i.test(all) && /DC2\.VDI\.LOCAL/.test(pk.scriptTxt) && /microsoft:dc2/.test(pk.solutionMd) && !/ISP2\.NET/i.test(all), '[연결표] 섞은 2과제 seed710: 이름이 바뀐 DC2의 전체 이름이 옛 이름으로 남음');
+  } catch (e) { fails.push(`[연결표] 섞은 2과제 seed710: 예외 ${e.message}`); }
   // 빼고 다시(--skip): 뺀 요구사항과 그것을 필요로 하는 요구사항이 다시 나오지 않음
   try {
     const a = P.pick(mods, { ...opt, seed: 12 }, sd), id = a.picks[a.picks.length - 1].id, b = P.pick(mods, { ...opt, seed: 12, skipIds: [id], skip: [id] }, sd);

@@ -329,9 +329,12 @@ function SoftReset([string]$v) { for ($t = 0; $t -lt 5; $t++) { $r = VR @('reset
 function WaitGuest($h, [int]$timeout) {
   $v = VmxOf $h; $t0 = Get-Date; $os = $cfg.templates.($h.template).os
   $probe = if ($os -eq 'linux') { '/etc/hostname' } else { 'C:\Windows\System32\cmd.exe' }
+  $kicked = $false
   while (((Get-Date) - $t0).TotalSeconds -lt $timeout) {
     # checkToolsState는 'installed'로 한참 남아 있기도 해서 게스트 파일 확인을 바로 시도한다
     if ((GuestOp $h @('fileExistsInGuest', $v, $probe)) -match 'exists') { return [int]((Get-Date) - $t0).TotalSeconds }
+    # VM이 많으면 VMware Tools가 먹통이 되는 장비가 가끔 있다 — 5분 동안 답이 없으면 한 번만 다시 켠다(2026-12-28, 16대 랩의 HQDC)
+    if (-not $kicked -and ((Get-Date) - $t0).TotalSeconds -gt 300) { $kicked = $true; Log ('{0}: 5분 동안 답이 없어 다시 켬' -f $h.name); VR @('reset', $v, 'hard') | Out-Null }
     Start-Sleep 10
   }
   return -1
