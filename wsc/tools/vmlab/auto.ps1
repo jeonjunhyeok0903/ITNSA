@@ -126,8 +126,8 @@ $vals = @(@($wl, 'AutoAdminLogon'), @($wl, 'DefaultUserName'), @($wl, 'DefaultDo
 function AutoLogon($b, $h, $undo) {
   $d, $u = $b.arg -split '\\', 2; if (-not $u) { $u = $d; $d = '.' }
   $v = AutoVmx $h; $pw = $cfg.accounts.windows.password
-  # Run(시작 프로그램)과 예약 작업 가운데 먼저 뜬 쪽만 실행
-  $usr = "if (Test-Path C:\ProgramData\wsc-auto\user.lock) { exit }; 'x' | Set-Content C:\ProgramData\wsc-auto\user.lock`r`nStart-Sleep 25`r`n" + (WinScript $b.cmds $b.tmo 'C:\ProgramData\wsc-auto\user.out') + "`r`n'done' | Set-Content C:\ProgramData\wsc-auto\user.done"
+  # Run(시작 프로그램)과 예약 작업 가운데 먼저 뜬 쪽만 실행. 표시(user.lock)는 이번 부팅에서 만든 것만 믿는다 — 망을 옮기고 켜질 때 앞 번호의 자동 로그온이 살아 있어, 재부팅 직전에 시작한 쪽이 표시만 남기고 끊기면 재부팅 뒤의 진짜 실행이 그냥 끝나 결과가 오지 않았다(2026-12-28, 2024-2 10번)
+  $usr = "`$k = 'C:\ProgramData\wsc-auto\user.lock'; if ((Test-Path `$k) -and (Get-Item `$k).LastWriteTime -gt (Get-CimInstance Win32_OperatingSystem).LastBootUpTime) { exit }; 'x' | Set-Content `$k`r`nStart-Sleep 25`r`n" + (WinScript $b.cmds $b.tmo 'C:\ProgramData\wsc-auto\user.out') + "`r`n'done' | Set-Content C:\ProgramData\wsc-auto\user.done"
   $f = Join-Path $Out '_autouser.ps1'; [IO.File]::WriteAllText($f, $usr, (New-Object Text.UTF8Encoding $true))
   $prep = $autoKeep + @"
 
