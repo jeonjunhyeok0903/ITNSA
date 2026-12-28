@@ -433,6 +433,16 @@ for (const f of ['tools/generator/index.html', '랜덤과제생성기.html'].fil
   const KM = require('../vmlab/kvm.js').materials([{ host: 'C', text: 'docker load -i /root/nginx.docker\napt install -y /root/zabbix-{get,server-mysql}_*.deb' }, { host: 'H', text: '--location /var/lib/libvirt/images/debian.iso,kernel=x' }, { host: 'X', text: 'cat /root/ap.sh; ls /root/a.deb' }, { host: 'C', text: 'ls' }, { host: 'D', text: 'docker load -i /root/gitea.docker ; docker load -i /root/golang.docker' }]);
   ok(JSON.stringify(KM) === JSON.stringify({ C: { files: ['nginx.docker', 'zabbix-{get,server-mysql}_*.deb'], dvd: false }, H: { files: [], dvd: true }, D: { files: ['gitea.docker', 'golang.docker'], dvd: false } }), '[학교 서버 랩] 지급 재료를 잘못 찾음 ' + JSON.stringify(KM));
   {
+    const K = require('../vmlab/kvm.js');
+    const need = K.memNeeds([{ name: 'DC', mem: 1024 }, { name: 'CLI', mem: 1024 }, { name: 'HV', mem: 2048, vhv: true }, { name: 'FIX', mem: 1536, fixed: 1536 }], [{ host: 'DC', text: 'samba-tool domain provision --realm=x' }, { host: 'CLI', text: 'apt install -y curl' }]);
+    ok(need.map(n => n.floor).join() === '832,256,1536,1536', '[학교 서버 랩] 장비별 최소 메모리 ' + JSON.stringify(need));
+    ok(K.fitMem(need, 9000).join() === '1024,1024,2048,1536', '[학교 서버 랩] 다 들어가는데 메모리를 줄임');
+    const fit = K.fitMem(need, 4800), sum = fit.reduce((a, b) => a + b, 0);
+    ok(sum <= 4800 && sum > 4700 && fit[3] === 1536 && need.every((n, i) => fit[i] >= n.floor && fit[i] <= n.want && fit[i] % 16 === 0), '[학교 서버 랩] 여유에 맞춰 나눈 메모리 ' + fit);
+    ok(K.fitMem(need, 4000) === null, '[학교 서버 랩] 최소로도 안 들어가는데 나눔');
+    ok(K.fitMem(need, 3000, 4200).join() === '832,256,1536,1536' && K.fitMem(need, 3000, 4000) === null, '[학교 서버 랩] 여유를 못 두면 최소치로');
+  }
+  {
     const SC = require('../spec-core.js'), ex = { task: 't', has: () => false, keep: ['SITE1SRV', 'SITE2SRV'], hosts: [{ name: 'SITE1SRV' }, { name: 'SITE2SRV' }], spec: { sol: { 1: [['!m11', { twin: 'SITE1SRV', as: [['site1', 'site2'], ['SITE1', 'SITE2']] }]] } } };
     const tw = SC.solBody(ex, '1', ['#### SITE1SRV — 웹', '```bash', 'echo site1', '```', '**확인** — PUBCLIENT', 'curl site1', '## 다음'].join('\n'));
     ok(tw.indexOf('#### SITE2SRV — 웹\n```bash\necho site2') > tw.indexOf('curl site1') && tw.indexOf('## 다음') > tw.indexOf('echo site2') && !tw.includes('curl site2'), '[모범답안] 두 번째 장비의 절을 잘못 만듦\n' + tw);

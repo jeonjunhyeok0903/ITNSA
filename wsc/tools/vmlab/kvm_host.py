@@ -1,5 +1,5 @@
 # 학교 서버 랩의 서버 쪽 작업(libvirt) — kvm.js가 ssh로 이 글을 보내 sudo python3로 돌린다(서버에 이 파일을 남기지 않음)
-#   입력: 전역 JOB = {cmd: base|up|apply|grade|exec|snapshot|revert|down|status, …}   출력: 진행 줄 + 마지막에 "@@RESULT <json>"
+#   입력: 전역 JOB = {cmd: base|mem|up|apply|grade|exec|snapshot|revert|down|status, …}   출력: 진행 줄 + 마지막에 "@@RESULT <json>"
 #   게스트 제어 = QEMU 게스트 에이전트(virtio 채널) — 관리용 NIC가 없어 과제 구성이 그대로다(VMware의 vmrun과 같은 방식)
 #   지우는 것은 이름이 "wsc-lab-<과제>-"로 시작하는 VM, <dir>/lab/<과제>/ 폴더, 그 과제의 "wsc-…" 구간 네트워크뿐. 다른 VM(deb13-test 등)은 건드리지 않음
 import base64, hashlib, json, os, re, shutil, subprocess, sys, time
@@ -263,6 +263,14 @@ def give(d, h, m):
         if c: say('  ✗ %s: DVD를 못 꽂음 %s' % (h, o.strip()[-200:])); bad = 1
     if not bad: say('  ✓ %s: 지급 재료 %s' % (h, ' '.join(m['files'] + (['debian.iso'] if m['dvd'] else []))))
     return bad
+
+
+def cmd_mem():
+    """랩에 쓸 수 있는 메모리 — 이미 만든 VM 가운데 꺼져 있는 것은 켜지면 쓸 몫을 빼 둔다"""
+    with open('/proc/meminfo') as f: avail = int(re.search(r'MemAvailable:\s+(\d+)', f.read()).group(1)) >> 10
+    have = {h['name']: look(h['name']) for h in JOB['hosts']}
+    off = sum(d.maxMemory() >> 10 for d in have.values() if d and not d.isActive())
+    result({'avail': avail - off, 'have': [n for n, d in have.items() if d]})
 
 
 def cmd_up():
