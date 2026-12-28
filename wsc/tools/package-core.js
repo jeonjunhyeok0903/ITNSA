@@ -1282,6 +1282,9 @@
   // ───────────── 연결표 과제: 장비 이름·도메인 겹침 ─────────────
   // 장비 이름만 바꾸고 파일 경로·도메인·인증서 주체(CN=…)·하이픈으로 이어진 이름은 건드리지 않는다
   const hostWord = n => new RegExp(`(?<![A-Za-z0-9_/.=-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_/-]|\\.[A-Za-z]${/^(DC|OU|CN)$/i.test(n) ? '|\\s?=' : ''})`, 'g'); // 장비 이름이 DC면 LDAP 경로의 DC=는 그대로
+  // 2과제(Windows)는 전체 이름의 첫 칸이 장비 이름이라, 이름이 바뀌면 전체 이름(DC.VDI.LOCAL)·공유 경로(\\dc\)·iSCSI 초기자(…microsoft:dc)도 같이 바뀐다. 두 칸짜리(ISP.NET)는 도메인이라 두고, 채점 정규식의 \.과 \b도 본다
+  const winName = n => { const e = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(?:(?<![A-Za-z0-9_.-])|(?<=\\\\[bs]))${e}(?=(?:\\\\?\\.[A-Za-z0-9-]+)+\\\\?\\.(?:local|com|net|org|ru|kr|aero)(?![A-Za-z0-9-]))|(?<=\\\\\\\\)${e}(?=\\\\)|(?<=microsoft:)${e}(?![A-Za-z0-9-])|(?<=\\\\[bs])${e}(?![A-Za-z0-9_/.-])`, 'gi'); };
+  const sameCase = (w, b) => w === w.toUpperCase() ? b.toUpperCase() : w === w.toLowerCase() ? b.toLowerCase() : b;
   // 서로 다른 기출의 장비는 합치지 않는다. 이름이 같으면(대소문자만 다른 것 포함) 뒤의 것에 번호를 붙인다. 흔한 소문자 이름(client·mail)은 되도록 그대로
   function specRename(SP, U, RENAME) {
     const all = Object.entries(SP.hosts).flatMap(([t, l]) => l.map(h => ({ t, n: h.name, full: U.fn(t, h.name), k: h.fqdn || /\.[a-z]+$/.test(h.name) ? 0 : h.name === h.name.toLowerCase() ? 1 : 2 })));
@@ -1380,7 +1383,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     const renameText = (task, s) => {
       if (s == null || !RENAME[task]) return s;
       let o = String(s);
-      if (SP) { for (const [a, b] of RENAME[task]) o = o.replace(hostWord(a), b); return o; }
+      if (SP) { for (const [a, b] of RENAME[task]) { if (sec === 2) o = o.replace(winName(a), w => sameCase(w, b)); o = o.replace(hostWord(a), b); } return o; }
       for (const [a, b, cs, ex] of RENAME[task]) o = o.replace(new RegExp(`(^|[^A-Za-z0-9-])(${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![A-Za-z0-9-])`, cs ? 'g' : 'gi'), (m, p, w) => p + (ex ? b : w === w.toLowerCase() ? b.toLowerCase() : w === w.toUpperCase() ? b.toUpperCase() : b));
       return o;
     };
@@ -1426,7 +1429,12 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       const ds = d.static.dns && SPEC.cond(d.static.dns[0], ex.has) && d.static.dns[1];
       return rm(t, `${h}의 주소는 시스템 구성표의 고정 주소이고, 기본 게이트웨이는 ${d.static.gw}${ds ? `, DNS 서버는 ${ds}` : ''}입니다.`);
     }));
-    const specNotices = () => [...SP.notes.map(n => rm(n.task, n.text)), ...fixedPc(), '라우팅 방법이 따로 지정되지 않은 장비에는 요구사항을 수행하는 데 필요한 경로(기본 게이트웨이 등)를 정적으로 설정합니다.',
+    // "DNS 서버 구성이 없습니다"는 그 기출만 보고 적은 말 — 같이 섞인 다른 기출에 DNS가 있으면 틀린 말이 되므로 DNS 표에 없는 이름만 짚어 준다
+    const dnsNote = n => { const m = /^이 과제에는 (?:(\S+?)[을를] 조회할 )?DNS 서버 구성이 없습니다\./.exec(n.text);
+      if (!m || !SP.picks.some(p => p.cat === 'DNS' && p.task !== n.task)) return n.text;
+      const names = m[1] ? [m[1]] : [...new Set(SP.hosts[n.task].map(h => h.fqdnNote).filter(Boolean))];
+      return names.length ? `이 과제의 DNS 표에 없는 이름(${names.join(', ')})은 필요한 장비의 /etc/hosts에 등록하여 사용합니다.` : ''; };
+    const specNotices = () => [...SP.notes.map(n => rm(n.task, dnsNote(n))).filter(Boolean), ...fixedPc(), '라우팅 방법이 따로 지정되지 않은 장비에는 요구사항을 수행하는 데 필요한 경로(기본 게이트웨이 등)를 정적으로 설정합니다.',
       ...(SP && topo && topo.zones > 1 && !topo.backbone ? ['구성도에서 이어지지 않은 구역은 서로 독립된 구역으로, 구역 사이의 통신은 요구하지 않습니다.'] : []),
       ...(topo && topo.backbone ? [`구성도의 INTERNET 구간(${topo.backbone})은 서로 독립된 구역을 잇는 구간으로 주소만 설정하며, 구역 사이의 통신은 채점하지 않습니다.`] : []),
       ...(SP && topo && topo.zones > 1 ? ['요구사항의 "모든 디바이스"·"각 디바이스"는 그 요구사항을 설정하는 장비와 같은 구역의 장비를 뜻합니다.'] : []),
