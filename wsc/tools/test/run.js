@@ -267,6 +267,15 @@ if (HAS_DATA && fs.existsSync(path.join(ROOT, 'data', 'spec'))) {
     ok(/\| 2022-2 \| DC \| DC2 \|/.test(Object.values(pk).filter(x => typeof x === 'string').join('\n')), '[연결표] 섞은 2과제 seed710: DC가 DC2로 바뀌는 조합이 아님(검사할 seed를 다시 고를 것)');
     ok(!/(?<![\w.-])DC\.VDI\.LOCAL|microsoft:dc(?![\w-])/i.test(all) && /DC2\.VDI\.LOCAL/.test(pk.scriptTxt) && /microsoft:dc2/.test(pk.solutionMd) && !/ISP2\.NET/i.test(all), '[연결표] 섞은 2과제 seed710: 이름이 바뀐 DC2의 전체 이름이 옛 이름으로 남음');
   } catch (e) { fails.push(`[연결표] 섞은 2과제 seed710: 예외 ${e.message}`); }
+  // 섞은 2과제 98 = 2025-2 + 2020-2(DC1 → DC1-2, DC2 → DC2-2), 41은 INET → INET2: 2020-2 절에 옛 이름이 남으면 안 된다(역방향 레코드의 'dc1', 요구사항 제목, 인증 기관 파일 이름)
+  for (const seed of [98, 41]) try {
+    const vm = P.defaultVmTarget(data.hosts, 2), res = P.pick(mods, { section: 2, years: [2020, 2021, 2022, 2023, 2024, 2025], seed, vmCount: vm }, sd);
+    const pk = quiet(() => P.buildPackage(res, sd, { vmCount: vm, fixedIp: true, sameRoleOnly: true })), src = Object.values(pk).filter(x => typeof x === 'string').join('\n');
+    const ren = [...src.matchAll(/^\| (\d{4}-\d) \| (\S+) \| (\S+) \|$/gm)].filter(m => /^(DC\d|INET)$/.test(m[2]) && m[3].startsWith(m[2])); ok(ren.length > 0, `[연결표] 섞은 2과제 seed${seed}: 이름이 바뀌는 조합이 아님(검사할 seed를 다시 고를 것)`);
+    const left = ren.flatMap(([, t, o]) => pk.solutionMd.split(/^(?=#{2,3} )/m).filter(b => b.includes(`(출처 ${t}`)).flatMap(b => b.split('\n')).filter(l => new RegExp(`(?<![A-Za-z0-9-])${o}(?!-?\\d|[A-Za-z])`, 'i').test(l) && !/DC1-DC2/.test(l)));
+    ok(!left.length, `[연결표] 섞은 2과제 seed${seed}: 옛 장비 이름이 남음 — ${left.slice(0, 3).join(' / ')}`);
+    ok(!(ren.some(m => m[2] === 'DC2') && /^#+ .*(?<![\w-])DC2 - 두 번째/m.test(pk.taskMd)) && !/DC\d-2[은을과이](?![가-힣])/.test(pk.taskMd), `[연결표] 섞은 2과제 seed${seed}: 과제지 제목이나 조사가 옛 이름에 맞춰져 있음`);
+  } catch (e) { fails.push(`[연결표] 섞은 2과제 seed${seed}: 예외 ${e.message}`); }
   // 빼고 다시(--skip): 뺀 요구사항과 그것을 필요로 하는 요구사항이 다시 나오지 않음
   try {
     const a = P.pick(mods, { ...opt, seed: 12 }, sd), id = a.picks[a.picks.length - 1].id, b = P.pick(mods, { ...opt, seed: 12, skipIds: [id], skip: [id] }, sd);

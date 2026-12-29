@@ -1282,8 +1282,10 @@
   // ───────────── 연결표 과제: 장비 이름·도메인 겹침 ─────────────
   // 장비 이름만 바꾸고 파일 경로·도메인·인증서 주체(CN=…)·하이픈으로 이어진 이름은 건드리지 않는다
   const hostWord = n => new RegExp(`(?<![A-Za-z0-9_/.=-])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_/-]|\\.[A-Za-z]${/^(DC|OU|CN)$/i.test(n) ? '|\\s?=' : ''})`, 'g'); // 장비 이름이 DC면 LDAP 경로의 DC=는 그대로
-  // 2과제(Windows)는 전체 이름의 첫 칸이 장비 이름이라, 이름이 바뀌면 전체 이름(DC.VDI.LOCAL)·공유 경로(\\dc\)·iSCSI 초기자(…microsoft:dc)도 같이 바뀐다. 두 칸짜리(ISP.NET)는 도메인이라 두고, 채점 정규식의 \.과 \b도 본다
-  const winName = n => { const e = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(?:(?<![A-Za-z0-9_.-])|(?<=\\\\[bs]))${e}(?=(?:\\\\?\\.[A-Za-z0-9-]+)+\\\\?\\.(?:local|com|net|org|ru|kr|aero)(?![A-Za-z0-9-]))|(?<=\\\\\\\\)${e}(?=\\\\)|(?<=microsoft:)${e}(?![A-Za-z0-9-])|(?<=\\\\[bs])${e}(?![A-Za-z0-9_/.-])`, 'gi'); };
+  // 2과제(Windows)는 전체 이름의 첫 칸이 장비 이름이라, 이름이 바뀌면 전체 이름(DC.VDI.LOCAL)·공유 경로(\\dc\)·iSCSI 초기자(…microsoft:dc)·인증 기관이 만드는 파일(INET_ISP-CA.crt)도 같이 바뀐다. 두 칸짜리(ISP.NET)는 도메인이라 두고, 채점 정규식의 \.과 \b도 본다. 번호가 든 이름(dc1)은 보통 낱말이 아니라서 소문자로 홀로 쓴 것(역방향 레코드의 'dc1')도 바꾼다
+  const winName = n => { const e = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); return new RegExp(`(?:(?<![A-Za-z0-9_.-])|(?<=\\\\[bs]))${e}(?=(?:\\\\?\\.[A-Za-z0-9-]+)+\\\\?\\.(?:local|com|net|org|ru|kr|aero)(?![A-Za-z0-9-]))|(?<=\\\\\\\\)${e}(?=\\\\)|(?<=microsoft:)${e}(?![A-Za-z0-9-])|(?<![A-Za-z0-9_-])${e}(?=_[A-Za-z0-9 ._-]+\\.(?:crt|cer)(?![A-Za-z0-9]))|(?<=\\\\[bs])${e}(?![A-Za-z0-9_/.-])${/\d/.test(n) ? `|(?<![A-Za-z0-9_/.=-])${e}(?![A-Za-z0-9_/-]|\\.[A-Za-z])` : ''}`, 'gi'); };
+  // 이름 끝이 바뀌면 조사도 맞춘다: DC1은 → DC1-2는, DC2를 → DC2-3을
+  const josa = (s, b) => s.replace(new RegExp(`(?<![A-Za-z0-9-])(${b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(은|는|을|를|과|와|이|가|으로|로)(?![가-힣])`, 'gi'), (m, w, j) => { const d = b.slice(-1); if (!/\d/.test(d)) return m; const i = ['은는', '을를', '과와', '이가'].find(x => x.includes(j)); return w + (i ? i[/[013678]/.test(d) ? 0 : 1] : /[036]/.test(d) ? '으로' : '로'); });
   const sameCase = (w, b) => w === w.toUpperCase() ? b.toUpperCase() : w === w.toLowerCase() ? b.toLowerCase() : b;
   // 서로 다른 기출의 장비는 합치지 않는다. 이름이 같으면(대소문자만 다른 것 포함) 뒤의 것에 번호를 붙인다. 흔한 소문자 이름(client·mail)은 되도록 그대로
   function specRename(SP, U, RENAME) {
@@ -1383,11 +1385,12 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     const renameText = (task, s) => {
       if (s == null || !RENAME[task]) return s;
       let o = String(s);
-      if (SP) { for (const [a, b] of RENAME[task]) { if (sec === 2) o = o.replace(winName(a), w => sameCase(w, b)); o = o.replace(hostWord(a), b); } return o; }
+      if (SP) { for (const [a, b] of RENAME[task]) { if (sec === 2) o = o.replace(winName(a), w => sameCase(w, b)); o = josa(o.replace(hostWord(a), b), b); } return o; }
       for (const [a, b, cs, ex] of RENAME[task]) o = o.replace(new RegExp(`(^|[^A-Za-z0-9-])(${a.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})(?![A-Za-z0-9-])`, cs ? 'g' : 'gi'), (m, p, w) => p + (ex ? b : w === w.toLowerCase() ? b.toLowerCase() : w === w.toUpperCase() ? b.toUpperCase() : b));
       return o;
     };
     const rm = (task, s) => sec === 4 || s == null ? s : remapText(R, task, U.fn(task, renameText(task, String(s))));
+    const titleOf = p => SP ? rm(p.task, p.title) : p.title; // 제목에 적힌 장비 이름도 바꾼다(2020-2 "DC2 - 두 번째 도메인 컨트롤러")
     const hostsTx = {};
     // 구성도의 장비 이름(FQDN 이름은 도메인 통일까지 — 2020-1 fw.skill39.net 등). 합침 계획에서 원본 장비를 찾을 때도 이 이름으로 맞춘다
     const hostName = (t, n) => SP ? ((RENAME[t] || []).find(x => x[0] === n) || [0, U.fn(t, n)])[1] : /\./.test(n) && U ? U.fn(t, renameText(t, n)) : renameText(t, n);
@@ -1595,11 +1598,11 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       const services = {};
       for (const h of topo.hosts) {
         const list = [];
-        if (SP) picks.forEach(p => { const s = svcName(p.title); if (!p.ctx && p.task === h.task && p.on.includes(h.oname) && !list.includes(s)) list.push(s); });
+        if (SP) picks.forEach(p => { const s = svcName(titleOf(p)); if (!p.ctx && p.task === h.task && p.on.includes(h.oname) && !list.includes(s)) list.push(s); });
         else picks.forEach(p => {
           const host = rm(p.task, p.host || ''), body = rm(p.task, `${p.text || ''}\n${tableText(p)}`);
           const hit = host ? nameRe(h.name).test(host) || host.toLowerCase().split('.')[0] === h.name.toLowerCase() : nameRe(h.name).test(body);
-          const s = svcName(p.title);
+          const s = svcName(titleOf(p));
           if (hit && s && !list.includes(s) && s.length <= 24) list.push(s);
         });
         services[h.name] = SP ? list : list.slice(0, 5);
@@ -1608,7 +1611,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     }
 
     // ── 과제지 ──
-    const techs = [...new Set(picks.map(p => svcName(p.title)).filter(s => s && s.length <= 24))];
+    const techs = [...new Set(picks.map(p => svcName(titleOf(p))).filter(s => s && s.length <= 24))];
     const T = [];
     const time = res.part ? `${Math.round(res.part * 40) / 10}시간` : undefined; // 짧은 과제는 경기시간도 그만큼
     T.push({ title: '2027년 전국기능경기대회 경기 과제' }, { cover: sec, time });
@@ -1623,7 +1626,7 @@ ${a.text}`; addrNotes.push({ i, a }); } });
     T.push({ h2: '2. 과제 요구사항' }); // 쪽을 나누지 않는다 — 주의 사항이 1쪽을 넘치면 2쪽에 두세 줄만 남았다
     const hostOf = p => SP ? p.on.map(n => hostName(p.task, n)).join(', ') : rm(p.task, p.host || '');
     const twice = {}; picks.forEach(p => twice[p.title] = (twice[p.title] || 0) + 1);
-    picks.forEach(p => { const hs = twice[p.title] > 1 ? hostOf(p).split(', ').filter(Boolean) : []; if (hs.length) p.label = `${p.title} — ${hs.length > 3 ? `${hs.slice(0, 2).join(', ')} 외 ${hs.length - 2}대` : hs.join(', ')}`; });
+    picks.forEach(p => { const hs = twice[p.title] > 1 ? hostOf(p).split(', ').filter(Boolean) : []; const ti = titleOf(p); if (!hs.length && ti !== p.title) p.label = ti; if (hs.length) p.label = `${ti} — ${hs.length > 3 ? `${hs.slice(0, 2).join(', ')} 외 ${hs.length - 2}대` : hs.join(', ')}`; });
     const byHost = SP ? picks.filter(p => p.on.length === 1).length >= Math.ceil(picks.length / 2) : picks.filter(p => p.host).length >= Math.ceil(picks.length / 2);
     const modBlocks = (p, base) => moduleBlocks(p.text, p.tables, s => rm(p.task, s), base);
     if (byHost) {
@@ -1631,11 +1634,11 @@ ${a.text}`; addrNotes.push({ i, a }); } });
       picks.forEach((p, i) => { const k = hostOf(p) || '공통'; if (!grp[k]) { grp[k] = []; order.push(k); } grp[k].push(i); });
       order.forEach((k, gi) => {
         T.push({ h3: `${ALPHA[gi] || gi + 1}. ${k}`, lv: 0 });
-        grp[k].forEach((i, j) => { T.push({ h3: `${KOR[j] || j + 1}. ${picks[i].title}`, lv: 1 }, ...modBlocks(picks[i], 1)); });
+        grp[k].forEach((i, j) => { T.push({ h3: `${KOR[j] || j + 1}. ${titleOf(picks[i])}`, lv: 1 }, ...modBlocks(picks[i], 1)); });
       });
     } else {
       // 장비별로 묶지 못해도 담당 장비(host)가 있는 모듈은 제목 옆에 장비 이름(장비별 묶음 제목과 같은 값) — 요구사항이 어느 장비 것인지 보이게 (2026-12-11)
-      picks.forEach((p, i) => { const h = hostOf(p); T.push({ h3: `${KOR[i] || i + 1}. ${p.title}${h ? ` (${h})` : ''}` }, ...modBlocks(p, 0)); });
+      picks.forEach((p, i) => { const h = hostOf(p); T.push({ h3: `${KOR[i] || i + 1}. ${titleOf(p)}${h ? ` (${h})` : ''}` }, ...modBlocks(p, 0)); });
     }
     T.push({ pb: 1 }, { h2: '3. 부록' }, { h3: '가. 네트워크 구성도' });
     if (topoImg) T.push({ raw: `<div class="topo"><img src="${topoImg}"></div>` });
