@@ -349,7 +349,7 @@ icacls C:\\Shares\\Public /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-
       { title: '할당량', pts: 1, parts: [{ dev: c.S, cmds: ['Get-FsrmQuota C:\\Shares\\Data | Format-List Path,Size,SoftLimit'], expect: ['Size\\s*:\\s*104857600', 'SoftLimit\\s*:\\s*False'] }] },
       { title: '파일 차단', pts: 1, parts: [{ dev: c.S, cmds: ['Get-FsrmFileScreen C:\\Shares\\Data | Format-List Active,IncludeGroup', "try { Set-Content C:\\Shares\\Data\\wsc.exe 'x' -ErrorAction Stop; 'ALLOWED' } catch { 'BLOCKED' }"], expect: ['Active\\s*:\\s*True', 'WSC-Exe', '^BLOCKED'] }] },
     ],
-    ans: c => host(c.S) + gui(['역할 및 기능 추가 → 파일 및 저장소 서비스 → 파일 서버 리소스 관리자', 'FSRM → 할당량 관리 → 할당량 만들기 → C:\\Shares\\Data, 100MB 하드 제한', '파일 차단 관리 → 파일 그룹 만들기 WSC-Exe(*.exe, *.bat) → 파일 차단 만들기 → C:\\Shares\\Data, 활성 차단, WSC-Exe'])
+    ans: c => host(c.S) + gui(['역할 및 기능 추가 → 파일 및 저장소 서비스 → 파일 서버 리소스 관리자', 'FSRM → 할당량 관리 → 할당량 만들기 → C:\\Shares\\Data, 100MB 하드 제한', '파일 차단 관리 → 파일 그룹 만들기 WSC-Exe(*.exe, *.bat) → 파일 차단 만들기 → C:\\Shares\\Data, 적극적 차단, WSC-Exe'])
       + ps(`Install-WindowsFeature FS-Resource-Manager -IncludeManagementTools | Out-Null
 New-Item -ItemType Directory C:\\Shares\\Data -Force | Out-Null
 if (-not (Get-FsrmQuota C:\\Shares\\Data -ErrorAction Ignore)) { New-FsrmQuota -Path C:\\Shares\\Data -Size 100MB | Out-Null }
