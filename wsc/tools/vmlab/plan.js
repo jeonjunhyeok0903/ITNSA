@@ -159,6 +159,8 @@ for (const h of hosts) if (/^debian/.test(h.template || '') && new RegExp(h.name
 let pcnet = null;
 if (section === 3 && find(/\.ya?ml$/i) && cfg.cml && cfg.cml.vnets) {
   const C = require('./cml.js'), ansF = find(/^모범답안.*\.md$/), T = C.parse(fs.readFileSync(path.join(dir, find(/\.ya?ml$/i)), 'utf8'));
+  // 구성표에 "허브(설정 없음)"로 적힌 줄(2020-3 HUB-PC·VMNET, 2023-3 HUBSW)은 CML의 비관리 스위치다 → VM도 장비도 아니므로 뺀다(안 빼면 HUB-PC가 Windows VM으로 하나 더 생긴다)
+  const hub = new Set(T.nodes.filter(n => n.def === 'unmanaged_switch').map(n => n.label)); for (let i = hosts.length; i--;) if (hub.has(hosts[i].name)) hosts.splice(i, 1);
   const st = ansF ? require('./answer.js').parse(fs.readFileSync(path.join(dir, ansF), 'utf8'), hosts.map(h => h.name)).flatMap(x => x.steps) : [];
   pcnet = C.pcNets(T, st, C.pcMax(cfg.cml.vnets)).net;
   // 구성표만으로는 네트워크 장비인지 서버인지 모르는 이름(HQ1-SVR, S1SERVER) → 답안이 그 장비에서 쓰는 명령으로

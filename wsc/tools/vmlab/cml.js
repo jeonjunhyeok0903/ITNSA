@@ -329,10 +329,13 @@ function apply() {
     // SSH 공개키 붙여넣기(key-string 아래 보기 글) → 앞 단계의 서버가 화면에 띄운 .pub의 본문으로
     { const k = go.findIndex(l => /^\s*key-string$/.test(l)), e = k < 0 ? -1 : go.findIndex((l, n) => n > k && /^\s*exit$/.test(l)); if (e > k + 1 && go.slice(k + 1, e).some(l => /\.\.\./.test(l))) { if (keep.pub) go.splice(k + 1, e - k - 1, ...keep.pub.match(/.{1,72}/g)); else { console.log('      ⚠ ' + dev + ': 붙여 넣을 SSH 공개키를 못 찾음'); bad++; } } }
     if (go.some(l => /^no ip routing$/.test(l.trim())) && !asa) flatMgmt(mg[dev]);
-    // 서버를 이미 적은 장비에 `ntp master`만 넣는 단계: 서버에 맞춰진 뒤에 넣는다(먼저 넣으면 127.127.1.1끼리 순환으로 보여 서버를 끝까지 거부한다 — 2026-12-24 CML 실측, 2024-3의 SITE1-R)
+    // 답안의 `clock set 09:00:00 16 December 2026`은 보기 날짜 — 사람은 지금 시각을 친다 → 이 PC의 지금 시각으로 바꿔 넣는다
+    go.forEach((l, k) => { if (/^\s*(do )?clock set \d/.test(l)) { const d = new Date(); go[k] = l.replace(/clock set .*/, 'clock set ' + d.toTimeString().slice(0, 8) + ' ' + d.getDate() + ' ' + ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][d.getMonth()] + ' ' + d.getFullYear()); } });
+    // 서버를 이미 적은 장비에 `ntp master`만 넣는 단계: 서버에 맞춰진 뒤에 넣는다(먼저 넣으면 127.127.1.1끼리 순환으로 보여 서버를 끝까지 거부한다 — 2026-12-24 CML 실측, 2024-3의 SITE1-R).
+    // 시간 서버(PUB-R1)는 `ntp master`를 넣고 15분(900초) 동안 자기 시계를 재느라 unsynchronized라서 그동안은 아무도 못 맞춘다 → 20분까지 기다린다(2027-01-01 CML 실측)
     if (!asa && go.some(l => /^ntp master/.test(l)) && !go.some(l => /^ntp server/.test(l)) && /^ntp server /m.test(tel(mg[dev], ['show run | include ^ntp server']).replace(/.*#.*/g, ''))) {
-      const t0 = Date.now(); let ok = false; while (!ok && Date.now() - t0 < 6 * 60000) { ok = /^\s*\*~(?!127\.)/m.test(tel(mg[dev], ['show ntp associations'])); if (!ok) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); }
-      console.log('      ' + dev + ': 시간 서버에 ' + (ok ? '맞춰짐' : '6분이 지나도 안 맞음') + ' (' + Math.round((Date.now() - t0) / 1000) + '초)');
+      const t0 = Date.now(); let ok = false; while (!ok && Date.now() - t0 < 20 * 60000) { ok = /^\s*\*~(?!127\.)/m.test(tel(mg[dev], ['show ntp associations'])); if (!ok) spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},15000)']); }
+      console.log('      ' + dev + ': 시간 서버에 ' + (ok ? '맞춰짐' : '20분이 지나도 안 맞음') + ' (' + Math.round((Date.now() - t0) / 1000) + '초)');
     }
     // 라우터 인증 기관·인증서 등록은 시계가 확정돼야 된다. NTP를 막 넣은 IOS-XE는 15분쯤 시각 앞에 *가 남고(Drift being measured) 그동안
     // "% Time has not been set. Cannot start the Certificate server"가 나온다 → 시간 서버를 고른 뒤 사람처럼 clock set으로 지금 시각을 한 번 넣는다(2026-12-25 CML 실측)
